@@ -19,6 +19,14 @@
   sorts before cloud-init's `50-cloud-init.conf`, which turns password logins
   on in many cloud and Pi images. Make sure your admin user logs in by key
   first.
+- **longhorn: only the ingress controller can reach the Longhorn UI pods.**
+  The UI has no login and can delete volumes; the sign-in and `lan-only`
+  only guard the Ingress, so any pod in the cluster could call the UI's API
+  directly. NetworkPolicy `longhorn-ui-ingress-only` (`ui.networkPolicy`,
+  default on) admits only k3s's Traefik on 8000; set `ui.networkPolicy.from`
+  for another ingress controller. Longhorn's chart adds a similar policy
+  only when its own Ingress is enabled, which balsa's isn't.
+
 - **modules/k3s-patroni: the k3s and operator role tasks report a change only
   when they make one.** They compare the role's attributes and test the
   password with a login over TCP to localhost before running `ALTER ROLE`,

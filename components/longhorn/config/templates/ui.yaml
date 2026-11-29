@@ -46,3 +46,25 @@ spec:
     - {{ $host }}
 {{- end }}
 {{- end }}
+{{- with .Values.ui.networkPolicy }}
+{{- if .enabled }}
+---
+# Only the ingress controller may reach the UI (it has no login and can
+# delete volumes); the UI's own calls to longhorn-manager are egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: longhorn-ui-ingress-only
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: longhorn-ui
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml .from | nindent 8 }}
+      ports:
+        - { protocol: TCP, port: 8000 }
+{{- end }}
+{{- end }}

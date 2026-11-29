@@ -20,7 +20,10 @@ middlewares, the UI also needs `oauth2-proxy`.
   independent.
 - **UI** at `https://longhorn.<domain>`: LAN-only (Traefik `lan-only`
   middleware) and behind a sign-in (oauth2-proxy), because Longhorn's UI has
-  no login and can delete volumes. Its certificate comes from
+  no login and can delete volumes. Inside the cluster, a NetworkPolicy
+  (`ui.networkPolicy`, `longhorn-ui-ingress-only`) lets only the ingress
+  controller reach the UI pods, so other pods can't call its API either.
+  Its certificate comes from
   `letsencrypt-dns01`, because a LAN-only name can't pass HTTP-01. Without
   Traefik:
   `kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80`.
