@@ -64,7 +64,8 @@ Each app's Helm values come from, lowest precedence first:
 3. the user's config repo: the files in `components.<c>.apps.<app>.valueFiles`,
    or `<config.path>/<app>/values.yaml` if it exists
 4. `valuesObject`, built from:
-   - for balsa charts, `balsa`: the whole cluster config, so templates read
+   - for balsa charts, `balsa`: the cluster config (minus `components`, `root`
+     and `renderRoot`, which are the bootstrap chart's own), so templates read
      `.Values.balsa.domain`, `.Values.balsa.ingress.className`, ...
    - the catalog entry's `values` template
    - the user's `components.<c>.apps.<app>.values`, from `cluster.yaml` or

@@ -2,8 +2,9 @@
 # and keep it in your config repo; the root Application passes it to this
 # chart. Every key here has a default; the ones marked "required" don't.
 #
-# The keys outside `components` are also handed to every balsa component chart
-# as `.Values.balsa`, so a setting like `domain` is written once.
+# The keys outside `components`, `root` and `renderRoot` are also handed to
+# every balsa component chart as `.Values.balsa`, so a setting like `domain`
+# is written once. (Changing the root never changes another Application.)
 
 # Where balsa itself comes from. Pin targetRevision to a release tag.
 balsa:
