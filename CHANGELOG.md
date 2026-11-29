@@ -16,6 +16,27 @@
 - **bootstrap: Applications carry `balsa/component`**, the catalog component
   they belong to.
 
+## v0.8.1
+
+Settings that reach running k3s servers, and repo credentials every Argo CD
+project can use.
+
+- **modules/k3s-patroni: `k3s_server_config`, a k3s config drop-in the role
+  keeps on every server.** The server flags are fixed at install, and the
+  unit that holds them also holds the token and the datastore endpoint, so
+  the role only checks them. `k3s_server_config` is written to
+  `/etc/rancher/k3s/config.yaml.d/50-balsa.yaml` (`k3s_server_config_file`)
+  on every server, new ones included. When it changes, the role restarts k3s
+  on one server at a time and waits for the node to be Ready. List settings
+  add to the unit's flags, for example another API VIP in the certificate
+  (`tls-san`) while servers move to a new subnet. Empty (the default), the
+  file is removed.
+- **external-secrets: `global: true` on an `argocdRepositories` entry.** A
+  credential belongs to one Argo CD project (balsa's by default), so an
+  Application in another project couldn't read that repo ("failed to get git
+  client"). With `global: true` the credential has no project, and each
+  project's `sourceRepos` still decides which repos it may use.
+
 ## v0.8.0
 
 kube-vip can serve two API VIPs at once, for moving the servers to another
