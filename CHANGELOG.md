@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.7.2
+
+The datastore comes back by itself after a power cut.
+
+- **k3s-patroni: etcd waits for the network at boot, and retries.** When
+  every db host boots at once, etcd could start before its host had an
+  address, fail to bind its peer port ("cannot assign requested address") and
+  stay down: the stock unit only restarts after a crash. With no etcd, Patroni
+  never started PostgreSQL, and the k3s servers sat without a datastore until
+  someone started etcd by hand. `postgres_ha` now adds a drop-in,
+  `/etc/systemd/system/etcd.service.d/balsa.conf`:
+  `After=network-online.target`, `Restart=on-failure`, `RestartSec=5s`, no
+  start limit. Applying it reloads systemd; etcd isn't restarted.
+- **k3s-patroni: openipmi is masked on hosts without a BMC.** Images that ship
+  `ipmitool` pull in openipmi, whose init script fails at every boot on a
+  Raspberry Pi or a VM, firing `NodeSystemdServiceFailed` after each reboot.
+  `db_monitoring` masks it where the firmware lists no IPMI device (SMBIOS
+  type 38) and clears its failed state.
+
 ## v0.7.1
 
 Prometheus stops storing the k3s API server's metrics twice.

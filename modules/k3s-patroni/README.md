@@ -249,9 +249,20 @@ datastore): keep old tokens when you rotate.
   it would start PostgreSQL outside Patroni after a reboot. The role sets it to
   `manual` and clears the unit's failed state (left over from a takeover, it
   fires `NodeSystemdServiceFailed`).
+- **etcd must wait for the network at boot.** After a power cut every db host
+  boots at once. The stock etcd unit doesn't order itself after
+  `network-online.target`, so it can start before the host has its address,
+  fail to bind, and stay down (it only restarts after a crash). Then Patroni
+  never starts PostgreSQL and the k3s servers have no datastore. The role adds
+  a drop-in (`etcd.service.d/balsa.conf`): `After=network-online.target`, and
+  `Restart=on-failure` every 5 s with no start limit.
 - **smartd fails on SD cards.** node_exporter's package pulls in
   smartmontools, whose daemon exits when no disk has SMART data. The
   `db_monitoring` role turns it off on such hosts.
+- **openipmi fails on hosts without a BMC.** Images that ship `ipmitool` pull
+  in openipmi, whose init script fails at every boot on a Raspberry Pi or a
+  VM. `db_monitoring` masks it where the firmware lists no IPMI device
+  (SMBIOS type 38).
 - **k3s's role is not a superuser.** It owns its database and the kine
   objects in it, which is all kine needs.
 - **The operator's admin is not a superuser either:** `CREATEDB CREATEROLE`,
