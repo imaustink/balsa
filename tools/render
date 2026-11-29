@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 import yaml
 
@@ -107,7 +108,15 @@ def pull_chart(repo, chart, version):
     else:
         ref = repo if repo.startswith("oci://") else "oci://" + repo
         cmd = ["helm", "pull", f"{norm_url(ref)}/{chart}", "--version", str(version)]
-    run(cmd + ["--untar", "--untardir", dest])
+    # Public registries rate-limit (HTTP 429): retry a few times.
+    for attempt in range(4):
+        try:
+            run(cmd + ["--untar", "--untardir", dest])
+            break
+        except RenderError as e:
+            if attempt == 3 or not any(s in str(e) for s in ("429", "toomanyrequests", "timeout", "EOF")):
+                raise
+            time.sleep(10 * (attempt + 1))
     if not os.path.isfile(os.path.join(chart_dir, "Chart.yaml")):
         raise RenderError(f"pulled {chart} {version} from {repo} but found no chart at {chart_dir}")
     return chart_dir
