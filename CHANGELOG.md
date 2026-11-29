@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
+
+Lighter standbys and backups for app databases, in the k3s + Patroni module.
 
 - **modules/k3s-patroni: pg_hba allows replication logins from localhost.**
   On a standby, Patroni reads the timeline for every REST API status request
