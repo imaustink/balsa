@@ -22,7 +22,10 @@ rules for the other balsa components.
   is Pocket ID only; members of `grafana-admins` are Admins, members of
   `grafana-viewers` are Viewers, everyone else is refused. The OIDC client
   `grafana` and its secret (`monitoring/grafana-oidc`) come from the
-  pocket-id component.
+  pocket-id component. Its service account reads ConfigMaps only (ClusterRole
+  `grafana-sidecar-configmaps`), not Secrets: dashboards and datasources for
+  the sidecars must be ConfigMaps labelled `grafana_dashboard` /
+  `grafana_datasource`.
 - 15 days of metrics at a 60 s scrape interval (half the default write rate),
   capped at 8 GB, on Longhorn's single-replica `longhorn-single` class when
   the longhorn component is enabled (metrics are disposable; three replicas
