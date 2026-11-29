@@ -66,6 +66,7 @@ node_timezone: America/New_York
 backup_s3_endpoint: https://s3.example.com
 backup_bucket: my-backups
 k3s_tls_sans: [192.0.2.5]                # an API VIP, if you'll run one (kube-vip)
+# k3s_server_config: { tls-san: [198.51.100.5] }   # settings that reach running servers (a drop-in)
 # ntfy_url: https://ntfy.example.com/cluster-alerts
 ```
 

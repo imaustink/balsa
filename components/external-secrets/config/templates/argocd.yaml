@@ -45,7 +45,9 @@ spec:
       data:
         type: git
         url: {{ .url }}
+        {{- if not .global }}
         project: {{ .project | default $.Values.balsa.argocd.project }}
+        {{- end }}
         githubAppID: "{{ "{{" }} .githubAppID {{ "}}" }}"
         githubAppInstallationID: "{{ "{{" }} .githubAppInstallationID {{ "}}" }}"
         githubAppPrivateKey: "{{ "{{" }} .githubAppPrivateKey {{ "}}" }}"

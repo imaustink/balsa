@@ -24,6 +24,16 @@ k3s_api_url: "{{ k3s_first_server_url }}"
 
 # Extra names/addresses in the API certificate (an API VIP, a DNS name).
 k3s_tls_sans: []
+# k3s settings for every server, written to a config drop-in,
+# /etc/rancher/k3s/config.yaml.d/<k3s_server_config_file>. Unlike the flags
+# above (fixed at install; the unit also holds the secrets), a change here
+# reaches running servers: the role rewrites the file and restarts k3s on one
+# server at a time, waiting for it to be Ready. List settings add to the
+# unit's flags, for example another API VIP in the certificate:
+#   k3s_server_config:
+#     tls-san: [198.51.100.5]
+k3s_server_config: {}
+k3s_server_config_file: 50-balsa.yaml
 # Every server's flags. Secrets never go here (they're passed through the
 # environment and land in k3s.service.env).
 k3s_server_flags:
@@ -32,6 +42,9 @@ k3s_server_flags:
   - --disable servicelb
   - --disable local-storage
   - --disable-cloud-controller
+
+# This host's Kubernetes node name (to wait for it after a restart).
+k3s_node_name: "{{ inventory_hostname }}"
 
 # Where to find the secrets in a running cluster.
 k3s_bootstrap_secret: kube-system/k3s-bootstrap
