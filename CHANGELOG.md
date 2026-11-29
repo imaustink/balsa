@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.2
+
+- **`tools/render compare` no longer skips the Application diff when a
+  source can't be rendered** (for example a private repo with no `--repo`
+  mapping). It compares the spec and the sources directly instead: identical
+  on both sides reports `UNRENDERED` (exit 0), anything different `DIFFERS`
+  (exit 1). Before, it printed `ERROR` and checked nothing for that app.
+  `tests/compare` covers both cases.
+- The tenants `templatePatch`'s comment no longer has the tenant repo's URL
+  substituted into it.
+
 ## v0.2.1
 
 - **App files can set `annotations` and `labels`** on their Application (for
