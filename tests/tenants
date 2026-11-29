@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""End-to-end test of the tenants component: what Argo CD's ApplicationSet
+controller would make of every example app file, rendered all the way down.
+
+1. Render components/tenants/chart (one ApplicationSet for a tenant repo).
+2. Build that tenant repo in a temp dir: examples/apps/*.yaml under apps/,
+   plus examples/manifests/.
+3. For each app file, render the ApplicationSet's template and its
+   templatePatch with Argo's template engine (tests/appset-template: Go
+   text/template + Sprig, missingkey=error), and merge the patch over the
+   template like Argo does (maps merge, lists replace).
+4. Render every resulting Application with tools/render show.
+
+Needs Go, helm and PyYAML.
+"""
+import copy
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TENANT_URL = "https://github.com/example/homelab"
+BALSA_URL = "https://github.com/imaustink/balsa"
+
+
+def run(cmd, **kw):
+    p = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if p.returncode != 0:
+        sys.exit(f"{' '.join(cmd)}\n{p.stderr}")
+    return p.stdout
+
+
+def merge(base, patch):
+    """Strategic merge as Argo applies templatePatch to an Application: maps
+    merge recursively; lists (sources, syncOptions, ...) are replaced."""
+    out = copy.deepcopy(base)
+    for k, v in patch.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def main():
+    work = tempfile.mkdtemp()
+    try:
+        harness = os.path.join(work, "appset-template")
+        run(["go", "build", "-o", harness, "."], cwd=os.path.join(ROOT, "tests", "appset-template"))
+
+        globals_file = os.path.join(work, "globals.yaml")
+        with open(globals_file, "w") as fh:
+            fh.write(run([os.path.join(ROOT, "tests", "globals"), os.path.join(ROOT, "tests", "configs", "everything.yaml")]))
+        repos_values = os.path.join(work, "repos.yaml")
+        with open(repos_values, "w") as fh:
+            yaml.safe_dump({"repos": [{"name": "apps", "repoURL": TENANT_URL, "targetRevision": "main", "path": "apps"}]}, fh)
+        rendered = run(["helm", "template", "tenants", os.path.join(ROOT, "components", "tenants", "chart"),
+                        "--namespace", "argocd", "-f", globals_file, "-f", repos_values])
+        appsets = [d for d in yaml.safe_load_all(rendered) if d and d.get("kind") == "ApplicationSet"]
+        assert len(appsets) == 1, f"expected one ApplicationSet, got {len(appsets)}"
+        spec = appsets[0]["spec"]
+
+        repo = os.path.join(work, "tenant")
+        os.makedirs(os.path.join(repo, "apps"))
+        for f in glob.glob(os.path.join(ROOT, "examples", "apps", "*.yaml")):
+            shutil.copy(f, os.path.join(repo, "apps"))
+        shutil.copytree(os.path.join(ROOT, "examples", "manifests"), os.path.join(repo, "examples", "manifests"))
+
+        tpl_file = os.path.join(work, "template.yaml")
+        with open(tpl_file, "w") as fh:
+            yaml.safe_dump(spec["template"], fh, sort_keys=False)
+        patch_file = os.path.join(work, "patch.yaml")
+        with open(patch_file, "w") as fh:
+            fh.write(spec["templatePatch"])
+
+        apps = []
+        for f in sorted(glob.glob(os.path.join(repo, "apps", "*.yaml"))):
+            rel = os.path.relpath(f, repo)
+            app = yaml.safe_load(run([harness, tpl_file, f, rel]))
+            patch = yaml.safe_load(run([harness, patch_file, f, rel])) or {}
+            app = merge(app, patch)
+            app["apiVersion"], app["kind"] = "argoproj.io/v1alpha1", "Application"
+            app["metadata"]["namespace"] = "argocd"
+            kind = "interface" if any(s.get("path") == "charts/app" for s in app["spec"]["sources"]) else "own"
+            print(f"== {rel}: {app['metadata']['name']} ({kind}) -> namespace {app['spec']['destination']['namespace']}, "
+                  f"{len(app['spec']['sources'])} source(s)")
+            apps.append(app)
+
+        apps_file = os.path.join(work, "apps.yaml")
+        with open(apps_file, "w") as fh:
+            yaml.safe_dump_all(apps, fh, sort_keys=False)
+        repo_map = os.path.join(work, "repo-map.yaml")
+        with open(repo_map, "w") as fh:
+            yaml.safe_dump({BALSA_URL: ROOT, TENANT_URL: repo,
+                            "https://github.com/argoproj/argocd-example-apps": os.path.join(work, "argocd-example-apps")}, fh)
+        # The raw-source example points at a public repo; fetch just that path.
+        run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse",
+             "https://github.com/argoproj/argocd-example-apps", os.path.join(work, "argocd-example-apps")])
+        run(["git", "-C", os.path.join(work, "argocd-example-apps"), "sparse-checkout", "set", "helm-guestbook"])
+
+        out = run([os.path.join(ROOT, "tools", "render"), "show", "--repos", repo_map, apps_file])
+        objects = sum(1 for line in out.splitlines() if line.startswith("kind: "))
+        print(f"== rendered {len(apps)} apps, {objects} objects")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

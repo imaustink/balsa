@@ -17,6 +17,9 @@ for chart in components/*/*/Chart.yaml; do
   helm lint --quiet "$(dirname "$chart")" -f "$globals"
 done
 
+# Interface apps only: an app bringing its own chart, manifests or sources
+# isn't rendered by charts/app (tests/tenants covers those).
 for app in examples/apps/*.yaml; do
+  grep -qE '^(chart|manifests|source|sources):' "$app" && continue
   helm lint --quiet charts/app -f "$globals" -f "$app"
 done

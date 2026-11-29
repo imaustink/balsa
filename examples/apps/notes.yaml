@@ -1,0 +1,4 @@
+# An app that brings its own manifests: a directory in the tenant repo (plain
+# YAML, a kustomization or a local chart), relative to the repo root.
+name: notes
+manifests: examples/manifests/notes

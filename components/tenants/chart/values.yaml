@@ -18,6 +18,10 @@ repos: []
 project:
   name: default
   create: false
+  # Other repositories apps may deploy from (project.create only): the chart
+  # repositories and source repositories of apps that bring their own. The
+  # tenant repos and balsa are always allowed.
+  extraSourceRepos: []
   # Namespaces apps may never use (project.create only).
   deniedNamespaces:
     - kube-system
