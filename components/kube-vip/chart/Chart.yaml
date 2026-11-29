@@ -2,4 +2,4 @@ apiVersion: v2
 name: kube-vip
 description: balsa's kube-vip DaemonSet, serving a floating IP for the Kubernetes API from the k3s servers.
 type: application
-version: 0.1.0
+version: 0.2.0

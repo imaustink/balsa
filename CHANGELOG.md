@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **kube-vip: a second VIP and node affinity, for moving the servers to
+  another subnet.** An ARP VIP only works from a server in its own subnet.
+  `affinity` limits the VIP's pods to some of the servers, and each
+  `extraInstances` entry serves another VIP from the same release, with its
+  own DaemonSet and Lease. Together they serve the old and the new VIP while
+  the servers move one at a time (see the component README). With neither
+  set, the output is unchanged.
+
 - **monitoring: the apiserver job drops the buckets of 12 unused
   histograms.** `apiserver_request_duration_seconds`, kine's
   `etcd_request_duration_seconds`, the watch, list, cache, size and admission

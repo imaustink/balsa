@@ -1,19 +1,26 @@
-# Serves the API VIP {{ .Values.address }}:{{ .Values.port }} from whichever k3s server
+{{- /*
+One DaemonSet per VIP: the main one from the top-level values, then one per
+extraInstances entry. An entry inherits the top-level values except affinity.
+*/ -}}
+{{- define "kube-vip.daemonset" -}}
+{{- $v := .v -}}
+{{- $ns := .ns -}}
+# Serves the API VIP {{ $v.address }}:{{ $v.port }} from whichever k3s server
 # holds the Lease, by ARP. k3s listens on every address, so no proxy is
 # needed. Control plane only: LoadBalancer Services stay with MetalLB.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: kube-vip-{{ .Values.instance }}
-  namespace: {{ .Release.Namespace }}
+  name: kube-vip-{{ $v.instance }}
+  namespace: {{ $ns }}
   labels:
     app.kubernetes.io/name: kube-vip
-    app.kubernetes.io/instance: {{ .Values.instance }}
+    app.kubernetes.io/instance: {{ $v.instance }}
 spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: kube-vip
-      app.kubernetes.io/instance: {{ .Values.instance }}
+      app.kubernetes.io/instance: {{ $v.instance }}
   updateStrategy:
     rollingUpdate:
       maxUnavailable: 1
@@ -21,36 +28,56 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: kube-vip
-        app.kubernetes.io/instance: {{ .Values.instance }}
+        app.kubernetes.io/instance: {{ $v.instance }}
     spec:
       serviceAccountName: kube-vip
       hostNetwork: true
       priorityClassName: system-node-critical
       nodeSelector:
         node-role.kubernetes.io/control-plane: "true"
+      {{- with $v.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       tolerations:
         - operator: Exists
       containers:
         - name: kube-vip
-          image: {{ .Values.image }}
+          image: {{ $v.image }}
           args: ["manager"]
           env:
-            - { name: address, value: {{ required "kube-vip: address is required, e.g. 192.0.2.5" .Values.address | quote }} }
-            - { name: port, value: {{ .Values.port | toString | quote }} }
-            - { name: vip_interface, value: {{ .Values.interface }} }
-            - { name: vip_subnet, value: {{ .Values.subnet | toString | quote }} }
+            - { name: address, value: {{ required "kube-vip: address is required, e.g. 192.0.2.5" $v.address | quote }} }
+            - { name: port, value: {{ $v.port | toString | quote }} }
+            - { name: vip_interface, value: {{ $v.interface }} }
+            - { name: vip_subnet, value: {{ $v.subnet | toString | quote }} }
             - { name: vip_arp, value: "true" }
             - { name: cp_enable, value: "true" }
-            - { name: cp_namespace, value: {{ .Release.Namespace }} }
+            - { name: cp_namespace, value: {{ $ns }} }
             - { name: svc_enable, value: "false" }
             - { name: vip_leaderelection, value: "true" }
-            - { name: vip_leasename, value: {{ .Values.leaseName }} }
-            - { name: vip_leaseduration, value: {{ .Values.leaseDuration | toString | quote }} }
-            - { name: vip_renewdeadline, value: {{ .Values.renewDeadline | toString | quote }} }
-            - { name: vip_retryperiod, value: {{ .Values.retryPeriod | toString | quote }} }
-            - { name: prometheus_server, value: {{ .Values.metricsAddress | quote }} }
+            - { name: vip_leasename, value: {{ $v.leaseName }} }
+            - { name: vip_leaseduration, value: {{ $v.leaseDuration | toString | quote }} }
+            - { name: vip_renewdeadline, value: {{ $v.renewDeadline | toString | quote }} }
+            - { name: vip_retryperiod, value: {{ $v.retryPeriod | toString | quote }} }
+            - { name: prometheus_server, value: {{ $v.metricsAddress | quote }} }
           securityContext:
             capabilities:
               add: ["NET_ADMIN", "NET_RAW"]
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml $v.resources | nindent 12 }}
+{{- end }}
+{{- $instances := list .Values.instance -}}
+{{- $leases := list .Values.leaseName -}}
+{{- $metrics := list .Values.metricsAddress -}}
+{{ include "kube-vip.daemonset" (dict "v" .Values "ns" .Release.Namespace) }}
+{{- range .Values.extraInstances }}
+{{- $v := merge (deepCopy .) (omit (deepCopy $.Values) "extraInstances" "affinity") }}
+{{- if or (has $v.instance $instances) (has $v.leaseName $leases) (has $v.metricsAddress $metrics) }}
+{{- fail (printf "kube-vip: extraInstances entry %q needs its own instance, leaseName and metricsAddress (hostNetwork)" $v.instance) }}
+{{- end }}
+{{- $instances = append $instances $v.instance }}
+{{- $leases = append $leases $v.leaseName }}
+{{- $metrics = append $metrics $v.metricsAddress }}
+---
+{{ include "kube-vip.daemonset" (dict "v" $v "ns" $.Release.Namespace) }}
+{{- end }}
