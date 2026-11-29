@@ -31,6 +31,22 @@ defaultRules:
     kubeSchedulerRecording: false
     kubeProxy: false
     windows: false
+# The kubelet's /metrics on a k3s server is the k3s process's, so it also
+# carries the embedded API server's and its datastore's metrics (apiserver_*,
+# etcd_*, kine_*): the same series the apiserver job scrapes, again for every
+# server, and with the histogram buckets that's the bulk of Prometheus's
+# series (about 45% of them on a 5-server cluster). Dashboards and alerts read
+# them from job="apiserver", so the kubelet job drops them. The first rule is
+# the chart's default, which setting this list would otherwise replace.
+kubelet:
+  serviceMonitor:
+    metricRelabelings:
+      - action: drop
+        sourceLabels: [__name__, le]
+        regex: (csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?
+      - action: drop
+        sourceLabels: [__name__]
+        regex: (apiserver|etcd|kine)_.+
 
 # --- Prometheus --------------------------------------------------------------
 # https://prometheus.<domain>: LAN only (traefik's lan-only middleware), behind
