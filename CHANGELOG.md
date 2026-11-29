@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.7.3
+
+Prometheus stops keeping histogram buckets nothing reads.
 
 - **kube-vip: a second VIP and node affinity, for moving the servers to
   another subnet.** An ARP VIP only works from a server in its own subnet.
