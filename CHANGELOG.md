@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **console** (new, off by default): a live isometric view of the cluster
+  that provisions and reconfigures tenant apps (ports, MetalLB
+  LoadBalancers, ingress, sign-in, databases, volumes) by opening pull
+  requests against the tenant repo. Deployed through the app interface;
+  read-only RBAC without Secrets. See `components/console/`.
+- **app chart: `ports` and `loadBalancer`**: more container ports on the
+  Service, and a MetalLB LoadBalancer Service for non-HTTP traffic, with a
+  fixed address and pool if you like.
+- **app chart: `serviceAccount`**: run the pods as a ServiceAccount the chart
+  creates in the app's namespace.
+- **bootstrap: Applications carry `balsa/component`**, the catalog component
+  they belong to.
+
 ## v0.7.3
 
 Prometheus stops keeping histogram buckets nothing reads.
@@ -121,18 +136,6 @@ Lighter standbys and backups for app databases, in the k3s + Patroni module.
   Pruning now matches whole file names. A new gauge,
   `k3s_datastore_backup_database_size_bytes{database}`, has each dump's size.
   Apply with the `datastore.yml` playbook.
-- **console** (new, off by default): a live isometric view of the cluster
-  that provisions and reconfigures tenant apps (ports, MetalLB
-  LoadBalancers, ingress, sign-in, databases, volumes) by opening pull
-  requests against the tenant repo. Deployed through the app interface;
-  read-only RBAC without Secrets. See `components/console/`.
-- **app chart: `ports` and `loadBalancer`**: more container ports on the
-  Service, and a MetalLB LoadBalancer Service for non-HTTP traffic, with a
-  fixed address and pool if you like.
-- **app chart: `serviceAccount`**: run the pods as a ServiceAccount the chart
-  creates in the app's namespace.
-- **bootstrap: Applications carry `balsa/component`**, the catalog component
-  they belong to.
 
 ## v0.4.0
 
