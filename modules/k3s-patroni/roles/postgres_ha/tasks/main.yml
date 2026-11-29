@@ -66,6 +66,40 @@
     mode: "0644"
   register: etcd_conf
 
+# After a power cut every db host boots at once. The stock unit only Wants
+# network-online.target, without After=, so etcd can start before the host has
+# its address, fail to bind ("cannot assign requested address") and stay down:
+# Restart=on-abnormal doesn't retry a normal error exit. Without etcd Patroni
+# never starts PostgreSQL, and the k3s servers lose their datastore. Order it
+# after the network, and retry any failure every 5 s, indefinitely.
+# Takes effect with a daemon-reload; etcd itself isn't restarted.
+- name: etcd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/etcd.service.d
+    state: directory
+    mode: "0755"
+
+- name: etcd waits for the network at boot and retries failures
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/etcd.service.d/balsa.conf
+    content: |
+      # Managed by balsa (modules/k3s-patroni, role postgres_ha).
+      [Unit]
+      Wants=network-online.target
+      After=network-online.target
+      StartLimitIntervalSec=0
+
+      [Service]
+      Restart=on-failure
+      RestartSec=5s
+    mode: "0644"
+  register: etcd_dropin
+
+- name: Reload systemd for the etcd drop-in
+  when: etcd_dropin.changed
+  ansible.builtin.systemd:
+    daemon_reload: true
+
 # A new cluster: every member starts at once, so they can find each other.
 - name: Start etcd (the members find each other)
   ansible.builtin.systemd:

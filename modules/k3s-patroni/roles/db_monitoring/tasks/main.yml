@@ -42,6 +42,37 @@
       changed_when: false
       failed_when: false
 
+# Some images ship ipmitool, which pulls in openipmi. Its init script fails at
+# every boot on a host without a BMC (a Raspberry Pi, most VMs), leaving a
+# failed unit that fires NodeSystemdServiceFailed after each reboot. A BMC
+# shows up in the firmware's SMBIOS table as type 38 (IPMI Device); turn
+# openipmi off where there's no such entry. Hosts with a BMC keep it.
+- name: openipmi installed
+  ansible.builtin.command: systemctl cat openipmi.service
+  register: openipmi_unit
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: IPMI hardware (SMBIOS type 38)
+  ansible.builtin.stat:
+    path: /sys/firmware/dmi/entries/38-0
+  register: ipmi_device
+
+- name: openipmi off where there's no BMC
+  when: openipmi_unit.rc == 0 and not ipmi_device.stat.exists
+  block:
+    - name: openipmi stopped and masked
+      ansible.builtin.systemd:
+        name: openipmi
+        state: stopped
+        enabled: false
+        masked: true
+    - name: Clear openipmi's failed state
+      ansible.builtin.command: systemctl reset-failed openipmi
+      changed_when: false
+      failed_when: false
+
 - name: Answers on :9100
   ansible.builtin.uri:
     url: http://127.0.0.1:9100/metrics
