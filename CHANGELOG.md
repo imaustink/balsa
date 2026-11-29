@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **modules/k3s-patroni: pg_hba allows replication logins from localhost.**
+  On a standby, Patroni reads the timeline for every REST API status request
+  over a replication connection to `localhost`, which pg_hba refused. With
+  a load balancer health-checking each member once a second, the standbys
+  logged a traceback and two PostgreSQL FATALs several times a second (about
+  10 MB a minute of journal and syslog writes on each SD card). Apply with
+  the `datastore.yml` playbook, then `patronictl reload <scope>`; no restart.
+
 ## v0.4.0
 
 `lan-only` is now treated as a second layer, never the only protection.

@@ -67,6 +67,12 @@ postgresql:
 {% endfor %}
     - host all all 127.0.0.1/32 scram-sha-256
     - host all all ::1/128 scram-sha-256
+    # Patroni's own replication connection to the local server: on a standby,
+    # every REST API status request (load balancer health checks, scrapes)
+    # reads the timeline over it, through TCP to localhost. Without these
+    # lines each request logs a traceback and two FATALs on the SD card.
+    - host replication replication 127.0.0.1/32 scram-sha-256
+    - host replication replication ::1/128 scram-sha-256
 {% for m in members %}
     - host replication replication {{ m.patroni_address | default(m.ansible_host | default(m.inventory_hostname)) }}/32 scram-sha-256
 {% endfor %}
