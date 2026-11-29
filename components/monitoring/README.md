@@ -39,7 +39,10 @@ the cluster is picked up, whatever its labels.
 Alertmanager drops everything until a receiver is set. With the **ntfy**
 component enabled, alerts go to its `homelab-alerts` topic: `critical` as
 high priority, `warning` as normal, `info` nowhere (and the always-firing
-`Watchdog` nowhere). Alertmanager authenticates with a token for an ntfy user
+`Watchdog` nowhere). A message lists at most 5 alerts of its group
+(`max_alerts`): ntfy rejects a templated message over 4096 bytes, about nine
+alerts, and Alertmanager would retry that group forever without delivering
+it. Alertmanager authenticates with a token for an ntfy user
 that may write to that topic:
 
 ```sh

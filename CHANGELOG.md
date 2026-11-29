@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.3
+
+- **monitoring: alerts to ntfy list at most 5 alerts per message**
+  (`max_alerts: 5` on both ntfy receivers). ntfy rejects a templated message
+  over 4096 bytes (HTTP 400, error 40041, "message or title is too large
+  after replacing template"), which is about nine alerts. Alertmanager then
+  retried that group every `group_interval` and never delivered it
+  (`AlertmanagerFailedToSendAlerts`). The whole group is still in the
+  Alertmanager UI.
+
 ## v0.2.2
 
 - **`tools/render compare` no longer skips the Application diff when a
