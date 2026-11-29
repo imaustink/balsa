@@ -1,4 +1,16 @@
-{{- range $name, $value := .Values.settings }}
+{{- /* diskProfile's settings first, then `settings` on top (yours win). */}}
+{{- $profiles := dict
+  "flash" (dict
+    "engine-replica-timeout" "{\"v1\":\"30\",\"v2\":\"30\"}"
+    "concurrent-replica-rebuild-per-node-limit" "1"
+    "orphan-resource-auto-deletion" "replica-data"
+    "concurrent-automatic-engine-upgrade-per-node-limit" "1") }}
+{{- $profile := .Values.diskProfile | default "" }}
+{{- if and $profile (not (hasKey $profiles $profile)) }}
+{{- fail (printf "longhorn-config: unknown diskProfile %q (known: flash)" $profile) }}
+{{- end }}
+{{- $settings := merge (deepCopy (.Values.settings | default dict)) (get $profiles $profile | default dict) }}
+{{- range $name, $value := $settings }}
 ---
 apiVersion: longhorn.io/v1beta2
 kind: Setting

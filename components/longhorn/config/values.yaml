@@ -29,9 +29,22 @@ recurringJobs:
     groups: [backup]
     labels: {}
 
+# StorageClass `longhorn-single`: one replica, local to the pod when it can.
+# For workloads that replicate themselves (CloudNativePG, Vault's raft):
+# Longhorn copies on top would multiply every write across more disks.
+# balsa's monitoring and vault components use it. StorageClasses can't be
+# changed in place: to adopt one you already have, its spec must match.
+singleReplicaClass:
+  enabled: true
+  name: longhorn-single
+
+# Tuning for the disks your nodes have. "flash": SD cards, USB sticks and
+# other consumer flash that stalls for seconds (see the README, "Slow or flaky
+# disks"). Empty: Longhorn's defaults.
+diskProfile: ""
+
 # Longhorn Settings, as name: value. Applied as partial Setting objects (only
-# `value`); Longhorn owns the rest. For slow or flaky disks (SD cards, USB)
-# see the README.
+# `value`); Longhorn owns the rest. They override diskProfile's.
 settings: {}
 
 # Objects of your own, deployed in the same Application, rendered as is.

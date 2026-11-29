@@ -47,6 +47,18 @@ TOKEN=$(kubectl -n vault create token ops --audience vault)
 vault write auth/kubernetes/login role=ops jwt="$TOKEN"
 ```
 
+With cluster access, balsa's [`tools/vault-token`](../../tools/vault-token)
+does the exchange and prints a short-lived `ops` token on stdout (`--role`
+if you renamed `ops.name`), and [`tools/vault-put`](../../tools/vault-put)
+writes a secret without its values touching your shell history, the screen
+or a command line (prompted, `name=@FILE`, or `name=random`); it prints only
+the field names and version afterwards:
+
+```sh
+tools/vault-put myapp/db username password
+tools/vault-put --merge --copy secret argocd/github-webhook secret=random
+```
+
 Never paste secret values on a command line: `vault kv put secret/myapp/db
 password=-` reads from stdin. Then reference it from an ExternalSecret (see
 the external-secrets component).

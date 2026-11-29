@@ -41,4 +41,4 @@ jobs:
         run: tests/compare
 
       - name: Shell scripts
-        run: shellcheck bootstrap.sh tests/lint tests/render
+        run: shellcheck bootstrap.sh tests/lint tests/render tools/vault-token tools/vault-put

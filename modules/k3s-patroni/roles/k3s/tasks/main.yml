@@ -94,10 +94,12 @@
       changed_when: false
       check_mode: false
 
+    # The install script writes the `server` subcommand unquoted, so it isn't
+    # among the quoted arguments read above: compare only the flags.
     - name: Server flags match
       vars:
         expected: >-
-          {{ ['server'] + k3s_expected_flags +
+          {{ k3s_expected_flags +
              ([] if inventory_hostname == k3s_first_server else ['--server', k3s_first_server_url]) }}
       ansible.builtin.assert:
         that: live_flags.stdout.split() | sort == expected | sort

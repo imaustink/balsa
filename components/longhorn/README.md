@@ -1,13 +1,13 @@
 # longhorn
 
 [Longhorn](https://longhorn.io) provides the cluster's persistent volumes: the
-default StorageClass `longhorn` (3 replicas), a UI, and nightly backups to the
-cluster's S3 bucket.
+default StorageClass `longhorn` (3 replicas), `longhorn-single` (1 replica,
+local to the pod), a UI, and nightly backups to the cluster's S3 bucket.
 
 | App | What | Settings |
 | --- | --- | --- |
 | `longhorn` | The Longhorn chart (CRDs, manager, CSI driver) | [`values/longhorn.yaml`](values/longhorn.yaml); yours in `<config.path>/longhorn/values.yaml` |
-| `longhorn-config` | The UI Ingress, recurring jobs, Longhorn Settings | [`config/values.yaml`](config/values.yaml); yours in `<config.path>/longhorn-config/values.yaml` |
+| `longhorn-config` | The UI Ingress, recurring jobs, Longhorn Settings, StorageClass `longhorn-single` | [`config/values.yaml`](config/values.yaml); yours in `<config.path>/longhorn-config/values.yaml` |
 
 Requires the `traefik` and `cert-manager` components. With the default
 middlewares, the UI also needs `oauth2-proxy`.
@@ -32,9 +32,13 @@ middlewares, the UI also needs `oauth2-proxy`.
   (`recurring-job-group.longhorn.io/backup: enabled`). Never point a backup
   job at the `default` group: every volume is in it.
 - **Postgres.** Databases that replicate themselves (CloudNativePG) don't need
-  Longhorn's replicas as well: give them a 1-replica class with
-  `dataLocality: best-effort`, so each instance keeps a local volume and every
-  write isn't copied across the network to other disks.
+  Longhorn's replicas as well: give them `storageClass: longhorn-single` (1
+  replica, `dataLocality: best-effort`), so each instance keeps a local volume
+  and every write isn't copied across the network to other disks. balsa's
+  monitoring and vault use it too. `singleReplicaClass.enabled: false` in
+  `longhorn-config` leaves it out; a StorageClass can't change in place, so to
+  adopt one you already have, its spec must match
+  [`config/templates/storageclass-single.yaml`](config/templates/storageclass-single.yaml).
 
 ## Slow or flaky disks (SD cards, USB sticks)
 
@@ -44,12 +48,17 @@ disks into more stalls, until a volume has no healthy replica left and returns
 I/O errors. If your nodes run on flash, set in `longhorn-config`:
 
 ```yaml
-settings:
-  engine-replica-timeout: '{"v1":"30","v2":"30"}'          # ride out a stall (default 8 s)
-  concurrent-replica-rebuild-per-node-limit: "1"           # one rebuild at a time per node
-  orphan-resource-auto-deletion: replica-data              # clean up after failed rebuilds
-  concurrent-automatic-engine-upgrade-per-node-limit: "1"  # upgrade engines one volume at a time
+diskProfile: flash
 ```
+
+which applies these Longhorn settings (anything in `settings` overrides them):
+
+| Setting | Value | Why |
+|---|---|---|
+| `engine-replica-timeout` | `{"v1":"30","v2":"30"}` | ride out a stall (default 8 s) |
+| `concurrent-replica-rebuild-per-node-limit` | `1` | one rebuild at a time per node |
+| `orphan-resource-auto-deletion` | `replica-data` | clean up after failed rebuilds |
+| `concurrent-automatic-engine-upgrade-per-node-limit` | `1` | upgrade engines one volume at a time |
 
 Keep write-heavy work off Longhorn, and back up only what you can't rebuild.
 

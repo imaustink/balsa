@@ -95,6 +95,8 @@ k3s servers on an external, highly available Postgres datastore.
 - [The cluster config](charts/bootstrap/values.yaml): every key, with defaults
 - [Writing a component](docs/writing-a-component.md), and moving a running
   cluster onto balsa without downtime (`tools/render compare`)
+- [Running on small nodes](docs/small-nodes.md): Raspberry Pis, SD cards and
+  USB flash: what to turn on and what to watch
 
 ## Status
 
