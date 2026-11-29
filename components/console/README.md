@@ -3,6 +3,8 @@
 balsa console: a live, isometric view of the cluster, and a way to change it
 that stays GitOps. Optional (`enabled: false` by default).
 
+![The grid](screenshots/grid.png)
+
 - **Grid**: every node is a platform, every pod a tower (its height is its
   memory), colored by app. Beams run from the ingress and the LoadBalancer
   addresses to the apps they serve. Failing pods flash red; open pull requests
