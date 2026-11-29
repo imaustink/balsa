@@ -24,6 +24,15 @@ jobs:
           go-version: "1.24"
           cache-dependency-path: tests/appset-template/go.sum
       - run: pip install -r tools/requirements.txt
+      # Upstream charts that tools/render pulls (a chart version never
+      # changes, so an older cache is still valid). ECR Public rate-limits
+      # GitHub's shared runners (429 "Data limit exceeded"); with the cache, a
+      # chart is fetched once, not on every run.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/balsa-render
+          key: balsa-render-${{ hashFiles('charts/bootstrap/catalog/**', 'components/**/Chart.yaml', 'examples/**') }}
+          restore-keys: balsa-render-
 
       - name: Nothing from anyone's real environment
         run: tools/check-public
