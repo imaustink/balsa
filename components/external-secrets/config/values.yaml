@@ -31,10 +31,14 @@ argocdWebhook:
 
 # Argo CD credentials for private git repos, as a GitHub App. Each entry's
 # secret-store key holds githubAppID, githubAppInstallationID and
-# githubAppPrivateKey.
+# githubAppPrivateKey. A credential belongs to one Argo CD project (`project`,
+# default balsa's), and Applications in other projects can't use it. Set
+# `global: true` for a repo that Applications in several projects read (each
+# project's sourceRepos still decides which repos it may use).
 #   - name: repo-homelab
 #     url: https://github.com/you/homelab
 #     remoteKey: argocd/repo-homelab
+#     global: true
 argocdRepositories: []
 
 # S3 credentials for backups, copied into each namespace that backs up. The
