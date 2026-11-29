@@ -31,6 +31,7 @@
       - etcd-client
       - patroni
       - ssl-cert
+      - curl                 # etcd health checks
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -81,7 +82,9 @@
   ansible.builtin.shell: |
     systemctl restart etcd
     for _ in $(seq 60); do
-      ETCDCTL_API=3 etcdctl --endpoints=http://127.0.0.1:{{ etcd_client_port }} endpoint health >/dev/null 2>&1 && exit 0
+      # /health needs no credentials (etcdctl endpoint health fails with auth
+      # on: "user name is empty") and is true only with a leader and no alarm.
+      curl -fsS --max-time 5 http://127.0.0.1:{{ etcd_client_port }}/health 2>/dev/null | grep -q '"health":"true"' && exit 0
       sleep 2
     done
     echo "etcd on {{ inventory_hostname }} isn't healthy 2 minutes after its restart" >&2
