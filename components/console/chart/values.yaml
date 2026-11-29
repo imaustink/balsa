@@ -1,0 +1,56 @@
+# Filled in by the bootstrap chart from the cluster config (domain, config
+# repo, ingress, secret store). See charts/bootstrap/values.yaml.
+balsa: {}
+
+image:
+  repository: ghcr.io/imaustink/balsa-console
+  tag: ""                # default: the chart's appVersion
+  pullPolicy: IfNotPresent
+
+# https://<host>. Default: console.<domain>.
+host: ""
+
+# Where tenant app files live, and where the console opens pull requests.
+# Defaults: the config repo (config.repoURL), its branch
+# (config.targetRevision) and apps/, the tenants component's default.
+repo:
+  url: ""
+  branch: ""
+  appsPath: apps
+  # GitHub Enterprise Server: its API, e.g. https://github.example.com/api/v3
+  apiURL: ""
+
+# A GitHub token that can push branches and open pull requests on the repo
+# (fine-grained: Contents and Pull requests, read and write, on that repo
+# only), from the secret store. Without it the console is read-only.
+github:
+  enabled: true
+  remoteKey: console/github   # property: token
+  property: token
+
+# The console can stage changes, so it's LAN-only and behind the SSO proxy
+# by default (oauth2-proxy: members of its allowed group).
+ingress:
+  enabled: true
+  lanOnly: true
+  sso: true
+  # Extra Traefik middlewares, "<namespace>-<name>@kubernetescrd".
+  middlewares: []
+  # The oauth2-proxy Service, for its /oauth2 route on the console's host.
+  proxy:
+    namespace: oauth2-proxy
+    service: oauth2-proxy
+    port: 80
+
+# The Argo CD namespace to read Applications from.
+argocdNamespace: argocd
+
+resources:
+  requests: { cpu: 20m, memory: 48Mi }
+  limits: { memory: 160Mi }
+
+nodeSelector: {}
+tolerations: []
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

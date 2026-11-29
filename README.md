@@ -52,6 +52,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [monitoring](components/monitoring/) | Prometheus, Alertmanager, Grafana, and alert rules for the platform | on |
 | [kured](components/kured/) | Reboots nodes after updates, one at a time, inside a window | on |
 | [tenants](components/tenants/) | Your apps, one file each ([adding an app](docs/adding-an-app.md)) | on |
+| [console](components/console/) | A live isometric view of the cluster; provisions apps by opening pull requests | off |
 | [kube-vip](components/kube-vip/) | A floating IP for the Kubernetes API | off |
 | [ntfy](components/ntfy/) | Push notifications (an Alertmanager receiver) | off |
 | [zot](components/zot/) | Container registry with SSO | off |

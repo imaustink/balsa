@@ -1,0 +1,12 @@
+description: balsa console, a live isometric view of the cluster that provisions apps by opening pull requests against the tenant repo. Optional.
+enabled: false
+requires: [argocd, external-secrets, oauth2-proxy]
+apps:
+  console:
+    namespace: balsa-console
+    path: components/console/chart
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]

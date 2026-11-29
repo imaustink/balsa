@@ -134,7 +134,7 @@ Helm value precedence, lowest first:
 {{- $app := dict
   "apiVersion" "argoproj.io/v1alpha1"
   "kind" "Application"
-  "metadata" (dict "name" .name "namespace" $V.argocd.namespace)
+  "metadata" (dict "name" .name "namespace" $V.argocd.namespace "labels" (dict "balsa/component" .component))
   "spec" (dict
     "project" $V.argocd.project
     "destination" (dict "server" $V.argocd.server "namespace" $e.namespace)

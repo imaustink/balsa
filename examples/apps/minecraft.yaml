@@ -1,0 +1,24 @@
+# A game server: no website, just ports on a LAN address (MetalLB). To play
+# from outside, forward 25565/TCP and 19132/UDP on your router to 192.0.2.210.
+name: minecraft
+image: itzg/minecraft-server:2025.10.0
+port: 8080               # unused: the server has no HTTP side
+ports:
+  - name: java
+    port: 25565
+  - name: bedrock
+    port: 19132
+    protocol: UDP
+loadBalancer:
+  enabled: true
+  address: 192.0.2.210
+env:
+  EULA: "TRUE"
+  TYPE: PAPER
+volumes:
+  data:
+    size: 10Gi
+    mountPath: /data
+resources:
+  requests: { cpu: 500m, memory: 2Gi }
+  limits: { memory: 3Gi }

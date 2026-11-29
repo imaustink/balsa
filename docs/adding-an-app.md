@@ -27,6 +27,8 @@ redirect, and its DNS record. Every option, with its default:
 | a LAN-only page | `exposure: lan`: only `network.lanCIDRs` can reach it; TLS through DNS-01 |
 | sign-in in front of an app that has none | `sso: proxy` (see [Sign-in](#sign-in)) |
 | the app to sign users in itself | `sso: oidc`: a Pocket ID client, its settings in the app's environment |
+| more ports than `port` (game servers, MQTT, ...) | `ports: [{ name: game, port: 25565, protocol: TCP }]`: on the Service, reachable in-cluster |
+| a LAN address for them (MetalLB) | `loadBalancer: { enabled: true, address: 192.0.2.210 }`: forward the ports on your router to reach it from the internet |
 | a Postgres database | `database: { enabled: true }`: CloudNativePG, `DATABASE_URL` and `PG*` in the environment, nightly backups and WAL archiving to `backups.s3` |
 | files that survive restarts | `volumes: { data: { size: 1Gi, mountPath: /data } }` |
 | secrets | `secretEnv: [myapp/config]`: every property of that secret store key becomes an environment variable |
@@ -36,6 +38,9 @@ redirect, and its DNS record. Every option, with its default:
 `name` is the Application name and the namespace, so it must be unique and a
 DNS label. Don't use a top-level `path` key: Argo CD's file generator uses that
 name itself.
+
+Or let the [console](../components/console/) write it: it opens a pull
+request with the file.
 
 ## 2. Add its secrets
 

@@ -1,0 +1,77 @@
+{{- $V := .Values.balsa -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: balsa-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "console.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: balsa-console
+  template:
+    metadata:
+      labels:
+        {{- include "console.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: balsa-console
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: console
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: BALSA_DOMAIN
+              value: {{ $V.domain | quote }}
+            - name: BALSA_REPO_URL
+              value: {{ .Values.repo.url | default (($V.config | default dict).repoURL) | quote }}
+            - name: BALSA_REPO_BRANCH
+              value: {{ .Values.repo.branch | default (($V.config | default dict).targetRevision) | default "main" | quote }}
+            - name: BALSA_APPS_PATH
+              value: {{ .Values.repo.appsPath | quote }}
+            - name: BALSA_ARGOCD_NAMESPACE
+              value: {{ .Values.argocdNamespace | quote }}
+            - name: BALSA_ARGOCD_URL
+              value: {{ printf "https://argocd.%s" $V.domain | quote }}
+            {{- with ($V.network | default dict).lanCIDRs }}
+            - name: BALSA_LAN_CIDRS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.repo.apiURL }}
+            - name: GITHUB_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.github.enabled }}
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef: { name: balsa-console-github, key: token, optional: true }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

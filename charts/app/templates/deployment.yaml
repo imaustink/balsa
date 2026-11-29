@@ -47,6 +47,11 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.port }}
+            {{- range .Values.ports }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+              protocol: {{ .protocol | default "TCP" }}
+            {{- end }}
           {{- if or .Values.env .Values.database.enabled }}
           env:
             {{- range $k, $v := .Values.env }}

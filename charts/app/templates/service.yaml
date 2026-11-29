@@ -1,7 +1,8 @@
+{{- $name := include "app.name" . -}}
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "app.name" . }}
+  name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "app.labels" . | nindent 4 }}
@@ -12,3 +13,54 @@ spec:
     - name: http
       port: 80
       targetPort: http
+    {{- range .Values.ports }}
+    - name: {{ .name }}
+      port: {{ .servicePort | default .port }}
+      targetPort: {{ .name }}
+      protocol: {{ .protocol | default "TCP" }}
+    {{- end }}
+{{- with .Values.loadBalancer }}
+{{- if .enabled }}
+{{- $want := .ports }}
+---
+# The app's LAN address (MetalLB), for traffic that doesn't go through the
+# ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-lb
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "app.labels" $ | nindent 4 }}
+  {{- if or .address .pool }}
+  annotations:
+    {{- with .address }}
+    metallb.io/loadBalancerIPs: {{ . | quote }}
+    {{- end }}
+    {{- with .pool }}
+    metallb.io/address-pool: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  {{- if .preserveSourceIP }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    {{- include "app.selector" $ | nindent 4 }}
+  ports:
+    {{- if has "http" $want }}
+    - name: http
+      port: {{ $.Values.port }}
+      targetPort: http
+    {{- end }}
+    {{- range $.Values.ports }}
+    {{- if or (empty $want) (has .name $want) }}
+    - name: {{ .name }}
+      port: {{ .servicePort | default .port }}
+      targetPort: {{ .name }}
+      protocol: {{ .protocol | default "TCP" }}
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
