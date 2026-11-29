@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+`lan-only` is now treated as a second layer, never the only protection.
+
+- **vault: the UI and API get the oauth2-proxy sign-in** when the
+  oauth2-proxy component is on (`ui.forwardAuth`, default `auto`; `true` or
+  `false` to force it). `lan-only` trusts the source address Traefik sees,
+  and a router that source-NATs forwarded connections makes every internet
+  client look like its own LAN address, which the allowlist admits. The
+  vault CLI can't pass the sign-in; the README shows the port-forward.
+- **oauth2-proxy: `vault.<domain>` is in the default `/oauth2` hosts**, and
+  those routes carry `lan-only`, like the UIs they serve.
+- **app chart: `exposure: lan` with `sso: proxy`** puts `lan-only` on the
+  app's `/oauth2` route too.
+- **traefik README:** why `lan-only` alone isn't enough, and how to tell
+  whether your router is rewriting source addresses.
+
 ## v0.3.0
 
 Defaults for small nodes, and fixes to the k3s + Patroni module.

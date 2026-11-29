@@ -84,6 +84,16 @@ ui:
   # DNS-01: the name is LAN-only, so HTTP-01 can't always reach it.
   clusterIssuer: letsencrypt-dns01
   middlewares: default-redirect-https@kubernetescrd,kube-system-lan-only@kubernetescrd
+  # The oauth2-proxy Pocket ID sign-in in front of the UI and API, on top of
+  # lan-only and Vault's own login. `auto`: when the oauth2-proxy component is
+  # enabled (the catalog sets oauth2ProxyEnabled). `true`/`false` force it.
+  # lan-only alone isn't enough: a router that rewrites forwarded connections'
+  # source to its own LAN address puts the whole internet inside the
+  # allowlist (components/traefik/README.md#middlewares). The vault CLI can't
+  # pass the sign-in; use a port-forward (README).
+  forwardAuth: auto
+  # Set by the catalog; don't set it yourself.
+  oauth2ProxyEnabled: false
   tlsSecretName: vault-ui-tls
 
 # More policies and Kubernetes auth roles, in Bank-Vaults externalConfig form.
