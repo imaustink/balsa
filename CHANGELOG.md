@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.7.3
+
+Prometheus stops keeping histogram buckets nothing reads.
 
 - **monitoring: the apiserver job drops the buckets of 12 unused
   histograms.** `apiserver_request_duration_seconds`, kine's
