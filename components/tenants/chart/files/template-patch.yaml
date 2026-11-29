@@ -11,9 +11,20 @@ An app file is one of:
   - manifests: a directory in the tenant repo (plain YAML, a kustomization or a
                local chart), relative to the repo root;
   - source / sources: Argo CD sources as is.
-Optional in every kind: namespace, ignoreDifferences, syncPolicy.
+Optional in every kind: namespace (null for none), annotations, labels,
+ignoreDifferences, syncPolicy (merged into the default; a key set to null is
+removed).
 */ -}}
 {{- $byo := or (hasKey . "chart") (hasKey . "manifests") (hasKey . "source") (hasKey . "sources") }}
+{{- if or (hasKey . "annotations") (hasKey . "labels") }}
+metadata:
+{{- if hasKey . "annotations" }}
+  annotations: {{ .annotations | toJson }}
+{{- end }}
+{{- if hasKey . "labels" }}
+  labels: {{ .labels | toJson }}
+{{- end }}
+{{- end }}
 spec:
   destination:
     namespace: {{ if hasKey . "namespace" }}{{ .namespace | toJson }}{{ else }}{{ .name | toJson }}{{ end }}

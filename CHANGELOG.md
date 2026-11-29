@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.2.1
+
+- **App files can set `annotations` and `labels`** on their Application (for
+  example `argocd.argoproj.io/sync-wave`). Labels are merged with the
+  ApplicationSet's own.
+- **`namespace: null`** for an app with no destination namespace (only
+  cluster-wide objects), and **`null` in `syncPolicy`** removes one of the
+  defaults (`retry: null`, `syncOptions: null` for client-side apply). Both
+  worked in v0.2.0 through Argo CD's merge; now they're documented and tested.
+- **`tools/to-app-file`**: turns a plain Application into an app file that
+  generates the same Application, for moving existing apps onto app files.
+  `docs/adding-an-app.md` has the procedure (proven on a live cluster: the
+  ApplicationSet adopts the Application in place).
+- `tests/tenants` checks annotations, labels and null removal, and round-trips
+  every bring-your-own example through `tools/to-app-file`.
+
 ## v0.2.0
 
 - **Apps that bring their own chart or manifests.** An app file in a tenant
