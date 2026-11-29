@@ -1,5 +1,5 @@
 import type { Snapshot } from '../lib/api'
-import { ago, appHealth, fmtBytes, fmtCPU, forwards, healthColor, type Unit } from '../lib/model'
+import { ago, appHealth, fileShape, fmtBytes, fmtCPU, forwards, healthColor, type Unit } from '../lib/model'
 import { YamlView } from './Diff'
 import { Copy, Dot, Pill, PodBar } from './hud'
 import { IconClose, IconEdit, IconExternal, IconPort, IconTrash } from './icons'
@@ -17,7 +17,9 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
   const fw = forwards(u.services)
   const lbs = u.services.filter(s => s.type === 'LoadBalancer')
   const tenant = u.kind === 'tenant'
+  const byo = !!u.file && fileShape(u.file).byo
   const canWrite = snap.cluster.repo.writable && !!u.file
+  const canEdit = canWrite && !byo
   const statuses = [...u.pods].sort((a, b) => a.name.localeCompare(b.name)).map(p => p.status)
   return (
     <aside className="inspector" style={{ '--hue': u.hue } as React.CSSProperties}>
@@ -40,11 +42,12 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
 
       {tenant && (
         <div className="insp-actions">
-          <button className="primary" disabled={!canWrite} onClick={() => onEdit()}><IconEdit width={15} /> Reconfigure</button>
-          <button disabled={!canWrite} onClick={() => onEdit('ports')}><IconPort width={15} /> Expose a port</button>
+          <button className="primary" disabled={!canEdit} onClick={() => onEdit()}><IconEdit width={15} /> Reconfigure</button>
+          <button disabled={!canEdit} onClick={() => onEdit('ports')}><IconPort width={15} /> Expose a port</button>
           <button className="danger ghost" disabled={!canWrite} onClick={onDecommission}><IconTrash width={15} /> Decommission</button>
         </div>
       )}
+      {byo && <p className="insp-note">This app brings its own chart or manifests: change it in <span className="mono">{u.file!.path}</span> and what it points at.</p>}
       {tenant && !u.file && <p className="insp-note">No file for this app in {snap.cluster.repo.appsPath}/: it comes from another tenant repo.</p>}
       {!tenant && u.component && (
         <p className="insp-note">Platform component. Configure it in <span className="mono">cluster.yaml</span> under <span className="mono">components.{u.component}</span>.</p>

@@ -1,0 +1,20 @@
+{{- with .Values.singleReplicaClass }}
+{{- if .enabled }}
+# One replica, kept on the pod's node when it can: for workloads that keep their
+# own copies (CloudNativePG, Vault's raft) or data you can rebuild. balsa's
+# monitoring and vault components use it when longhorn is enabled.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .name }}
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "1"
+  staleReplicaTimeout: "30"
+  fsType: ext4
+  dataLocality: best-effort
+{{- end }}
+{{- end }}

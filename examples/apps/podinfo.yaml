@@ -1,0 +1,20 @@
+# An app that brings its own Helm chart: podinfo, from its chart repository,
+# with values inline. balsa adds nothing but the Application; the chart does
+# its own Ingress (here with the platform's issuer and class).
+name: podinfo
+chart:
+  repoURL: https://stefanprodan.github.io/podinfo
+  name: podinfo
+  version: 6.9.2
+  values:
+    ingress:
+      enabled: true
+      className: traefik
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+      hosts:
+        - host: podinfo.example.com
+          paths: [{ path: /, pathType: Prefix }]
+      tls:
+        - secretName: podinfo-tls
+          hosts: [podinfo.example.com]

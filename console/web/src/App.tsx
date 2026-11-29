@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRepo, useSnapshot } from './lib/api'
-import { buildUnits, stagedApps } from './lib/model'
+import { buildUnits, fileShape, stagedApps } from './lib/model'
 import { Forge, StageModal } from './forge/Forge'
 import { CommandPalette, type Command } from './ui/CommandPalette'
 import { Inspector } from './ui/Inspector'
@@ -49,6 +49,7 @@ export default function App() {
   }, [])
 
   const files = repo?.apps ?? []
+  const editable = files.filter(f => !fileShape(f).byo)
   const units = useMemo(() => (snap ? buildUnits(snap, files) : []), [snap, files])
   const staged = useMemo(() => stagedApps(repo?.proposals ?? [], files, snap?.cluster.repo.appsPath ?? 'apps'), [repo, files, snap?.cluster.repo.appsPath])
   const unit = units.find(u => u.id === focus)
@@ -60,12 +61,12 @@ export default function App() {
     { id: 'v-staged', group: 'Views', label: 'Staged changes', hint: 'open pull requests', run: () => go('#/staged') },
     { id: 'a-new', group: 'Actions', label: 'Provision a new app', hint: 'forge', run: () => go('#/forge') },
     ...units.map(u => ({ id: 'u-' + u.id, group: 'Inspect', label: u.label, hint: `${u.kind} · ns/${u.id}`, run: () => { setFocus(u.id); if (route.view !== 'apps') go('#/grid') } })),
-    ...files.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
-    ...files.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
+    ...editable.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
+    ...editable.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
   ], [units, files, route.view])
 
   const ready = !!snap && booted
-  const editing = route.view === 'forge' && route.arg ? files.find(f => f.name === route.arg) : undefined
+  const editing = route.view === 'forge' && route.arg ? editable.find(f => f.name === route.arg) : undefined
   const prCount = new Set(staged.map(s => s.proposal.number)).size
 
   return (

@@ -16,8 +16,11 @@ after a kernel or libc update). kured then:
    of these alerts is firing: `LonghornVolumeDegraded`,
    `LonghornVolumeFaulted`, `CNPGInstanceDown`, `CNPGReplicaNotStreaming`,
    `CNPGReplicationLag`, `KubeNodeNotReady`, `KubeNodeUnreachable`,
-   `KubeNodeReadinessFlapping`, `KubeStatefulSetReplicasMismatch`. Only these:
-   an unrelated alert shouldn't hold back patching;
+   `KubeNodeReadinessFlapping`, `KubeStatefulSetReplicasMismatch`, and with
+   the k3s + Patroni datastore its `K3sDatastore...` alerts (`MemberDown`,
+   `NoPrimary`, `PostgresDown`, `ReplicaNotStreaming`, `ReplicationLag`,
+   `TooFewReplicas`, `FailsafeActive`, `Paused`). Only these: an unrelated
+   alert shouldn't hold back patching;
 4. cordons and drains the node, for at most 10 minutes. Longhorn's
    last-replica PodDisruptionBudgets and Postgres primaries' PDBs allow no
    disruptions and would block a drain forever, so after 10 minutes it reboots
@@ -39,7 +42,7 @@ Override in `<config.path>/kured/values.yaml`, under `configuration`:
 |---|---|
 | `startTime` / `endTime` | `3:00` / `5:00` |
 | `timeZone` | the cluster config's `timezone` |
-| `alertFilterRegexp` | the alerts above. With the k3s + Patroni datastore, add `K3sDatastore...` alerts (`MemberDown`, `NoPrimary`, `PostgresDown`, `ReplicaNotStreaming`, `ReplicationLag`, `TooFewReplicas`, `FailsafeActive`, `Paused`) |
+| `alertFilterRegexp` | the alerts above (alerts of components you don't run never fire) |
 | `drainTimeout` | `10m` |
 | `lockReleaseDelay` | `20m` |
 

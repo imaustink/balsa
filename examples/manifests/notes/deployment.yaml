@@ -1,0 +1,26 @@
+# Plain manifests for examples/apps/notes.yaml. Any YAML in this directory is
+# deployed into the app's namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notes
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: notes }
+  template:
+    metadata:
+      labels: { app: notes }
+    spec:
+      containers:
+        - name: notes
+          image: traefik/whoami:v1.11.0
+          ports: [{ name: http, containerPort: 80 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notes
+spec:
+  selector: { app: notes }
+  ports: [{ name: http, port: 80, targetPort: http }]

@@ -397,7 +397,14 @@ func validateChanges(req *ProposeRequest, appsPath string) error {
 		if doc["name"] != name {
 			return fmt.Errorf("%s: name must be %q, the file's name", c.Path, name)
 		}
-		if img, _ := doc["image"].(string); img == "" {
+		// An app file either brings its own chart or manifests, or describes
+		// a container through the app interface, which needs an image.
+		byo := false
+		for _, k := range []string{"chart", "manifests", "source", "sources"} {
+			_, has := doc[k]
+			byo = byo || has
+		}
+		if img, _ := doc["image"].(string); img == "" && !byo {
 			return fmt.Errorf("%s: image is required", c.Path)
 		}
 		if _, ok := doc["path"]; ok {

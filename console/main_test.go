@@ -23,6 +23,8 @@ func TestValidateChanges(t *testing.T) {
 		{"nested", []FileChange{{Path: "apps/x/web.yaml", Content: ok}}, "only apps/"},
 		{"name mismatch", []FileChange{{Path: "apps/api.yaml", Content: ok}}, `name must be "api"`},
 		{"no image", []FileChange{{Path: "apps/web.yaml", Content: "name: web\n"}}, "image is required"},
+		{"own chart", []FileChange{{Path: "apps/web.yaml", Content: "name: web\nchart: { repoURL: https://charts.example.com, name: web, version: 1.0.0 }\n"}}, ""},
+		{"own manifests", []FileChange{{Path: "apps/web.yaml", Content: "name: web\nnamespace: shared\nmanifests: deploy/web\n"}}, ""},
 		{"path key", []FileChange{{Path: "apps/web.yaml", Content: ok + "path: x\n"}}, "top-level path"},
 		{"bad name", []FileChange{{Path: "apps/Web.yaml", Content: ok}}, "DNS label"},
 		{"twice", []FileChange{{Path: "apps/web.yaml", Content: ok}, {Path: "apps/web.yaml", Delete: true}}, "changed twice"},

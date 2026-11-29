@@ -1,0 +1,71 @@
+{{- /*
+Argo CD ApplicationSet templatePatch (Go template, rendered per app file; `.`
+is the file's content plus `.path`, the generator's file location). Not a Helm
+template: the tenants chart reads this file with .Files.Get and only fills in
+the tenant repo's URL and revision (the two placeholders below).
+
+An app file is one of:
+  - the app interface (none of the keys below): the template's own sources,
+    balsa's charts/app with the file as values;
+  - chart:     an upstream Helm chart, values inline and/or from the tenant repo;
+  - manifests: a directory in the tenant repo (plain YAML, a kustomization or a
+               local chart), relative to the repo root;
+  - source / sources: Argo CD sources as is.
+Optional in every kind: namespace (null for none), annotations, labels,
+ignoreDifferences, syncPolicy (merged into the default; a key set to null is
+removed).
+*/ -}}
+{{- $byo := or (hasKey . "chart") (hasKey . "manifests") (hasKey . "source") (hasKey . "sources") }}
+{{- if or (hasKey . "annotations") (hasKey . "labels") }}
+metadata:
+{{- if hasKey . "annotations" }}
+  annotations: {{ .annotations | toJson }}
+{{- end }}
+{{- if hasKey . "labels" }}
+  labels: {{ .labels | toJson }}
+{{- end }}
+{{- end }}
+spec:
+  destination:
+    namespace: {{ if hasKey . "namespace" }}{{ .namespace | toJson }}{{ else }}{{ .name | toJson }}{{ end }}
+{{- if $byo }}
+  sources:
+{{- if hasKey . "chart" }}
+    - repoURL: {{ .chart.repoURL | toJson }}
+      chart: {{ .chart.name | toJson }}
+      targetRevision: {{ .chart.version | toString | toJson }}
+      helm:
+        releaseName: {{ if hasKey .chart "releaseName" }}{{ .chart.releaseName | toJson }}{{ else }}{{ .name | toJson }}{{ end }}
+{{- if hasKey .chart "valueFiles" }}
+        valueFiles:
+{{- range .chart.valueFiles }}
+          - {{ printf "$tenant/%s" . | toJson }}
+{{- end }}
+{{- end }}
+{{- if hasKey .chart "values" }}
+        valuesObject: {{ .chart.values | toJson }}
+{{- end }}
+    - repoURL: "__TENANT_REPO__"
+      targetRevision: "__TENANT_REVISION__"
+      ref: tenant
+{{- else if hasKey . "manifests" }}
+    - repoURL: "__TENANT_REPO__"
+      targetRevision: "__TENANT_REVISION__"
+      path: {{ .manifests | toJson }}
+{{- if hasKey . "directory" }}
+      directory: {{ .directory | toJson }}
+{{- end }}
+{{- else if hasKey . "source" }}
+    - {{ .source | toJson }}
+{{- else }}
+{{- range .sources }}
+    - {{ . | toJson }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if hasKey . "ignoreDifferences" }}
+  ignoreDifferences: {{ .ignoreDifferences | toJson }}
+{{- end }}
+{{- if hasKey . "syncPolicy" }}
+  syncPolicy: {{ .syncPolicy | toJson }}
+{{- end }}

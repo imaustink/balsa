@@ -32,7 +32,9 @@ Settings: [`chart/values.yaml`](chart/values.yaml); your overrides go in
   - OIDC sign-in with Pocket ID: members of `oidc.adminGroup` (`vault-admins`)
     get the `ops` policy.
 - **The UI and API** at `https://vault.<domain>`, LAN only (the
-  `kube-system-lan-only` middleware), certificate over DNS-01.
+  `kube-system-lan-only` middleware) and, when the oauth2-proxy component is
+  on, behind its Pocket ID sign-in too (`ui.forwardAuth`, default `auto`).
+  Certificate over DNS-01.
 - **Nightly Raft snapshots** to the backup bucket under `vault/`, newest 30
   kept.
 
@@ -42,9 +44,25 @@ In the UI, sign in with method **OIDC**. From a terminal:
 
 ```sh
 vault login -method=oidc          # with VAULT_ADDR=https://vault.<domain>
+# The CLI can't pass the oauth2-proxy sign-in (ui.forwardAuth); with it on,
+# go through a port-forward instead:
+#   kubectl -n vault port-forward svc/vault 8200 &
+#   export VAULT_ADDR=https://127.0.0.1:8200 VAULT_TLS_SERVER_NAME=vault.vault VAULT_SKIP_VERIFY=true
 # or, with cluster access and no browser:
 TOKEN=$(kubectl -n vault create token ops --audience vault)
 vault write auth/kubernetes/login role=ops jwt="$TOKEN"
+```
+
+With cluster access, balsa's [`tools/vault-token`](../../tools/vault-token)
+does the exchange and prints a short-lived `ops` token on stdout (`--role`
+if you renamed `ops.name`), and [`tools/vault-put`](../../tools/vault-put)
+writes a secret without its values touching your shell history, the screen
+or a command line (prompted, `name=@FILE`, or `name=random`); it prints only
+the field names and version afterwards:
+
+```sh
+tools/vault-put myapp/db username password
+tools/vault-put --merge --copy secret argocd/github-webhook secret=random
 ```
 
 Never paste secret values on a command line: `vault kv put secret/myapp/db

@@ -19,7 +19,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: tests/appset-template/go.sum
       - run: pip install -r tools/requirements.txt
+      # Upstream charts that tools/render pulls (a chart version never
+      # changes, so an older cache is still valid). ECR Public rate-limits
+      # GitHub's shared runners (429 "Data limit exceeded"); with the cache, a
+      # chart is fetched once, not on every run.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/balsa-render
+          key: balsa-render-${{ hashFiles('charts/bootstrap/catalog/**', 'components/**/Chart.yaml', 'examples/**') }}
+          restore-keys: balsa-render-
 
       - name: Nothing from anyone's real environment
         run: tools/check-public
@@ -30,5 +43,11 @@ jobs:
       - name: Render every test config, every app
         run: tests/render
 
+      - name: Tenant app files, as Argo CD's ApplicationSet controller renders them
+        run: tests/tenants
+
+      - name: tools/render compare when a source can't be rendered
+        run: tests/compare
+
       - name: Shell scripts
-        run: shellcheck bootstrap.sh tests/lint tests/render
+        run: shellcheck bootstrap.sh tests/lint tests/render tools/vault-token tools/vault-put

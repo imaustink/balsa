@@ -1,0 +1,20 @@
+# An app with Argo CD sources as is: here a chart from a git repository,
+# deployed into a namespace with a different name. It also shows the settings
+# any app file can use: annotations and labels on the Application, and its
+# own syncPolicy, merged into the default (a list like syncOptions replaces
+# the default's; a key set to null removes it).
+name: guestbook
+namespace: guestbook-demo
+source:
+  repoURL: https://github.com/argoproj/argocd-example-apps
+  targetRevision: master
+  path: helm-guestbook
+  helm:
+    releaseName: guestbook
+annotations:
+  argocd.argoproj.io/sync-wave: "1"
+labels:
+  team: demo
+syncPolicy:
+  syncOptions: [CreateNamespace=true, PruneLast=true]
+  retry: null

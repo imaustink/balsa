@@ -23,12 +23,13 @@ configuration:
   # Don't reboot while any of these is firing (needs the monitoring
   # component). Only these: an unrelated alert (a disk filling up, a failed
   # sync) shouldn't hold back patching. Alerts of components you don't run
-  # never fire, so they're harmless here. With the k3s + Patroni datastore, add
-  # its K3sDatastore* alerts.
+  # never fire, so they're harmless here; that includes the K3sDatastore*
+  # alerts of the k3s + Patroni datastore (monitoring's `datastore`): a reboot
+  # while it's degraded could take the cluster's state offline.
   alertFiringOnly: true
   alertFilterMatchOnly: true
   alertFilterRegexp: >-
-    ^(LonghornVolumeDegraded|LonghornVolumeFaulted|CNPGInstanceDown|CNPGReplicaNotStreaming|CNPGReplicationLag|KubeNodeNotReady|KubeNodeUnreachable|KubeNodeReadinessFlapping|KubeStatefulSetReplicasMismatch)$
+    ^(LonghornVolumeDegraded|LonghornVolumeFaulted|CNPGInstanceDown|CNPGReplicaNotStreaming|CNPGReplicationLag|K3sDatastoreMemberDown|K3sDatastoreNoPrimary|K3sDatastorePostgresDown|K3sDatastoreReplicaNotStreaming|K3sDatastoreReplicationLag|K3sDatastoreTooFewReplicas|K3sDatastoreFailsafeActive|K3sDatastorePaused|KubeNodeNotReady|KubeNodeUnreachable|KubeNodeReadinessFlapping|KubeStatefulSetReplicasMismatch)$
 
   # Drain, but don't wait forever: Longhorn's last-replica PodDisruptionBudgets
   # and Postgres primaries' PDBs (0 disruptions allowed) would block a drain

@@ -37,3 +37,19 @@ traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kuberne
 
 Requests from inside the LAN to your public address (hairpin NAT) arrive from
 the router's LAN address, so they're allowed.
+
+**`lan-only` is a second layer, never the only one.** It trusts the source
+address Traefik sees, and the router's own LAN address is inside the
+allowlist. A router that source-NATs forwarded connections (some do when the
+forward target is outside every network they're configured with, such as a
+MetalLB address announced over BGP) makes every internet client look like
+the router, and the allowlist then admits everyone. So every LAN-only name
+also needs a login: the app's own strong one, or the oauth2-proxy sign-in
+(`oauth2-proxy-forward-auth@kubernetescrd`, or `sso: proxy` for an app).
+balsa's own LAN-only UIs (Longhorn, Prometheus, Alertmanager, Vault) get the
+sign-in whenever the oauth2-proxy component is on.
+
+To see what Traefik sees, look at the client addresses an app logs for
+requests you know came from the internet (a GitHub webhook, a phone off
+WiFi). If they're all the router's LAN address, `lan-only` isn't protecting
+anything; fix the router's NAT.

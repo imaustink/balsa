@@ -1,6 +1,11 @@
 {{- if .Values.ui.enabled }}
 {{- $ns := .Release.Namespace }}
 {{- $host := .Values.ui.host | default (printf "vault.%s" .Values.balsa.domain) }}
+{{- $fa := toString .Values.ui.forwardAuth }}
+{{- $mw := .Values.ui.middlewares }}
+{{- if and (or (eq $fa "true") (and (eq $fa "auto") .Values.ui.oauth2ProxyEnabled)) (not (contains "oauth2-proxy-forward-auth@kubernetescrd" $mw)) }}
+{{- $mw = printf "%s,oauth2-proxy-forward-auth@kubernetescrd" $mw }}
+{{- end }}
 # The operator owns the `vault` Service and its annotations, hence a Service of
 # our own for the ingress controller's backend settings. Same selector: the
 # active (unsealed leader) pod.
@@ -41,7 +46,7 @@ metadata:
   namespace: {{ $ns }}
   annotations:
     cert-manager.io/cluster-issuer: {{ .Values.ui.clusterIssuer }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ .Values.ui.middlewares }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ $mw }}
 spec:
   ingressClassName: {{ .Values.balsa.ingress.className }}
   rules:

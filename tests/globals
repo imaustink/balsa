@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the `balsa:` values the bootstrap chart hands a balsa chart for a
 cluster config: the config merged over charts/bootstrap/values.yaml, minus
-`components`. For linting and rendering balsa charts on their own.
+`components`, `root` and `renderRoot`. For linting and rendering balsa charts on their own.
 
     tests/globals tests/configs/everything.yaml > globals.yaml
 """
@@ -24,5 +24,6 @@ with open(os.path.join(ROOT, "charts", "bootstrap", "values.yaml")) as fh:
 for path in sys.argv[1:]:
     with open(path) as fh:
         values = merge(values, yaml.safe_load(fh) or {})
-values.pop("components", None)
+for key in ("components", "root", "renderRoot"):
+    values.pop(key, None)
 yaml.safe_dump({"balsa": values}, sys.stdout)

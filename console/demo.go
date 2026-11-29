@@ -87,6 +87,16 @@ secretEnv:
 env:
   HOMEPAGE_ALLOWED_HOSTS: dashboard.example.com
 `,
+	"podinfo": `# Brings its own chart: balsa only adds the Application.
+name: podinfo
+namespace: web
+chart:
+  repoURL: https://stefanprodan.github.io/podinfo
+  name: podinfo
+  version: 6.9.2
+  values:
+    replicaCount: 2
+`,
 	"minecraft": `# A game server: ports on a LAN address, no website.
 name: minecraft
 image: itzg/minecraft-server:2025.10.0
@@ -468,8 +478,9 @@ func getMap(m map[string]any, k string) map[string]any {
 
 func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, int)) {
 	spec, name := a.spec, a.file.Name
+	ns := getStr(spec, "namespace", name)
 	age := now.Sub(a.deployed)
-	app := App{Name: name, Kind: "tenant", Tenant: "apps", Namespace: name, Revision: a.file.SHA[:12], Resources: 3}
+	app := App{Name: name, Kind: "tenant", Tenant: "apps", Namespace: ns, Revision: a.file.SHA[:12], Resources: 3}
 	status, ready := "running", true
 	switch {
 	case age < 6*time.Second:
@@ -489,6 +500,9 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 	s.Apps = append(s.Apps, app)
 
 	image := getStr(spec, "image", "")
+	if c := getMap(spec, "chart"); image == "" && c != nil {
+		image = getStr(c, "name", name) + ":" + getStr(c, "version", "latest") // its own chart
+	}
 	replicas := getNum(spec, "replicas", 1)
 	res := getMap(getMap(spec, "resources"), "requests")
 	cpu, mem := int64(15), int64(48*mi)
@@ -505,7 +519,7 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 	}
 	for r := int64(0); r < replicas; r++ {
 		p := Pod{
-			Namespace: name, App: name, Status: status, Image: image, CPU: cpu, Memory: mem, Created: a.deployed,
+			Namespace: ns, App: name, Status: status, Image: image, CPU: cpu, Memory: mem, Created: a.deployed,
 			Name: fmt.Sprintf("%s-%s-%s", name, suffix(name+a.file.SHA, 9), suffix(name+fmt.Sprint(r), 5)),
 		}
 		p.Ready = map[bool]string{true: "1/1", false: "0/1"}[ready]
@@ -522,20 +536,20 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 		inst := getNum(db, "instances", 1)
 		for i := int64(1); i <= inst; i++ {
 			p := Pod{
-				Namespace: name, App: name + "-postgres", Status: map[bool]string{true: "running", false: "pending"}[age > 6*time.Second],
+				Namespace: ns, App: name + "-postgres", Status: map[bool]string{true: "running", false: "pending"}[age > 6*time.Second],
 				Ready: "1/1", Image: "ghcr.io/cloudnative-pg/postgresql:17.6", CPU: 12, Memory: 90 * mi, Created: a.deployed,
 				Name: fmt.Sprintf("%s-postgres-%d", name, i),
 			}
 			addPod(p, int(hash(p.Name)%uint64(len(demoNodes))))
 		}
-		s.Volumes = append(s.Volumes, Volume{Namespace: name, Name: name + "-postgres-1", Size: getStr(db, "size", "5Gi"), StorageClass: "longhorn", Phase: "Bound"})
+		s.Volumes = append(s.Volumes, Volume{Namespace: ns, Name: name + "-postgres-1", Size: getStr(db, "size", "5Gi"), StorageClass: "longhorn", Phase: "Bound"})
 	}
 	for vname, v := range getMap(spec, "volumes") {
 		vm, _ := v.(map[string]any)
-		s.Volumes = append(s.Volumes, Volume{Namespace: name, Name: name + "-" + vname, Size: getStr(vm, "size", "1Gi"), StorageClass: "longhorn", Phase: "Bound"})
+		s.Volumes = append(s.Volumes, Volume{Namespace: ns, Name: name + "-" + vname, Size: getStr(vm, "size", "1Gi"), StorageClass: "longhorn", Phase: "Bound"})
 	}
 
-	svc := Service{Namespace: name, Name: name, Type: "ClusterIP", ClusterIP: fmt.Sprintf("10.43.%d.%d", hash(name)%250, hash(name+"ip")%250+2),
+	svc := Service{Namespace: ns, Name: name, Type: "ClusterIP", ClusterIP: fmt.Sprintf("10.43.%d.%d", hash(name)%250, hash(name+"ip")%250+2),
 		Ports: []Port{{Name: "http", Port: 80, Target: "http", Protocol: "TCP"}}}
 	var extra []Port
 	if ports, ok := spec["ports"].([]any); ok {
@@ -554,7 +568,7 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 				want[fmt.Sprint(x)] = true
 			}
 		}
-		lbs := Service{Namespace: name, Name: name + "-lb", Type: "LoadBalancer", ClusterIP: svc.ClusterIP, Requested: getStr(lb, "address", ""), Pool: getStr(lb, "pool", "")}
+		lbs := Service{Namespace: ns, Name: name + "-lb", Type: "LoadBalancer", ClusterIP: svc.ClusterIP, Requested: getStr(lb, "address", ""), Pool: getStr(lb, "pool", "")}
 		if want["http"] {
 			lbs.Ports = append(lbs.Ports, Port{Name: "http", Port: int32(getNum(spec, "port", 8080)), Target: "http", Protocol: "TCP"})
 		}
@@ -586,7 +600,7 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 	}
 	if host != "" {
 		s.Ingresses = append(s.Ingresses, Ingress{
-			Namespace: name, Name: name, Hosts: []string{host}, TLS: true,
+			Namespace: ns, Name: name, Hosts: []string{host}, TLS: true,
 			LAN: getStr(spec, "exposure", "public") == "lan", SSO: getStr(spec, "sso", "none") == "proxy", Backends: []string{name},
 		})
 	}
@@ -630,10 +644,10 @@ func (d *Demo) events(now time.Time) []Event {
 				Event{Time: a.deployed.Add(2 * time.Second), Type: "Normal", Namespace: "argocd", Object: "Application/" + name, Reason: "OperationStarted", Message: "Initiated automated sync to " + a.file.SHA[:7], Count: 1},
 			)
 			if age > 6*time.Second {
-				ev = append(ev, Event{Time: a.deployed.Add(6 * time.Second), Type: "Normal", Namespace: name, Object: "Pod/" + name, Reason: "Pulling", Message: "Pulling image \"" + getStr(a.spec, "image", "") + "\"", Count: 1})
+				ev = append(ev, Event{Time: a.deployed.Add(6 * time.Second), Type: "Normal", Namespace: getStr(a.spec, "namespace", name), Object: "Pod/" + name, Reason: "Pulling", Message: "Pulling image \"" + getStr(a.spec, "image", "") + "\"", Count: 1})
 			}
 			if age > 20*time.Second {
-				ev = append(ev, Event{Time: a.deployed.Add(20 * time.Second), Type: "Normal", Namespace: name, Object: "Pod/" + name, Reason: "Started", Message: "Started container " + name, Count: 1})
+				ev = append(ev, Event{Time: a.deployed.Add(20 * time.Second), Type: "Normal", Namespace: getStr(a.spec, "namespace", name), Object: "Pod/" + name, Reason: "Started", Message: "Started container " + name, Count: 1})
 			}
 		}
 	}

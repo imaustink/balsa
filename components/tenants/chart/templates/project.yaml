@@ -12,6 +12,9 @@ spec:
     {{- range .Values.repos }}
     - {{ .repoURL }}
     {{- end }}
+    {{- range .Values.project.extraSourceRepos }}
+    - {{ . }}
+    {{- end }}
   destinations:
     {{- range .Values.project.deniedNamespaces }}
     - server: {{ $V.argocd.server }}

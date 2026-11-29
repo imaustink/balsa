@@ -20,6 +20,13 @@ apps:
   vault:
     namespace: vault
     path: components/vault/chart
+    # Whether the oauth2-proxy component is on, for the UI's sign-in
+    # (ui.forwardAuth: auto). Only the fact: the choice stays in the chart's
+    # values, which your config repo can override (catalog values outrank it).
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      ui:
+        oauth2ProxyEnabled: {{ eq (include "balsa.enabled" (dict "root" $ "name" "oauth2-proxy" "entry" (index $cat "oauth2-proxy" | default dict))) "true" }}
     application:
       spec:
         # No resources-finalizer: deleting this Application must never delete

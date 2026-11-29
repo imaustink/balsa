@@ -1,0 +1,150 @@
+# Changelog
+
+## Unreleased
+
+- **console** (new, off by default): a live isometric view of the cluster
+  that provisions and reconfigures tenant apps (ports, MetalLB
+  LoadBalancers, ingress, sign-in, databases, volumes) by opening pull
+  requests against the tenant repo. Deployed through the app interface;
+  read-only RBAC without Secrets. See `components/console/`.
+- **app chart: `ports` and `loadBalancer`**: more container ports on the
+  Service, and a MetalLB LoadBalancer Service for non-HTTP traffic, with a
+  fixed address and pool if you like.
+- **app chart: `serviceAccount`**: run the pods as a ServiceAccount the chart
+  creates in the app's namespace.
+- **bootstrap: Applications carry `balsa/component`**, the catalog component
+  they belong to.
+
+## v0.4.0
+
+`lan-only` is now treated as a second layer, never the only protection.
+
+- **vault: the UI and API get the oauth2-proxy sign-in** when the
+  oauth2-proxy component is on (`ui.forwardAuth`, default `auto`; `true` or
+  `false` to force it). `lan-only` trusts the source address Traefik sees,
+  and a router that source-NATs forwarded connections makes every internet
+  client look like its own LAN address, which the allowlist admits. The
+  vault CLI can't pass the sign-in; the README shows the port-forward.
+- **oauth2-proxy: `vault.<domain>` is in the default `/oauth2` hosts**, and
+  those routes carry `lan-only`, like the UIs they serve.
+- **app chart: `exposure: lan` with `sso: proxy`** puts `lan-only` on the
+  app's `/oauth2` route too.
+- **traefik README:** why `lan-only` alone isn't enough, and how to tell
+  whether your router is rewriting source addresses.
+- **modules/k3s-patroni:** the rolling etcd restart (v0.3.0) waited on
+  `etcdctl endpoint health`, which reports every member unhealthy once etcd
+  auth is on ("user name is empty"), so each host's wait timed out and the run
+  failed. It waits on etcd's `/health` endpoint instead, which needs no
+  credentials and is true only with a leader and no alarm.
+
+## v0.3.0
+
+Defaults for small nodes, and fixes to the k3s + Patroni module.
+
+- **longhorn: StorageClass `longhorn-single`** (1 replica, `dataLocality:
+  best-effort`), which the monitoring and vault components already used but
+  balsa never created. On by default (`singleReplicaClass`); to adopt an
+  existing class its spec must match, since StorageClasses can't change in
+  place.
+- **longhorn: `diskProfile: flash`** applies the SD-card/USB settings the
+  README listed (`engine-replica-timeout` 30 s, rebuilds and engine upgrades
+  one at a time per node, orphaned replica data cleaned up). `settings`
+  overrides them.
+- **kured: the `K3sDatastore*` alerts are in the default filter**, so no node
+  reboots while the k3s datastore is degraded. They never fire without the
+  datastore, so there's nothing to add by hand any more.
+- **modules/k3s-patroni:**
+  - `postgres_ha` sets `start.conf` to `manual`. `systemctl disable` alone
+    didn't hold: Debian's generator re-enabled the stock
+    `postgresql@<version>-main` unit at every boot, which would start
+    PostgreSQL outside Patroni after a reboot. It also clears the unit's
+    failed state left by a takeover.
+  - `postgres_ha` restarts etcd for a configuration change one host at a
+    time, waiting for each to be healthy. Before, all members restarted at
+    once.
+  - `db_monitoring` turns smartd off on hosts with no SMART devices (SD
+    cards), where it sat failed and fired `NodeSystemdServiceFailed`.
+  - `k3s`: the server flag check no longer expects `server` among the
+    unit's quoted arguments. The install script writes it unquoted, so the
+    check failed on every server, including ones the role installed.
+- **tools/vault-token and tools/vault-put:** a short-lived token for the
+  vault component's `ops` role, and writing secrets without the values
+  touching shell history, the screen or a command line.
+- **docs/small-nodes.md:** running on Raspberry Pis and flash storage, in one
+  place.
+
+## v0.2.3
+
+- **monitoring: alerts to ntfy list at most 5 alerts per message**
+  (`max_alerts: 5` on both ntfy receivers). ntfy rejects a templated message
+  over 4096 bytes (HTTP 400, error 40041, "message or title is too large
+  after replacing template"), which is about nine alerts. Alertmanager then
+  retried that group every `group_interval` and never delivered it
+  (`AlertmanagerFailedToSendAlerts`). The whole group is still in the
+  Alertmanager UI.
+
+## v0.2.2
+
+- **`tools/render compare` no longer skips the Application diff when a
+  source can't be rendered** (for example a private repo with no `--repo`
+  mapping). It compares the spec and the sources directly instead: identical
+  on both sides reports `UNRENDERED` (exit 0), anything different `DIFFERS`
+  (exit 1). Before, it printed `ERROR` and checked nothing for that app.
+  `tests/compare` covers both cases.
+- The tenants `templatePatch`'s comment no longer has the tenant repo's URL
+  substituted into it.
+
+## v0.2.1
+
+- **App files can set `annotations` and `labels`** on their Application (for
+  example `argocd.argoproj.io/sync-wave`). Labels are merged with the
+  ApplicationSet's own.
+- **`namespace: null`** for an app with no destination namespace (only
+  cluster-wide objects), and **`null` in `syncPolicy`** removes one of the
+  defaults (`retry: null`, `syncOptions: null` for client-side apply). Both
+  worked in v0.2.0 through Argo CD's merge; now they're documented and tested.
+- **`tools/to-app-file`**: turns a plain Application into an app file that
+  generates the same Application, for moving existing apps onto app files.
+  `docs/adding-an-app.md` has the procedure (proven on a live cluster: the
+  ApplicationSet adopts the Application in place).
+- `tests/tenants` checks annotations, labels and null removal, and round-trips
+  every bring-your-own example through `tools/to-app-file`.
+
+## v0.2.0
+
+- **Apps that bring their own chart or manifests.** An app file in a tenant
+  repo can now point at what it deploys instead of using the app interface:
+  - `chart`: a Helm chart from a chart repository or OCI registry, with
+    `values` inline and/or `valueFiles` from the tenant repo;
+  - `manifests`: a directory in the tenant repo (plain YAML, a kustomization
+    or a local chart);
+  - `source` / `sources`: Argo CD sources as is.
+
+  Any app file may also set `namespace`, `ignoreDifferences` and `syncPolicy`.
+  The app interface stays as it was, for new and simple apps. Docs:
+  `docs/adding-an-app.md`.
+- `tenants`: `project.extraSourceRepos` for the restricted project.
+- `tests/tenants`: renders every example app file the way Argo CD's
+  ApplicationSet controller does (Go template + Sprig, `missingkey=error`,
+  the patch merged over the template) and then renders the result.
+
+Upgrading from v0.1.x: existing app files are interface apps and render as
+before. The tenants ApplicationSets gain a `templatePatch`.
+
+## v0.1.1
+
+- **The root's settings no longer reach balsa charts.** `root` and
+  `renderRoot` are dropped from the `.Values.balsa` that every balsa chart
+  receives, along with `components`. Before, changing the root (for example
+  adding `root.extraSources`) changed the values of every balsa-chart
+  Application, even though no chart reads those keys.
+
+  Upgrading from v0.1.0 changes each balsa-chart Application's
+  `valuesObject` (the `balsa.root` and `balsa.renderRoot` keys go away), but
+  not one object they deploy. `tools/render compare` reports `SAME`.
+
+## v0.1.0
+
+The first release: the bootstrap chart, 20 components, the tenant app
+interface, the k3s + Patroni module, `bootstrap.sh` and `tools/render`. See the
+[release notes](https://github.com/imaustink/balsa/releases/tag/v0.1.0).

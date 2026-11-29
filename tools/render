@@ -14,8 +14,11 @@ that gets deployed.
         Application manifests, or "-" for stdin) would deploy.
 
     tools/render compare --old APPS --new APPS --repo URL=DIR [...] [--app NAME]
-        Render both sets and diff them object by object, per Application name.
-        Exits 1 if anything differs.
+        Render both sets and diff them object by object, per Application name,
+        and diff the Applications themselves (excluding sources). Exits 1 if
+        anything differs. An app whose sources can't be rendered (no --repo
+        for them) is reported UNRENDERED when its sources and spec are
+        identical on both sides, and DIFFERS otherwise.
 
 --repo URL=DIR (or --repos FILE, a YAML map of URL: DIR) maps a git repoURL (as written in the Applications) to a local
 checkout; the targetRevision is ignored and the checkout is used as is.
@@ -217,6 +220,11 @@ def dump(o):
     return yaml.safe_dump(o, sort_keys=True, default_flow_style=False, width=1000)
 
 
+def app_sources(app):
+    """An Application's sources as a list (`source` is a list of one)."""
+    return app["spec"].get("sources") or [app["spec"]["source"]]
+
+
 def app_spec_without_sources(app):
     a = copy.deepcopy(app)
     a["spec"].pop("source", None)
@@ -297,8 +305,22 @@ def cmd_compare(args):
         try:
             ro, rn = render_app(old[name], repos), render_app(new[name], repos)
         except RenderError as e:
-            print(f"ERROR     {name}: {e}")
-            failed = True
+            # Can't render (say, a source repo without a --repo mapping). Still
+            # check what can be: the Application spec, and whether the sources
+            # are the same. Identical sources and spec deploy the same objects.
+            same_sources = dump(app_sources(old[name])) == dump(app_sources(new[name]))
+            if not same_sources:
+                problems.append("sources differ:\n" + "".join(difflib.unified_diff(
+                    dump(app_sources(old[name])).splitlines(True), dump(app_sources(new[name])).splitlines(True),
+                    "old", "new")))
+            if problems:
+                failed = True
+                print(f"DIFFERS   {name} (not rendered: {e})")
+                for p in problems:
+                    print("    " + p.replace("\n", "\n    "))
+            else:
+                print(f"UNRENDERED {name}: sources and spec identical, objects not rendered ({e})")
+            sys.stdout.flush()
             continue
         for key in sorted(set(ro) | set(rn), key=lambda k: tuple(str(x) for x in k)):
             label = "/".join(str(x) for x in key if x)

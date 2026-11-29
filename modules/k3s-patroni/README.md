@@ -197,6 +197,18 @@ datastore): keep old tokens when you rotate.
 - **Slow storage needs looser etcd timing.** On SD cards the defaults (100 ms
   heartbeat, 1 s election) cause needless leader elections;
   `etcd_heartbeat_interval` / `etcd_election_timeout` default to 500 / 5000.
+- **A configuration change restarts etcd one host at a time**, each waiting
+  until it's healthy again, so the cluster never loses its quorum (and Patroni
+  its lock). Only a brand-new cluster starts every member at once.
+- **`systemctl disable` doesn't keep the stock PostgreSQL unit down.** On
+  Debian/Ubuntu a systemd generator re-enables `postgresql@<version>-main` at
+  every boot while `/etc/postgresql/<version>/main/start.conf` says `auto`, and
+  it would start PostgreSQL outside Patroni after a reboot. The role sets it to
+  `manual` and clears the unit's failed state (left over from a takeover, it
+  fires `NodeSystemdServiceFailed`).
+- **smartd fails on SD cards.** node_exporter's package pulls in
+  smartmontools, whose daemon exits when no disk has SMART data. The
+  `db_monitoring` role turns it off on such hosts.
 - **k3s's role is not a superuser.** It owns its database and the kine
   objects in it, which is all kine needs.
 - **The operator's admin is not a superuser either:** `CREATEDB CREATEROLE`,

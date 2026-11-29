@@ -36,10 +36,12 @@ grep -q 'domain: cd.example.com' "$work/apps.yaml" || { echo "split.yaml: the co
 grep -q 'config/balsa/split.d/argocd.yaml' "$work/apps.yaml" || { echo "split.yaml: the root doesn't list config.files" >&2; exit 1; }
 echo "== config.files: ok"
 
-# The app interface: every example app renders with a full cluster config.
+# The app interface: every example interface app renders with a full cluster
+# config. (Apps bringing their own chart, manifests or sources: tests/tenants.)
 globals="$work/globals.yaml"
 tests/globals tests/configs/everything.yaml > "$globals"
 for app in examples/apps/*.yaml; do
+  grep -qE '^(chart|manifests|source|sources):' "$app" && continue
   helm template "$(basename "$app" .yaml)" charts/app --namespace "$(basename "$app" .yaml)" \
     -f "$globals" -f "$app" > "$work/app.yaml"
   echo "== $app: $(grep -c '^kind:' "$work/app.yaml") objects"

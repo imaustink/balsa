@@ -3,6 +3,33 @@ import type { App, AppFile, Ingress, Pod, Proposal, Service, Snapshot, Volume } 
 
 export type Health = 'healthy' | 'progressing' | 'degraded' | 'unknown' | 'staged'
 
+/** The keys that make an app file bring its own chart or manifests, rather
+ *  than describe a container through the app interface. */
+const BYO_KEYS = ['chart', 'manifests', 'source', 'sources']
+
+export interface FileShape {
+  /** Brings its own chart or manifests: the forge can't edit it. */
+  byo: boolean
+  /** Where it runs: `namespace` if set (null: none), else its name. */
+  namespace: string | null
+}
+
+const shapes = new Map<string, FileShape>()
+export function fileShape(f: AppFile): FileShape {
+  const key = f.path + '@' + f.sha
+  let s = shapes.get(key)
+  if (!s) {
+    let v: Record<string, unknown> = {}
+    try { v = (parse(f.content) as Record<string, unknown>) || {} } catch { /* treat as the interface */ }
+    s = {
+      byo: BYO_KEYS.some(k => k in v),
+      namespace: !('namespace' in v) ? f.name : typeof v.namespace === 'string' ? v.namespace : null,
+    }
+    shapes.set(key, s)
+  }
+  return s
+}
+
 /** A unit is a namespace: what it runs, its Applications, and how it's reached. */
 export interface Unit {
   id: string // namespace
@@ -76,7 +103,10 @@ export function buildUnits(snap: Snapshot, files: AppFile[]): Unit[] {
   for (const i of snap.ingresses ?? []) get(i.namespace).ingresses.push(i)
   for (const v of snap.volumes ?? []) get(v.namespace).volumes.push(v)
   for (const f of files) {
-    const u = byNs.get(f.name)
+    // The tenant Application is named after the file; it runs in the file's
+    // namespace (its name, unless it sets one).
+    const ns = fileShape(f).namespace
+    const u = [...byNs.values()].find(x => x.apps.some(a => a.kind === 'tenant' && a.name === f.name)) ?? (ns ? byNs.get(ns) : undefined)
     if (u) { u.file = f; u.kind = 'tenant'; u.label = f.name }
   }
   // kube-system holds traefik: name it after what matters there.
