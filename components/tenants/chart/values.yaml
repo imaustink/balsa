@@ -1,0 +1,45 @@
+# Filled in by the bootstrap chart from the cluster config.
+balsa: {}
+
+# Tenant repos. Every *.yaml file directly under `path` is one app (see
+# charts/app/values.yaml for what goes in it). Default (from the catalog):
+# apps/ in your config repo.
+repos: []
+#   - name: friends            # the ApplicationSet is tenant-<name>
+#     repoURL: https://github.com/example/friends-apps
+#     targetRevision: main
+#     path: apps
+#     project: tenants         # optional, overrides `project` below
+
+# The Argo CD project the apps belong to. With project.create, balsa makes a
+# restricted one: apps may only deploy namespaced objects (plus their own
+# Namespace), into namespaces other than the platform's, from balsa and the
+# tenant repos.
+project:
+  name: default
+  create: false
+  # Namespaces apps may never use (project.create only).
+  deniedNamespaces:
+    - kube-system
+    - kube-public
+    - argocd
+    - cert-manager
+    - external-dns
+    - external-secrets
+    - vault
+    - longhorn-system
+    - metallb-system
+    - cnpg-system
+    - monitoring
+    - pocket-id
+    - pocket-id-operator
+    - oauth2-proxy
+    - system-upgrade
+
+# Sync settings for every app.
+syncPolicy:
+  automated: { prune: true, selfHeal: true }
+  syncOptions: [CreateNamespace=true, ServerSideApply=true]
+  retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+
+extraObjects: []

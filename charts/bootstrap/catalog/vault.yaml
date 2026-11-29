@@ -1,0 +1,31 @@
+description: HashiCorp Vault run by the Bank-Vaults operator. Raft storage, auto-unseal, Pocket ID sign-in, nightly snapshots to the backup bucket.
+enabled: true
+apps:
+  vault-operator:
+    namespace: vault
+    chart:
+      repoURL: ghcr.io/bank-vaults/helm-charts
+      name: vault-operator
+      version: 1.24.1
+      oci:
+        secretName: repo-bank-vaults-oci
+        name: bank-vaults
+    releaseName: vault-operator
+    defaults: components/vault/values/vault-operator.yaml
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+  vault:
+    namespace: vault
+    path: components/vault/chart
+    application:
+      spec:
+        # No resources-finalizer: deleting this Application must never delete
+        # Vault or its Raft volumes. Needs vault-operator's CRD first; retries
+        # until then.
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }

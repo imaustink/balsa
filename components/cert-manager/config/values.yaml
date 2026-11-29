@@ -1,0 +1,35 @@
+# Filled in by the bootstrap chart from the cluster config (acme, ingress, dns,
+# secretStore, domain). See charts/bootstrap/values.yaml.
+balsa: {}
+
+# letsencrypt-prod: HTTP-01, solved through the ingress controller. What most
+# Ingresses use (cert-manager.io/cluster-issuer: letsencrypt-prod).
+http01:
+  enabled: true
+  name: letsencrypt-prod
+
+# letsencrypt-dns01: DNS-01 through Route 53, for wildcard certificates (Let's
+# Encrypt only issues wildcards over DNS-01). Covers balsa.dns.zones
+# (default: [balsa.domain]).
+dns01:
+  enabled: true
+  name: letsencrypt-dns01
+  route53:
+    # An access key for an IAM user that may change the zone's records, from
+    # the secret store (properties access-key-id, secret-access-key).
+    credentials:
+      secretName: route53-credentials
+      remoteKey: aws/cert-manager-route53
+      refreshInterval: 1h
+    # Create that IAM user and its policy with the ACK IAM controller (the ack
+    # component). ACK doesn't mint access keys: create one by hand
+    # (aws iam create-access-key --user-name cert-manager-route53) and store
+    # it at credentials.remoteKey.
+    iam:
+      create: false
+      userName: cert-manager-route53
+      policyName: cert-manager-route53-dns01
+      extraLabels: {}
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

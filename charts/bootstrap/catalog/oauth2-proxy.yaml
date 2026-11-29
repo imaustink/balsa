@@ -1,0 +1,58 @@
+description: oauth2-proxy, a Pocket ID sign-in in front of web UIs with no login of their own (Traefik ForwardAuth).
+enabled: true
+requires: [pocket-id]
+apps:
+  oauth2-proxy:
+    namespace: oauth2-proxy
+    chart:
+      repoURL: https://oauth2-proxy.github.io/manifests
+      name: oauth2-proxy
+      version: 10.7.4
+    releaseName: oauth2-proxy
+    defaults: components/oauth2-proxy/values/oauth2-proxy.yaml
+    # config.configFile isn't templated by the chart, so it's built here from
+    # the cluster config. To change it, set config.configFile in the app's
+    # inline values (components.oauth2-proxy.apps.oauth2-proxy.values).
+    # `balsa.domain` is for the default ingress hosts, which the chart templates.
+    values: |
+      {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" .Values.domain) }}
+      balsa:
+        domain: {{ .Values.domain }}
+      config:
+        configFile: |-
+          provider = "oidc"
+          provider_display_name = "Pocket ID"
+          oidc_issuer_url = "{{ $issuer }}"
+          scope = "openid email profile groups"
+          code_challenge_method = "S256"
+
+          # Who gets in. Pocket ID already refuses anyone outside homelab-admins
+          # (the client's allowedUserGroups); this checks the groups claim again.
+          email_domains = ["*"]
+          allowed_groups = ["homelab-admins"]
+          # Pocket ID marks emails unverified unless EMAILS_VERIFIED is set, and
+          # access here is by group, not email.
+          insecure_oidc_allow_unverified_email = true
+
+          # Answer ForwardAuth checks: 202 when signed in, otherwise start the
+          # sign-in. reverse_proxy makes it read the original host and path from
+          # Traefik's X-Forwarded-* headers, so the callback and the redirect back
+          # go to the protected app's own host.
+          upstreams = ["static://202"]
+          reverse_proxy = true
+          skip_provider_button = true
+          whitelist_domains = [".{{ .Values.domain }}"]
+
+          # Tell the app who signed in (Traefik copies these, authResponseHeaders).
+          set_xauthrequest = true
+
+          # Re-check with Pocket ID once a day; with a live Pocket ID session that
+          # is a redirect, not a passkey prompt.
+          cookie_secure = true
+          cookie_expire = "24h"
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

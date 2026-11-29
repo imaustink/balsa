@@ -1,0 +1,146 @@
+- name: Is k3s installed?
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: k3s_bin
+
+- name: Read Secret {{ k3s_bootstrap_secret }} from the running cluster
+  ansible.builtin.command:
+    argv: >-
+      {{ ['kubectl'] + (['--context', k3s_kubectl_context] if k3s_kubectl_context else []) +
+         ['-n', k3s_bootstrap_secret.split('/')[0], 'get', 'secret', k3s_bootstrap_secret.split('/')[1], '-o', 'json'] }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: bootstrap_secret
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: >-
+    (k3s_token | default(lookup('env', 'K3S_TOKEN'))) | length == 0 or
+    (k3s_datastore_endpoint | default(lookup('env', 'K3S_DATASTORE_ENDPOINT'))) | length == 0
+
+- name: Resolve the token and datastore endpoint
+  vars:
+    secret_data: >-
+      {{ (bootstrap_secret.stdout | from_json).data
+         if (bootstrap_secret.rc | default(1)) == 0 else {} }}
+  ansible.builtin.set_fact:
+    k3s_resolved_token: >-
+      {{ k3s_token | default(lookup('env', 'K3S_TOKEN'), true) or
+         (secret_data.get('token', '') | b64decode) }}
+    k3s_resolved_endpoint: >-
+      {{ k3s_datastore_endpoint | default(lookup('env', 'K3S_DATASTORE_ENDPOINT'), true) or
+         (secret_data.get('datastore-endpoint', '') | b64decode) }}
+  no_log: true
+
+- name: Server flags
+  ansible.builtin.set_fact:
+    k3s_expected_flags: >-
+      {{ (k3s_server_flags | join(' ')).split() +
+         (k3s_tls_sans | map('regex_replace', '^', '--tls-san ') | join(' ')).split() }}
+
+# ---- servers -------------------------------------------------------------
+- name: k3s server
+  when: inventory_hostname in groups[k3s_server_group]
+  block:
+    - name: Require the secrets for a new install
+      ansible.builtin.assert:
+        that:
+          - k3s_resolved_token | trim | length > 0
+          - k3s_resolved_endpoint | trim | length > 0
+        fail_msg: No k3s token/datastore endpoint (see roles/k3s/defaults/main.yml).
+      when: not k3s_bin.stat.exists
+      no_log: true
+
+    - name: Download the k3s install script
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /usr/local/sbin/k3s-install.sh
+        mode: "0755"
+      when: not k3s_bin.stat.exists
+
+    - name: Install k3s server
+      ansible.builtin.command: /usr/local/sbin/k3s-install.sh
+      args:
+        creates: /usr/local/bin/k3s
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        INSTALL_K3S_EXEC: >-
+          server {{ k3s_expected_flags | join(' ') }}
+          {{ '' if inventory_hostname == k3s_first_server else '--server ' + k3s_first_server_url }}
+        K3S_TOKEN: "{{ k3s_resolved_token | trim }}"
+        K3S_DATASTORE_ENDPOINT: "{{ k3s_resolved_endpoint | trim }}"
+      no_log: true
+
+    # Servers installed by hand may carry secrets as unit arguments; mask them
+    # and compare the rest.
+    - name: Read the server's flags (secret values masked)
+      ansible.builtin.shell: |
+        python3 - <<'EOF'
+        import re
+        s = open('/etc/systemd/system/k3s.service').read()
+        a = re.findall(r"'([^']*)'", s.split('ExecStart=', 1)[1])
+        out, skip = [], False
+        for x in a:
+            if skip: skip = False; continue
+            if x in ('--token', '--datastore-endpoint'): skip = True; continue
+            out.append(x)
+        print(' '.join(out))
+        EOF
+      args:
+        executable: /bin/bash
+      register: live_flags
+      changed_when: false
+      check_mode: false
+
+    - name: Server flags match
+      vars:
+        expected: >-
+          {{ ['server'] + k3s_expected_flags +
+             ([] if inventory_hostname == k3s_first_server else ['--server', k3s_first_server_url]) }}
+      ansible.builtin.assert:
+        that: live_flags.stdout.split() | sort == expected | sort
+        fail_msg: "{{ inventory_hostname }} flags differ: {{ live_flags.stdout }}"
+        quiet: true
+
+    - name: k3s running
+      ansible.builtin.systemd:
+        name: k3s
+        state: started
+        enabled: true
+
+# ---- agents --------------------------------------------------------------
+- name: k3s agent
+  when: inventory_hostname in groups[k3s_agent_group]
+  block:
+    - name: Require the token for a new install
+      ansible.builtin.assert:
+        that: k3s_resolved_token | trim | length > 0
+        fail_msg: No k3s token (see roles/k3s/defaults/main.yml).
+      when: not k3s_bin.stat.exists
+      no_log: true
+
+    - name: Download the k3s install script
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /usr/local/sbin/k3s-install.sh
+        mode: "0755"
+      when: not k3s_bin.stat.exists
+
+    - name: Install k3s agent
+      ansible.builtin.command: /usr/local/sbin/k3s-install.sh
+      args:
+        creates: /usr/local/bin/k3s
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        INSTALL_K3S_EXEC: agent
+        K3S_URL: "{{ k3s_api_url }}"
+        K3S_TOKEN: "{{ k3s_resolved_token | trim }}"
+      no_log: true
+
+    - name: k3s-agent running
+      ansible.builtin.systemd:
+        name: k3s-agent
+        state: started
+        enabled: true

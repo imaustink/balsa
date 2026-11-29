@@ -1,0 +1,222 @@
+# k3s + Patroni module
+
+Optional. balsa itself only needs a working cluster. This module builds a
+particular kind of one: **k3s servers that keep all cluster state in an
+external PostgreSQL**, run by **Patroni** with automatic failover on three
+dedicated hosts, instead of embedded etcd or SQLite.
+
+```
+ db hosts (3)                         k3s servers (2+)          agents
+ ┌───────────────────────┐            ┌──────────────┐          ┌──────┐
+ │ PostgreSQL  (Patroni) │◄── kine ───│ k3s server   │◄─────────│ k3s  │
+ │ etcd: Patroni's lock  │  read-write│ k3s server   │  API     │ agent│
+ │ node_exporter, backup │            └──────────────┘          └──────┘
+ └───────────────────────┘
+```
+
+Why you might want it: the cluster's state lives on hosts you can size,
+back up and replace on their own; the control plane servers become
+stateless; a dead server or db host doesn't take the API down. Why you might
+not: it's three more machines, and more to understand than `k3s server
+--cluster-init`.
+
+What's here:
+
+| | |
+|---|---|
+| [`datastore.yml`](datastore.yml) | db hosts: PostgreSQL + Patroni + a 3-member etcd (role `postgres_ha`), node_exporter (`db_monitoring`), nightly backup to S3 (`datastore_backup`) |
+| [`k3s.yml`](k3s.yml) | OS prep (`node_base`), then k3s servers on the datastore and agents (`k3s`) |
+| [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
+| [`site.yml`](site.yml) | all of it, in order |
+| [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
+| [`roles/*/defaults/main.yml`](roles/) | every setting, with its default |
+
+In the cluster, the [`k3s-patroni` component](../../components/k3s-patroni/README.md)
+adds a gateway Service for apps and an operator for app databases.
+
+## Requirements
+
+- Three db hosts and any number of k3s nodes, Ubuntu 22.04+ or Debian 12+,
+  arm64 or amd64, reachable over SSH with sudo.
+- Ansible 2.15+ on your machine, plus `ansible-galaxy collection install -r
+  requirements.yml`.
+- An S3-compatible bucket for backups.
+
+## Setup
+
+Run everything from this directory, with your inventory and settings kept in
+your config repo (never here):
+
+```
+your-config-repo/k3s/
+  inventory.ini              from inventory.example.ini
+  group_vars/all.yml         your settings
+  secrets.yml                NOT committed: generated passwords, or written from your secret store at run time
+```
+
+**1. Settings.** At least:
+
+```yaml
+# group_vars/all.yml
+pg_hba_allowed_cidrs: [192.0.2.0/24]     # the k3s nodes (and anything else that logs in)
+node_timezone: America/New_York
+backup_s3_endpoint: https://s3.example.com
+backup_bucket: my-backups
+k3s_tls_sans: [192.0.2.5]                # an API VIP, if you'll run one (kube-vip)
+# ntfy_url: https://ntfy.example.com/cluster-alerts
+```
+
+**2. Secrets.** Generate them once and keep them in a password manager or your
+secret store; you need them again to add hosts and to rebuild:
+
+```yaml
+# secrets.yml
+etcd_root_password: ...
+etcd_patroni_password: ...
+restapi_password: ...
+superuser_password: ...
+replication_password: ...
+rewind_password: ...
+k3s_datastore_password: ...
+operator_password: ...          # optional: the app-database operator
+backup_s3_access_key_id: ...
+backup_s3_secret_access_key: ...
+k3s_token: ...                  # openssl rand -hex 32
+```
+
+**3. The datastore** (db hosts → Patroni):
+
+```sh
+ansible-playbook -i ~/config/k3s/inventory.ini datastore.yml -e @~/config/k3s/secrets.yml
+ssh db-a sudo -u postgres patronictl -c /etc/patroni/config.yml list   # one Leader, two streaming Replicas
+```
+
+It forms the etcd cluster, starts Patroni (which initialises PostgreSQL on the
+first host and clones it to the others), creates the k3s role and database,
+and installs node_exporter and the backup timer.
+
+**4. k3s servers, then agents.** The datastore endpoint lists every db host
+and asks for the writable one, so k3s follows a failover by itself:
+
+```sh
+export K3S_DATASTORE_ENDPOINT='postgres://k3s:<k3s_datastore_password>@192.0.2.11:5432,192.0.2.12:5432,192.0.2.13:5432/kubernetes?target_session_attrs=read-write'
+ansible-playbook -i ~/config/k3s/inventory.ini k3s.yml -e @~/config/k3s/secrets.yml
+```
+
+Servers go one at a time (the first starts the cluster, the rest fetch its CA),
+then agents.
+
+**5. Keep the secrets in the cluster** for later: once your secret store runs,
+put the token and endpoint in a Secret `kube-system/k3s-bootstrap` (keys
+`token`, `datastore-endpoint`; an ExternalSecret is best). Adding a node later
+is then just:
+
+```sh
+ansible-playbook -i inventory.ini k3s.yml --limit node-e   # reads the Secret with kubectl
+```
+
+**6. In the cluster,** turn on the `k3s-patroni` component with the db hosts
+as `members`, and the monitoring component's datastore alerts.
+
+## Operating it
+
+```sh
+P="sudo -u postgres patronictl -c /etc/patroni/config.yml"
+ssh db-a $P list                           # members, roles, lag
+ssh db-a $P switchover k3s-datastore       # planned move of the primary (a few s of paused writes)
+ssh db-a $P restart k3s-datastore db-b     # restart one member (some settings need it)
+ssh db-a $P pause k3s-datastore            # maintenance mode: no automatic actions
+ssh db-a $P resume k3s-datastore
+ssh db-a $P reinit k3s-datastore db-b      # rebuild a broken standby from the primary
+```
+
+- **Change PostgreSQL settings** with `pg_parameters` (applied through
+  `patronictl edit-config` on the next run), never by editing
+  `postgresql.conf`: Patroni owns it and `pg_hba.conf`.
+- **Maintenance on a db host:** switch the primary away from it first if it
+  holds it, then stop it. Patroni rejoins it when it's back.
+- **The primary moves.** Anything you run "on the primary" (restores, manual
+  dumps): check `patronictl list` first.
+
+### Failover
+
+Automatic. Patroni holds the leader lock in etcd with a 30 s TTL. If the
+primary stops renewing it (host down, PostgreSQL crashed), the most up-to-date
+standby (at most `patroni_maximum_lag_on_failover` behind) is promoted, and
+k3s moves to it through `target_session_attrs=read-write`. The old primary is
+rewound (`pg_rewind`) and rejoins as a standby when it comes back. Every role
+change posts to ntfy if `ntfy_url` is set.
+
+Expect API writes to pause for roughly 25 seconds. Some k3s servers lose their
+controller leases and restart once; running pods are not affected.
+Replication is asynchronous, so a failover can lose the last few milliseconds
+of writes.
+
+`failsafe_mode` is on: if etcd is unreachable but the primary can still reach
+every member's REST API, it stays primary instead of demoting itself.
+
+### Backups
+
+A systemd timer on every db host runs nightly (`backup_schedule`); only the
+writable primary dumps, the others log that they skipped. Each run uploads a
+`pg_dump -Fc` of the k3s database and the roles (`pg_dumpall --globals-only`)
+to `<bucket>/<backup_prefix>/`, keeps the newest `backup_keep`, records its
+success for node_exporter (`k3s_datastore_backup_last_success_timestamp_seconds`:
+alert when it's older than a day), and posts to ntfy if it fails.
+
+```sh
+ssh <primary> sudo systemctl start k3s-datastore-backup   # back up now
+ssh <primary> journalctl -u k3s-datastore-backup
+```
+
+`k3s etcd-snapshot` does nothing on this kind of cluster: there's no embedded
+etcd. This dump is the cluster backup.
+
+### Restore
+
+Stop k3s on every server first, so nothing writes to the datastore. Then on
+the primary:
+
+```sh
+RCLONE_CONFIG=/etc/k3s-datastore-backup/rclone.conf rclone copyto s3:<bucket>/k3s-datastore/kubernetes-<ts>.pgdump /tmp/k.pgdump
+sudo -u postgres psql -c 'drop database kubernetes'
+sudo -u postgres psql -c 'create database kubernetes owner k3s'
+sudo -u postgres pg_restore -d kubernetes --no-owner --role=k3s /tmp/k.pgdump
+```
+
+Start k3s on the servers one at a time. A dump only works with the k3s token
+the cluster had when it was taken (the token encrypts bootstrap data in the
+datastore): keep old tokens when you rotate.
+
+## Things learned the hard way
+
+- **Keep enough WAL.** `wal_keep_size` (2 GB here) lets a standby that was
+  offline for a while catch up from the primary. With too little, a standby
+  silently stops replicating and needs a reinit; the alerts on replication
+  state catch it.
+- **Slow storage needs looser etcd timing.** On SD cards the defaults (100 ms
+  heartbeat, 1 s election) cause needless leader elections;
+  `etcd_heartbeat_interval` / `etcd_election_timeout` default to 500 / 5000.
+- **k3s's role is not a superuser.** It owns its database and the kine
+  objects in it, which is all kine needs.
+- **The operator's admin is not a superuser either:** `CREATEDB CREATEROLE`,
+  with `createrole_self_grant = 'set, inherit'` so it can manage what it
+  created (PostgreSQL 16+), and nothing else.
+- **Never print `/etc/systemd/system/k3s.service*`** on a server: they hold
+  the token and the datastore password.
+- **Upgrade k3s with system-upgrade-controller Plans**, not this playbook (it
+  only installs where k3s is missing). Don't change a Plan while its Job
+  runs: the controller kills the Job, even mid-`dpkg`.
+- **Adopting hosts set up some other way:** the first run discards the etcd
+  package's default single-node member. It refuses to touch any other etcd
+  data and stops with an error; if your hosts already form a cluster, point
+  `etcd_cluster_marker` at a file that exists on them. To take over a running
+  PostgreSQL, run with `patroni_start: false` and `patroni_bootstrap_pause:
+  true`, start Patroni on the current primary first, then the others, and
+  `patronictl resume` when all are streaming.
+
+## Known gaps
+
+- etcd and the Patroni REST API speak plain HTTP (with passwords): keep the
+  db hosts on a trusted network.
+- App databases made through the operator aren't in the nightly dump.

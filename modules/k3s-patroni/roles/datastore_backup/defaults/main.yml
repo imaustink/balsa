@@ -1,0 +1,18 @@
+# Nightly pg_dump of the k3s datastore database (and the roles) to S3-compatible
+# object storage, from whichever db host is the writable primary.
+#
+# Secrets, passed at run time (-e), never in git:
+#   backup_s3_access_key_id, backup_s3_secret_access_key
+#   ntfy_token (if ntfy_url is set)
+
+backup_s3_endpoint: ""       # required, e.g. https://s3.example.com or an R2 account endpoint
+backup_s3_provider: Other    # rclone's provider name: AWS, Cloudflare, Minio, Other, ...
+backup_s3_region: ""         # leave empty where the provider has none (R2)
+backup_bucket: ""            # required
+backup_prefix: k3s-datastore
+backup_keep: 30
+# systemd OnCalendar. Keep it clear of your other backups.
+backup_schedule: "*-*-* 03:45:00 UTC"
+
+rclone_version: "1.76.0"
+rclone_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"

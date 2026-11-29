@@ -1,0 +1,79 @@
+# Example <config.path>/zot/values.yaml for a registry at
+# https://registry.example.com with Pocket ID sign-in. Replace example.com.
+#
+# Access rules (http.accessControl): each repository is governed by the most
+# specific pattern that matches it ("**" = any repository). Actions: read
+# (pull), create (push a new tag), update (overwrite a tag), delete.
+#   ci                local account that pushes (CI)
+#   cluster           local account that pulls (image pull Secrets)
+#   registry-users    Pocket ID group: pull everything
+#   registry-admins   Pocket ID group: everything (adminPolicy)
+
+ingress:
+  hosts:
+    - host: registry.example.com
+      paths:
+        - path: /
+  tls:
+    - secretName: zot-tls
+      hosts:
+        - registry.example.com
+
+configFiles:
+  config.json: |-
+    {
+      "distSpecVersion": "1.1.1",
+      "storage": {
+        "rootDirectory": "/var/lib/registry",
+        "dedupe": true,
+        "gc": true
+      },
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5000",
+        "externalUrl": "https://registry.example.com",
+        "realm": "zot",
+        "readTimeout": "2h",
+        "writeTimeout": "2h",
+        "compat": ["docker2s2"],
+        "auth": {
+          "htpasswd": { "path": "/secret/htpasswd" },
+          "apikey": true,
+          "sessionKeysFile": "/secret/session-keys.json",
+          "secureSession": true,
+          "openid": {
+            "providers": {
+              "oidc": {
+                "name": "Pocket ID",
+                "issuer": "https://pocket-id.example.com",
+                "credentialsFile": "/secret/oidc-credentials.json",
+                "scopes": ["openid", "profile", "email", "groups"],
+                "claimMapping": { "username": "preferred_username", "groups": "groups" }
+              }
+            }
+          },
+          "failDelay": 2
+        },
+        "accessControl": {
+          "repositories": {
+            "**": {
+              "policies": [
+                { "users": ["ci"], "actions": ["read", "create", "update"] },
+                { "users": ["cluster"], "actions": ["read"] },
+                { "groups": ["registry-users"], "actions": ["read"] }
+              ],
+              "defaultPolicy": []
+            }
+          },
+          "adminPolicy": {
+            "groups": ["registry-admins"],
+            "actions": ["read", "create", "update", "delete"]
+          }
+        }
+      },
+      "log": { "level": "info" },
+      "extensions": {
+        "search": { "enable": true },
+        "ui": { "enable": true }
+      }
+    }

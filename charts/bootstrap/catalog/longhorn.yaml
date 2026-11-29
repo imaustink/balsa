@@ -1,0 +1,42 @@
+description: Replicated block storage (the default StorageClass), with a UI and nightly backups to S3.
+enabled: true
+requires: [traefik, cert-manager]
+apps:
+  longhorn:
+    namespace: longhorn-system
+    chart:
+      repoURL: https://charts.longhorn.io
+      name: longhorn
+      version: 1.13.0
+    releaseName: longhorn
+    defaults: components/longhorn/values/longhorn.yaml
+    # The backup target follows the cluster's backup bucket.
+    values: |
+      {{- with .Values.backups.s3 }}
+      {{- if .bucket }}
+      defaultBackupStore:
+        backupTarget: s3://{{ .bucket }}@{{ .region }}/longhorn/
+      {{- end }}
+      {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          # The chart owns Longhorn's CRDs: never prune them (and every volume).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+  longhorn-config:
+    namespace: longhorn-system
+    path: components/longhorn/config
+    # Longhorn's UI has no login and can delete volumes: without oauth2-proxy
+    # in front of it, don't publish it at all (use kubectl port-forward).
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- if not (include "balsa.enabled" (dict "root" $ "name" "oauth2-proxy" "entry" (index $cat "oauth2-proxy" | default dict))) }}
+      ui:
+        ingress:
+          enabled: false
+      {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }

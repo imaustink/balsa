@@ -1,0 +1,49 @@
+# balsa's defaults for the kured chart (https://kured.dev). Your overrides:
+# <config.path>/kured/values.yaml.
+#
+# kured reboots a node when /var/run/reboot-required exists (written by apt
+# after a kernel or libc update), safely: one node at a time (a cluster-wide
+# lock), only in the night window, only when none of the alerts below is
+# firing, and the lock is held for a while after a node comes back so database
+# replicas and Longhorn catch up before the next. The time zone comes from the
+# cluster config's `timezone`.
+
+configuration:
+  # Window: 03:00-05:00, any day. Checked every 10 minutes.
+  startTime: "3:00"
+  endTime: "5:00"
+  period: 10m
+
+  # Hold the lock 20 minutes after a node is back, so the next reboot waits for
+  # replicas to resync and the alerts below to clear. Release a lock left by a
+  # node that died mid-reboot after 2 hours.
+  lockReleaseDelay: 20m
+  lockTtl: 2h
+
+  # Don't reboot while any of these is firing (needs the monitoring
+  # component). Only these: an unrelated alert (a disk filling up, a failed
+  # sync) shouldn't hold back patching. Alerts of components you don't run
+  # never fire, so they're harmless here. With the k3s + Patroni datastore, add
+  # its K3sDatastore* alerts.
+  alertFiringOnly: true
+  alertFilterMatchOnly: true
+  alertFilterRegexp: >-
+    ^(LonghornVolumeDegraded|LonghornVolumeFaulted|CNPGInstanceDown|CNPGReplicaNotStreaming|CNPGReplicationLag|KubeNodeNotReady|KubeNodeUnreachable|KubeNodeReadinessFlapping|KubeStatefulSetReplicasMismatch)$
+
+  # Drain, but don't wait forever: Longhorn's last-replica PodDisruptionBudgets
+  # and Postgres primaries' PDBs (0 disruptions allowed) would block a drain
+  # indefinitely. After 10 minutes, reboot anyway: CNPG fails the primary over,
+  # Longhorn reattaches the volume when the node is back.
+  drainTimeout: 10m
+  skipWaitForDeleteTimeout: "60"
+  forceReboot: true
+
+  annotateNodes: true
+
+# kured_reboot_required for Prometheus.
+metrics:
+  create: true
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 64Mi }

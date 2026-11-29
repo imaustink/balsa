@@ -1,0 +1,103 @@
+{{- if .Values.snapshot.enabled }}
+{{- $s := .Values.snapshot }}
+{{- $remote := $s.rcloneRemote }}
+{{- $env := printf "RCLONE_CONFIG_%s" (upper $remote) }}
+{{- $ns := .Release.Namespace }}
+# Nightly Raft snapshot, since open-source Vault takes none itself:
+#   1. `snapshot` logs in with Vault's Kubernetes auth as vault-snapshot (a
+#      role that can only read sys/storage/raft/snapshot) and saves it.
+#   2. `upload` copies it to the backup bucket with rclone and prunes old ones.
+#
+# Restoring needs the unseal keys of the Vault that took it. Into an
+# initialized, unsealed Vault:
+#   rclone copy {{ $remote }}:<bucket>/{{ $s.prefix }}/<file>.snap .
+#   vault operator raft snapshot restore -force <file>.snap
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-snapshot
+  namespace: {{ $ns }}
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vault-snapshot
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $s.schedule | quote }}
+  # Explicit: without it, k3s uses the nodes' time zone.
+  timeZone: {{ $s.timeZone }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          serviceAccountName: vault-snapshot
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            fsGroup: 1000
+          initContainers:
+            - name: snapshot
+              image: {{ .Values.image }}
+              env:
+                - { name: VAULT_ADDR, value: "https://vault.{{ $ns }}.svc.cluster.local:8200" }
+                - { name: VAULT_CACERT, value: /vault/tls/ca.crt }
+                - { name: HOME, value: /tmp }
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  export VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login \
+                    role=vault-snapshot jwt=@/var/run/secrets/vault/token)
+                  vault operator raft snapshot save /snapshot/vault.snap
+                  ls -l /snapshot/vault.snap
+              volumeMounts:
+                - { name: snapshot, mountPath: /snapshot }
+                - { name: token, mountPath: /var/run/secrets/vault, readOnly: true }
+                - { name: tls, mountPath: /vault/tls, readOnly: true }
+          containers:
+            - name: upload
+              image: {{ $s.rcloneImage }}
+              envFrom:
+                # {{ $env }}_* (defines the remote "{{ $remote }}:") and BUCKET
+                - secretRef: { name: {{ $s.secretName }} }
+              env:
+                - { name: {{ $env }}_TYPE, value: s3 }
+                - { name: {{ $env }}_PROVIDER, value: {{ $s.rcloneProvider }} }
+                - { name: {{ $env }}_NO_CHECK_BUCKET, value: "true" }
+                - { name: HOME, value: /tmp }
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  name=vault-$(date -u +%Y%m%dT%H%M%SZ).snap
+                  rclone copyto /snapshot/vault.snap "{{ $remote }}:$BUCKET/{{ $s.prefix }}/$name"
+                  echo "uploaded {{ $s.prefix }}/$name"
+                  # Keep the newest {{ $s.keep }} (names sort by time).
+                  rclone lsf "{{ $remote }}:$BUCKET/{{ $s.prefix }}/" --files-only | grep '^vault-.*\.snap$' \
+                    | sort -r | tail -n +{{ add1 $s.keep }} | while read -r old; do
+                        rclone deletefile "{{ $remote }}:$BUCKET/{{ $s.prefix }}/$old"
+                        echo "pruned {{ $s.prefix }}/$old"
+                      done
+              volumeMounts:
+                - { name: snapshot, mountPath: /snapshot, readOnly: true }
+          volumes:
+            - name: snapshot
+              emptyDir: {}
+            - name: tls
+              secret:
+                secretName: vault-tls
+                items: [{ key: ca.crt, path: ca.crt }]
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      audience: vault
+                      expirationSeconds: 600
+                      path: token
+{{- end }}

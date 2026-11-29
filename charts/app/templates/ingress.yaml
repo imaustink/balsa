@@ -1,0 +1,35 @@
+{{- $host := include "app.hostname" . -}}
+{{- if $host }}
+{{- $name := include "app.name" . -}}
+{{- $lan := eq .Values.exposure "lan" -}}
+{{- $mw := list "default-redirect-https@kubernetescrd" -}}
+{{- if $lan }}{{ $mw = append $mw "kube-system-lan-only@kubernetescrd" }}{{ end -}}
+{{- if eq .Values.sso "proxy" }}{{ $mw = append $mw "oauth2-proxy-forward-auth@kubernetescrd" }}{{ end -}}
+{{- $mw = concat $mw .Values.middlewares -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    # Let's Encrypt can't reach a LAN-only name over HTTP: DNS-01 for those.
+    cert-manager.io/cluster-issuer: {{ ternary "letsencrypt-dns01" .Values.balsa.ingress.clusterIssuer $lan }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ join "," $mw }}
+spec:
+  ingressClassName: {{ .Values.balsa.ingress.className }}
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: { name: http }
+  tls:
+    - secretName: {{ $name }}-tls
+      hosts: [{{ $host }}]
+{{- end }}

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# helm lint the bootstrap chart (with each test config) and every balsa chart
+# under components/ (with the cluster config handed to it as .Values.balsa).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for cfg in tests/configs/*.yaml; do
+  helm lint --quiet charts/bootstrap -f "$cfg"
+done
+
+# The `balsa` values the bootstrap chart would pass.
+globals=$(mktemp)
+trap 'rm -f "$globals"' EXIT
+tests/globals tests/configs/everything.yaml > "$globals"
+
+for chart in components/*/*/Chart.yaml; do
+  helm lint --quiet "$(dirname "$chart")" -f "$globals"
+done
+
+for app in examples/apps/*.yaml; do
+  helm lint --quiet charts/app -f "$globals" -f "$app"
+done

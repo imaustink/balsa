@@ -1,0 +1,52 @@
+{{- /*
+Alert rules, from rules/*.yaml. They're plain files rather than templates
+because Prometheus's own {{ $labels }} templates would clash with Helm's; the
+few cluster-specific bits are __PLACEHOLDERS__ replaced here.
+*/ -}}
+{{- $d := .Values.balsa.domain }}
+{{- if and .Values.argocd.enabled .Values.argocd.rules }}
+{{- $exclude := "" }}
+{{- with .Values.argocd.excludeApps }}{{ $exclude = printf ", name!~%q" . }}{{ end }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/argocd.yaml" | replace "__EXCLUDE__" $exclude | replace "__ARGOCD_URL__" (printf "https://argocd.%s" $d) | indent 2 }}
+{{- end }}
+{{- if and .Values.longhorn.enabled .Values.longhorn.rules }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: longhorn
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/longhorn.yaml" | replace "__LONGHORN_URL__" (printf "https://longhorn.%s" $d) | indent 2 }}
+{{- end }}
+{{- if and .Values.cloudnativePG.enabled .Values.cloudnativePG.rules }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cloudnative-pg
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/cloudnative-pg.yaml" | indent 2 }}
+{{- end }}
+{{- if and .Values.datastore.enabled .Values.datastore.rules }}
+{{- $ds := .Values.datastore }}
+{{- $names := list }}
+{{- range $ds.hosts }}{{ $names = append $names (regexQuoteMeta .name) }}{{ end }}
+{{- $minReplicas := sub (len $ds.hosts) 1 | max 1 }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: k3s-datastore
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/k3s-datastore.yaml" | replace "__SCOPE__" $ds.scope | replace "__HOSTS__" (join "|" $names) | replace "__MIN_REPLICAS__" (toString $minReplicas) | replace "__BACKUP_HOURS__" (toString $ds.backupMaxAgeHours) | indent 2 }}
+{{- end }}

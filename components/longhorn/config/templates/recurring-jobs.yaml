@@ -1,0 +1,10 @@
+{{- range .Values.recurringJobs }}
+---
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  {{- toYaml . | nindent 2 }}
+{{- end }}

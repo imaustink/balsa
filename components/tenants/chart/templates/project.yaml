@@ -1,0 +1,26 @@
+{{- if .Values.project.create }}
+{{- $V := .Values.balsa -}}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ .Values.project.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  description: balsa tenant apps
+  sourceRepos:
+    - {{ $V.balsa.repoURL }}
+    {{- range .Values.repos }}
+    - {{ .repoURL }}
+    {{- end }}
+  destinations:
+    {{- range .Values.project.deniedNamespaces }}
+    - server: {{ $V.argocd.server }}
+      namespace: '!{{ . }}'
+    {{- end }}
+    - server: {{ $V.argocd.server }}
+      namespace: '*'
+  # Namespaced objects only, plus the app's own Namespace (CreateNamespace).
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+{{- end }}

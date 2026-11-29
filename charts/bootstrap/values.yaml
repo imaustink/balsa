@@ -1,0 +1,121 @@
+# The cluster config. Copy cluster.example.yaml from the repo root, fill it in,
+# and keep it in your config repo; the root Application passes it to this
+# chart. Every key here has a default; the ones marked "required" don't.
+#
+# The keys outside `components` are also handed to every balsa component chart
+# as `.Values.balsa`, so a setting like `domain` is written once.
+
+# Where balsa itself comes from. Pin targetRevision to a release tag.
+balsa:
+  repoURL: https://github.com/imaustink/balsa
+  targetRevision: main
+
+# Your config repo: this file, more cluster config files, and per-app value
+# files.
+config:
+  repoURL: ""            # required, e.g. https://github.com/you/homelab
+  targetRevision: main
+  path: balsa
+  # More cluster config files, relative to `path`, merged over this one in
+  # order. Split a big config up, e.g. one file per component:
+  #   files: [cluster.d/monitoring.yaml, cluster.d/pocket-id.yaml]
+  # Each has the same shape as this file (usually just `components:`).
+  files: []
+
+# The root Application bootstrap.sh applies. extraSources are added to it as
+# is, e.g. a directory of your own Applications in the config repo:
+#   - repoURL: https://github.com/you/homelab
+#     targetRevision: main
+#     path: apps
+root:
+  name: balsa
+  extraSources: []
+  # The root renders itself too, so changes to it (config.files,
+  # extraSources) come from git. It never prunes itself.
+  selfManage: true
+# Set by bootstrap.sh only.
+renderRoot: false
+
+# Where the Applications go and what they deploy into.
+argocd:
+  namespace: argocd
+  project: default
+  server: https://kubernetes.default.svc
+
+# Base domain. Components are served at <name>.<domain> (argocd.<domain>,
+# grafana.<domain>, ...) unless their values say otherwise.
+domain: ""               # required, e.g. example.com
+
+# Time zone for schedules (reboot windows, backups), as a tz database name.
+timezone: UTC
+
+# TLS from Let's Encrypt.
+acme:
+  email: ""              # required when cert-manager is enabled
+  server: https://acme-v02.api.letsencrypt.org/directory
+
+# How Ingresses are written.
+ingress:
+  className: traefik
+  # The ClusterIssuer Ingresses ask cert-manager for (HTTP-01 through the
+  # ingress controller).
+  clusterIssuer: letsencrypt-prod
+
+# DNS. external-dns writes records for DNSEndpoint resources only.
+dns:
+  provider: aws          # aws (Route 53); the only one wired up so far
+  zones: []              # domains external-dns and DNS-01 may touch; defaults to [domain]
+  aws:
+    region: us-east-1
+  # Where apps' names point (tenant apps write their own records):
+  publicTarget: ""       # public names: a CNAME to this host, e.g. home.example.com (your WAN address)
+  lanTarget: ""          # LAN-only names: an A record to this IP, e.g. the ingress controller's LoadBalancer IP
+
+# The LAN, for Ingresses that must not be reachable from the internet.
+network:
+  lanCIDRs: []           # e.g. [192.0.2.0/24]
+  # The cluster's pod network (k3s default). In-cluster clients count as LAN.
+  podCIDR: 10.42.0.0/16
+
+# Secrets come from a ClusterSecretStore (External Secrets). `vault` is the one
+# the vault component creates.
+secretStore:
+  kind: ClusterSecretStore
+  name: vault
+
+# S3-compatible object storage for backups (Postgres, Longhorn, Vault).
+# Credentials are a secret in the secret store, see components/external-secrets.
+backups:
+  s3:
+    endpoint: ""         # e.g. https://<account>.r2.cloudflarestorage.com
+    bucket: ""
+    region: auto
+
+# Single sign-on. Defaults to the pocket-id component at pocket-id.<domain>.
+sso:
+  issuer: ""
+
+# Per component and per app overrides. Components and their apps are listed in
+# charts/bootstrap/catalog/ and described in components/<name>/README.md.
+#
+# An app's Helm values, lowest precedence first:
+#   1. the chart's defaults
+#   2. balsa's defaults (components/<c>/values/<app>.yaml)
+#   3. value files in your config repo: `valueFiles`, or
+#      <config.path>/<app>/values.yaml if it exists
+#   4. values balsa derives from this config (hostnames from `domain`, ...)
+#   5. `values` here, or in any of config.files: always wins
+#
+#   components:
+#     longhorn:
+#       enabled: false           # skip the component (every app in it)
+#     metallb:
+#       apps:
+#         metallb-config:
+#           values: {...}        # applied last, over everything balsa derives
+#           valueFiles:          # config-repo files instead of <config.path>/<app>/values.yaml
+#             - kubernetes/platform/metallb/values.yaml
+#           targetRevision: v1.2.3   # chart version (or balsa revision for balsa charts)
+#           application: {...}   # merged into the Application (syncPolicy, annotations, ...)
+#           enabled: false       # skip just this app
+components: {}

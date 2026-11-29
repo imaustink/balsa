@@ -1,0 +1,63 @@
+{{- $url := .Values.url | default (.Values.balsa.sso | default dict).issuer | default (printf "https://pocket-id.%s" (required "domain is required" .Values.balsa.domain)) }}
+# With spec.external the operator deploys nothing: it manages clients, groups
+# and APIs over the REST API of the Pocket ID the pocket-id app runs.
+apiVersion: pocketid.internal/v1alpha1
+kind: PocketIDInstance
+metadata:
+  name: pocket-id
+  namespace: {{ .Release.Namespace }}
+spec:
+  external:
+    url: {{ $url }}
+    apiKeySecretRef:
+      name: {{ .Values.apiKeySecret.name }}
+      key: {{ .Values.apiKeySecret.key }}
+{{- range $name, $g := .Values.groups }}
+{{- if and $g (or (not (hasKey $g "enabled")) $g.enabled) }}
+---
+apiVersion: pocketid.internal/v1alpha1
+kind: PocketIDUserGroup
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  friendlyName: {{ $g.friendlyName | default $name }}
+  {{- with $g.customClaims }}
+  customClaims:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $g.users }}
+  users:
+    usernames:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- range $name, $c := .Values.clients }}
+{{- if and $c (or (not (hasKey $c "enabled")) $c.enabled) }}
+---
+apiVersion: pocketid.internal/v1alpha1
+kind: PocketIDOIDCClient
+metadata:
+  name: {{ $name }}
+  namespace: {{ $c.namespace | default $.Release.Namespace }}
+spec:
+  {{- tpl (toYaml $c.spec) $ | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- range $name, $a := .Values.apis }}
+{{- if and $a (or (not (hasKey $a "enabled")) $a.enabled) }}
+---
+apiVersion: pocketid.internal/v1alpha1
+kind: PocketIDAPI
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  {{- toYaml $a.spec | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- range .Values.extraObjects }}
+---
+{{ toYaml . }}
+{{- end }}

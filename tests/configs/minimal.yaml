@@ -1,0 +1,19 @@
+# As little as possible: Argo CD, External Secrets, Vault, cert-manager and
+# Traefik's config. Checks that components really can be switched off.
+config:
+  repoURL: https://github.com/example/homelab
+domain: example.com
+acme:
+  email: admin@example.com
+network:
+  lanCIDRs: [192.0.2.0/24]
+
+components:
+  external-dns: { enabled: false }
+  metallb: { enabled: false }
+  longhorn: { enabled: false }
+  cloudnative-pg: { enabled: false }
+  pocket-id: { enabled: false }
+  oauth2-proxy: { enabled: false }
+  monitoring: { enabled: false }
+  kured: { enabled: false }

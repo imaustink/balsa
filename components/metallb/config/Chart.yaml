@@ -1,0 +1,5 @@
+apiVersion: v2
+name: metallb-config
+description: balsa's MetalLB address pools and their L2 and BGP advertisements.
+type: application
+version: 0.1.0

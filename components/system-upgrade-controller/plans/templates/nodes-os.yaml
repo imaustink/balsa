@@ -1,0 +1,47 @@
+{{- if .Values.nodesOs.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nodes-os-upgrade
+  namespace: system-upgrade
+type: Opaque
+stringData:
+  upgrade.sh: |
+    #!/bin/sh
+    # run: {{ .Values.nodesOs.run }}  <- bump to roll a dist-upgrade across the nodes
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    # unattended-upgrades may hold the dpkg lock; wait for it.
+    APT="-o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold"
+    # Finish anything an interrupted earlier run left half-installed.
+    dpkg --force-confold --configure -a
+    apt-get $APT update
+    apt-get $APT -y dist-upgrade
+    apt-get $APT -y autoremove --purge
+    # No reboot here: kured does it (reboot-required is left for it).
+    if [ -f /run/reboot-required ]; then
+      echo "reboot required; kured will reboot this node in the maintenance window"
+    fi
+---
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: nodes-os
+  namespace: system-upgrade
+spec:
+  # One node at a time. No drain: nothing restarts, so the pods stay put.
+  concurrency: 1
+  jobActiveDeadlineSecs: {{ .Values.nodesOs.jobActiveDeadlineSecs }}
+  cordon: {{ .Values.nodesOs.cordon }}
+  nodeSelector:
+    {{- toYaml .Values.nodesOs.nodeSelector | nindent 4 }}
+  serviceAccountName: system-upgrade
+  secrets:
+    - name: nodes-os-upgrade
+      path: /host/run/system-upgrade/secrets/nodes-os-upgrade
+  version: {{ .Values.nodesOs.version }}
+  upgrade:
+    image: ubuntu
+    command: ["chroot", "/host"]
+    args: ["sh", "/run/system-upgrade/secrets/nodes-os-upgrade/upgrade.sh"]
+{{- end }}

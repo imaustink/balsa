@@ -1,0 +1,69 @@
+# longhorn
+
+[Longhorn](https://longhorn.io) provides the cluster's persistent volumes: the
+default StorageClass `longhorn` (3 replicas), a UI, and nightly backups to the
+cluster's S3 bucket.
+
+| App | What | Settings |
+| --- | --- | --- |
+| `longhorn` | The Longhorn chart (CRDs, manager, CSI driver) | [`values/longhorn.yaml`](values/longhorn.yaml); yours in `<config.path>/longhorn/values.yaml` |
+| `longhorn-config` | The UI Ingress, recurring jobs, Longhorn Settings | [`config/values.yaml`](config/values.yaml); yours in `<config.path>/longhorn-config/values.yaml` |
+
+Requires the `traefik` and `cert-manager` components. With the default
+middlewares, the UI also needs `oauth2-proxy`.
+
+## Setup
+
+- **Disk.** Longhorn stores replicas under `defaultSettings.defaultDataPath`
+  (chart default `/var/lib/longhorn`). On nodes with one disk, every replica
+  on a node shares it: two volumes with replicas on the same node aren't
+  independent.
+- **UI** at `https://longhorn.<domain>`: LAN-only (Traefik `lan-only`
+  middleware) and behind a sign-in (oauth2-proxy), because Longhorn's UI has
+  no login and can delete volumes. Its certificate comes from
+  `letsencrypt-dns01`, because a LAN-only name can't pass HTTP-01. Without
+  Traefik:
+  `kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80`.
+- **Backups.** `backups.s3` in the cluster config sets the backup target
+  (`s3://<bucket>@<region>/longhorn/`). The credentials are Secret
+  `longhorn-backup-secret` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `AWS_ENDPOINTS`), from the secret store. The recurring job `nightly-backups`
+  backs up the volumes in group `backup`. Add a volume by labelling it
+  (`recurring-job-group.longhorn.io/backup: enabled`). Never point a backup
+  job at the `default` group: every volume is in it.
+- **Postgres.** Databases that replicate themselves (CloudNativePG) don't need
+  Longhorn's replicas as well: give them a 1-replica class with
+  `dataLocality: best-effort`, so each instance keeps a local volume and every
+  write isn't copied across the network to other disks.
+
+## Slow or flaky disks (SD cards, USB sticks)
+
+Consumer flash stalls for seconds while its controller collects garbage. With
+Longhorn's defaults, a stall fails the replica, and the rebuild loads other
+disks into more stalls, until a volume has no healthy replica left and returns
+I/O errors. If your nodes run on flash, set in `longhorn-config`:
+
+```yaml
+settings:
+  engine-replica-timeout: '{"v1":"30","v2":"30"}'          # ride out a stall (default 8 s)
+  concurrent-replica-rebuild-per-node-limit: "1"           # one rebuild at a time per node
+  orphan-resource-auto-deletion: replica-data              # clean up after failed rebuilds
+  concurrent-automatic-engine-upgrade-per-node-limit: "1"  # upgrade engines one volume at a time
+```
+
+Keep write-heavy work off Longhorn, and back up only what you can't rebuild.
+
+**A volume can report healthy while its filesystem has I/O errors.** Longhorn's
+health is about replicas, not the filesystem on top. When an app logs `EIO`
+or a read-only remount, check the node's kernel log (`dmesg`) and the pod's
+mount, even if the UI is green.
+
+## Operating it
+
+- Upgrade one minor version at a time. The `longhorn` app has `prune: false`
+  because the chart owns the CRDs: a chart version that dropped one must never
+  make Argo CD delete it, and every volume with it.
+- Longhorn Settings in `settings` are partial objects: only `value` is set.
+- Don't manage individual Volume or Node objects with Argo CD. They're named
+  after PVs and change when a volume is recreated, and pruning one deletes the
+  volume. Apply those by hand, server-side.

@@ -1,0 +1,131 @@
+{{- if not .Values.members }}
+{{- fail "members is required: the Patroni hosts (name, address)" }}
+{{- end }}
+{{- $ns := .Release.Namespace }}
+{{- $labels := dict "app.kubernetes.io/name" "postgres-gateway" }}
+{{- if .Values.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-gateway
+  namespace: {{ $ns }}
+data:
+  haproxy.cfg: |
+    global
+      maxconn {{ .Values.maxconn }}
+
+    defaults
+      mode tcp
+      timeout connect 5s
+      timeout client 30m
+      timeout server 30m
+      timeout check 3s
+      # Patroni's REST API answers 200 only on the member in the asked-for role.
+      option httpchk
+      http-check send meth GET uri /primary
+      http-check expect status 200
+      # Mark a member down after 2 failed checks 1 s apart, and drop its
+      # sessions so clients reconnect to the new primary instead of hanging.
+      # Patroni answers 503 as soon as a member demotes, so this bounds how
+      # long writes go to a read-only member after a switchover (was 3 x 2 s:
+      # about 6 s of failed writes per switchover in the 2026-11-27 test).
+      default-server inter 1s fall 2 rise 2 on-marked-down shutdown-sessions
+
+    listen primary
+      bind :5432
+      {{- range .Values.members }}
+      server {{ .name }} {{ .address }}:{{ $.Values.postgresPort }} check port {{ $.Values.patroniPort }}
+      {{- end }}
+
+    listen replicas
+      bind :5433
+      balance roundrobin
+      http-check send meth GET uri /replica
+      http-check expect status 200
+      {{- range .Values.members }}
+      server {{ .name }} {{ .address }}:{{ $.Values.postgresPort }} check port {{ $.Values.patroniPort }}
+      {{- end }}
+
+    frontend health
+      mode http
+      bind :8404
+      http-request return status 200 if { path /healthz }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-gateway
+  namespace: {{ $ns }}
+  labels: {{ toYaml $labels | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {{ toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{ toYaml $labels | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {{ toYaml $labels | nindent 14 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 99
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: haproxy
+          image: {{ .Values.image }}
+          ports:
+            - { name: primary, containerPort: 5432 }
+            - { name: replicas, containerPort: 5433 }
+            - { name: health, containerPort: 8404 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: health }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /usr/local/etc/haproxy, readOnly: true }
+            - { name: run, mountPath: /var/run }
+      volumes:
+        - name: config
+          configMap: { name: postgres-gateway }
+        - name: run
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: postgres-gateway
+  namespace: {{ $ns }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{ toYaml $labels | nindent 6 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.service }}
+  namespace: {{ $ns }}
+spec:
+  selector: {{ toYaml $labels | nindent 4 }}
+  ports:
+    - { name: primary, port: 5432, targetPort: primary }
+    - { name: replicas, port: 5433, targetPort: replicas }

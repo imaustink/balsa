@@ -1,0 +1,102 @@
+# balsa's defaults for the oauth2-proxy chart (https://oauth2-proxy.github.io/manifests).
+# Your overrides: <config.path>/oauth2-proxy/values.yaml in your config repo.
+#
+# It never proxies traffic. Traefik's ForwardAuth middleware (extraObjects)
+# asks it about every request to a protected host: signed in -> 202, Traefik
+# passes the request on; not signed in -> 302 to Pocket ID. Pocket ID redirects
+# back to https://<app host>/oauth2/callback, which the Ingress below routes
+# here, and oauth2-proxy sets its session cookie on that host.
+#
+# The cookie is per host on purpose (no cookie_domains): a cookie on the whole
+# domain would also reach any app that runs untrusted code (PR previews and
+# the like), which could replay it against a protected app.
+#
+# config.configFile is set by the catalog from the cluster config (issuer,
+# domain); see charts/bootstrap/catalog/oauth2-proxy.yaml.
+
+config:
+  # client-id and client-secret come from the Secret pocket-id-operator writes
+  # for the oauth2-proxy client (pocket-id component). The cookie secret is a
+  # separate generated Secret (extraEnv).
+  existingSecret: oauth2-proxy-oidc
+  requiredSecretKeys:
+    - client-id
+    - client-secret
+
+extraEnv:
+  - name: OAUTH2_PROXY_COOKIE_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: oauth2-proxy-cookie
+        key: password
+
+replicaCount: 2
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+# /oauth2/* on each protected host comes here (the callback, sign-out). List
+# every host you protect, and add its callback to the Pocket ID client. No tls
+# secret: the ingress controller serves the certificate the app's own Ingress
+# already has for that name. Hosts are templated by the chart.
+ingress:
+  enabled: true
+  className: traefik
+  path: /oauth2
+  pathType: Prefix
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls: "true"
+  hosts:
+    - "longhorn.{{ .Values.balsa.domain }}"
+    - "prometheus.{{ .Values.balsa.domain }}"
+    - "alertmanager.{{ .Values.balsa.domain }}"
+
+extraObjects:
+  # Attach to an Ingress to put it behind Pocket ID:
+  #   traefik.ingress.kubernetes.io/router.middlewares: oauth2-proxy-forward-auth@kubernetescrd
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: forward-auth
+    spec:
+      forwardAuth:
+        address: http://oauth2-proxy.oauth2-proxy.svc.cluster.local/
+        # Traefik sets X-Forwarded-* itself rather than passing on a client's.
+        trustForwardHeader: false
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Preferred-Username
+          - X-Auth-Request-Groups
+
+  # The session cookie's encryption key, generated once by External Secrets
+  # (nothing in the secret store). Losing it only signs everyone out.
+  - apiVersion: generators.external-secrets.io/v1alpha1
+    kind: Password
+    metadata:
+      name: oauth2-proxy-cookie
+    spec:
+      length: 32
+      digits: 10
+      symbols: 0
+      noUpper: false
+      allowRepeat: true
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: oauth2-proxy-cookie
+    spec:
+      refreshPolicy: CreatedOnce
+      target:
+        name: oauth2-proxy-cookie
+        creationPolicy: Owner
+      dataFrom:
+        - sourceRef:
+            generatorRef:
+              apiVersion: generators.external-secrets.io/v1alpha1
+              kind: Password
+              name: oauth2-proxy-cookie

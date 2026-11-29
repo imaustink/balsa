@@ -1,0 +1,16 @@
+# balsa's defaults for the MetalLB chart (https://metallb.io).
+# Your overrides: <config.path>/metallb/values.yaml in your config repo.
+# Pools, L2 and BGP: the metallb-config app (components/metallb/config).
+
+# No FRR. The speaker's native BGP implementation is enough to peer with a
+# home router, and it's far lighter: FRR adds three sidecars per speaker whose
+# 1 s liveness probe fails on nodes with slow disks. Native BGP has no BFD and
+# no keepaliveTime (it sends keepalives every holdTime/3).
+speaker:
+  frr:
+    enabled: false
+
+# Since 0.15 the chart installs FRR-K8s (a separate DaemonSet) as the BGP
+# backend by default. Off, for the same reason.
+frrk8s:
+  enabled: false

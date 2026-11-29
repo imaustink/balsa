@@ -1,0 +1,33 @@
+# balsa's defaults for the ACK IAM controller chart
+# (https://aws-controllers-k8s.github.io/community/).
+# Your overrides: <config.path>/ack-iam-controller/values.yaml.
+#
+# ACK does not create IAM access keys: a User resource creates the user and
+# attaches its policies; mint the key by hand and store it in the secret store.
+
+aws:
+  region: us-east-1
+  # The same shared-credentials Secret as the S3 controller.
+  credentials:
+    secretName: ack-aws-credentials
+    secretKey: credentials
+    profile: default
+
+serviceAccount:
+  create: true
+  name: ack-iam-controller
+  annotations: {}
+
+# Empty: watch every namespace.
+watchNamespace: ""
+
+log:
+  level: info
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi

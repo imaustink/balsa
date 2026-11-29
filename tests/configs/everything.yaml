@@ -1,0 +1,59 @@
+# Every component on, with the settings each one requires. CI renders it.
+config:
+  repoURL: https://github.com/example/homelab
+domain: example.com
+timezone: America/New_York
+acme:
+  email: admin@example.com
+dns:
+  zones: [example.com]
+  publicTarget: home.example.com
+  lanTarget: 192.0.2.200
+network:
+  lanCIDRs: [192.0.2.0/24]
+backups:
+  s3:
+    endpoint: https://s3.us-east-1.amazonaws.com
+    bucket: example-backups
+
+components:
+  metallb:
+    apps:
+      metallb-config:
+        values:
+          pools:
+            - name: default-pool
+              addresses: [192.0.2.200-192.0.2.249]
+          bgp:
+            enabled: true
+            peers:
+              - { name: router, myASN: 64513, peerASN: 64512, peerAddress: 192.0.2.1 }
+  kube-vip:
+    enabled: true
+    apps:
+      kube-vip:
+        values: { address: 192.0.2.5 }
+  ntfy: { enabled: true }
+  zot: { enabled: true }
+  ack: { enabled: true }
+  system-upgrade-controller:
+    enabled: true
+    apps:
+      k3s-config:
+        values:
+          k3sUpgrade: { enabled: true, version: v1.34.2+k3s1 }
+  k3s-patroni:
+    enabled: true
+    apps:
+      postgres-gateway:
+        values:
+          members:
+            - { name: db-a, address: 192.0.2.11 }
+            - { name: db-b, address: 192.0.2.12 }
+            - { name: db-c, address: 192.0.2.13 }
+  monitoring:
+    apps:
+      monitoring-config:
+        values:
+          datastore:
+            enabled: true

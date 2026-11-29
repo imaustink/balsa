@@ -1,0 +1,42 @@
+description: Pocket ID, a small OIDC provider with passkey sign-in, and pocket-id-operator to manage its clients and groups from git.
+enabled: true
+requires: [cert-manager, external-secrets]
+apps:
+  pocket-id-operator:
+    namespace: pocket-id-operator
+    chart:
+      repoURL: ghcr.io/aclerici38/charts
+      name: pocket-id-operator
+      version: 0.16.3
+      oci:
+        secretName: repo-aclerici38-oci
+        name: aclerici38-charts
+    releaseName: pocket-id-operator
+    defaults: components/pocket-id/values/pocket-id-operator.yaml
+    application:
+      spec:
+        syncPolicy:
+          # The chart owns the CRDs: never prune them (and every client and group).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+  pocket-id:
+    namespace: pocket-id
+    path: components/pocket-id/server
+    application:
+      spec:
+        syncPolicy:
+          # Holds the database volume.
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+  pocket-id-config:
+    namespace: pocket-id
+    path: components/pocket-id/config
+    application:
+      spec:
+        syncPolicy:
+          # Removing a client from git must not delete it in Pocket ID by surprise.
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

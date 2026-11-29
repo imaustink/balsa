@@ -1,0 +1,60 @@
+# A balsa cluster config. Copy to balsa/cluster.yaml in your own config repo,
+# fill in the values marked "change me", commit, push, then run
+#   ./bootstrap.sh --config path/to/balsa/cluster.yaml
+#
+# Every key and its default: charts/bootstrap/values.yaml. Each component's
+# settings: components/<name>/README.md.
+
+balsa:
+  repoURL: https://github.com/imaustink/balsa
+  targetRevision: main                 # pin a release tag
+
+config:
+  repoURL: https://github.com/example/homelab
+  targetRevision: main
+  path: balsa                          # where this file and per-app overrides live
+  files: []                            # more config files merged over this one, e.g. [cluster.d/monitoring.yaml]
+
+domain: example.com                    # change me: apps get <name>.example.com
+timezone: UTC                          # e.g. America/New_York
+
+acme:
+  email: admin@example.com             # change me: Let's Encrypt account email
+
+dns:
+  zones: [example.com]                 # change me: the Route 53 zone(s) balsa may write to
+
+network:
+  lanCIDRs: [192.0.2.0/24]             # change me: your LAN(s), for LAN-only names
+
+backups:
+  s3:
+    endpoint: https://s3.us-east-1.amazonaws.com   # change me (R2: https://<account>.r2.cloudflarestorage.com)
+    bucket: example-backups            # change me
+    region: auto
+
+components:
+  # LoadBalancer addresses MetalLB hands out: a free range on your LAN, outside
+  # your DHCP range. The ingress controller takes the first.
+  metallb:
+    apps:
+      metallb-config:
+        values:
+          pools:
+            - name: default-pool
+              addresses: [192.0.2.200-192.0.2.249]   # change me
+
+  # Optional components, off by default. Uncomment to enable.
+  # kube-vip:                          # a floating IP for the Kubernetes API (HA servers)
+  #   enabled: true
+  #   apps:
+  #     kube-vip:
+  #       values: { address: 192.0.2.5, interface: eth0 }
+  # ntfy: { enabled: true }            # push notifications; Alertmanager sends alerts there
+  # zot: { enabled: true }             # container registry (see components/zot for its values)
+  # ack: { enabled: true }             # AWS S3/IAM from Kubernetes resources
+  # system-upgrade-controller: { enabled: true }   # k3s/OS upgrades as Plans
+  # k3s-patroni: { enabled: true }     # if your k3s datastore is Patroni (modules/k3s-patroni)
+
+  # Turning off a default component, for example if you already have storage:
+  # longhorn: { enabled: false }

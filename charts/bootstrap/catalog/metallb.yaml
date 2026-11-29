@@ -1,0 +1,32 @@
+description: LoadBalancer IPs on bare metal, announced by L2 (ARP) and/or BGP.
+enabled: true
+apps:
+  metallb:
+    namespace: metallb-system
+    chart:
+      repoURL: https://metallb.github.io/metallb
+      name: metallb
+      version: 0.16.2
+    releaseName: metallb
+    defaults: components/metallb/values/metallb.yaml
+    application:
+      spec:
+        # The webhook fills in the CRD's caBundle at runtime.
+        ignoreDifferences:
+          - group: apiextensions.k8s.io
+            kind: CustomResourceDefinition
+            name: bgppeers.metallb.io
+            jsonPointers:
+              - /spec/conversion/webhook/clientConfig/caBundle
+        syncPolicy:
+          # The chart owns the CRDs: never prune them (and every pool).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true, RespectIgnoreDifferences=true]
+  metallb-config:
+    namespace: metallb-system
+    path: components/metallb/config
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: false, selfHeal: true }
+          retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

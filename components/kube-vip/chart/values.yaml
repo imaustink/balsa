@@ -1,0 +1,33 @@
+balsa: {}
+
+image: ghcr.io/kube-vip/kube-vip:v1.3.1
+
+# The VIP. It must be a free address in the servers' LAN subnet (outside the
+# DHCP range), and k3s must include it in its certificate:
+# `--tls-san <address>` on every server.
+address: ""              # required, e.g. 192.0.2.5
+port: 6443
+interface: eth0          # the servers' LAN interface
+subnet: "32"
+
+# The DaemonSet is kube-vip-<instance>, and its leader-election Lease is
+# leaseName.
+instance: api
+leaseName: plndr-cp-lock
+# Leader election timings, in seconds. Slower than kube-vip's 5/3/1 defaults,
+# so a renew that misses by a moment on a slow node doesn't move the VIP.
+leaseDuration: 15
+renewDeadline: 10
+retryPeriod: 2
+
+metricsAddress: ":2112"
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

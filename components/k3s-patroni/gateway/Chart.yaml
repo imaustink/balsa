@@ -1,0 +1,5 @@
+apiVersion: v2
+name: postgres-gateway
+description: HAProxy in front of a Patroni cluster, a stable in-cluster endpoint for its primary and standbys.
+type: application
+version: 0.1.0

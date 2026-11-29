@@ -1,0 +1,26 @@
+# balsa's defaults for the Longhorn chart (https://longhorn.io).
+# Your overrides: <config.path>/longhorn/values.yaml in your config repo.
+#
+# Upgrade one minor version at a time. Settings Longhorn keeps as Setting
+# objects are in the longhorn-config app (components/longhorn/config).
+
+# ClusterIP: the UI is only reached through the Ingress in longhorn-config,
+# which is LAN-only and behind a sign-in. The UI has no login of its own and
+# can delete volumes, so don't expose it as a LoadBalancer.
+service:
+  ui:
+    type: ClusterIP
+
+# Backups go to the cluster's S3 bucket (backups.s3 in the cluster config sets
+# backupTarget, under longhorn/). Credentials: Secret longhorn-backup-secret
+# (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_ENDPOINTS), from the secret
+# store. Since Longhorn 1.8 this is the `default` BackupTarget object.
+defaultBackupStore:
+  backupTargetCredentialSecret: longhorn-backup-secret
+  pollInterval: 300
+
+csi:
+  # Since 1.13 the chart grants the CSI controller sidecars cluster-wide `get`
+  # on every Secret, for StorageClasses that pass Secret parameters. balsa's
+  # classes don't, so drop the grant.
+  allowControllerSecretAccess: false

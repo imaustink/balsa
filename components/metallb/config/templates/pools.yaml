@@ -1,0 +1,49 @@
+{{- range .Values.pools }}
+{{- if not .addresses }}
+{{- fail (printf "metallb-config: pools[%s].addresses is required, e.g. [192.0.2.200-192.0.2.249]" .name) }}
+{{- end }}
+---
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  addresses:
+    {{- toYaml .addresses | nindent 4 }}
+  {{- with omit . "name" "addresses" }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
+{{- if .Values.l2.enabled }}
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: {{ .Values.l2.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  ipAddressPools:
+    {{- toYaml .Values.l2.pools | nindent 4 }}
+{{- end }}
+{{- if .Values.bgp.enabled }}
+{{- range .Values.bgp.peers }}
+---
+apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  {{- toYaml (omit . "name") | nindent 2 }}
+{{- end }}
+---
+apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: {{ .Values.bgp.advertisement.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  ipAddressPools:
+    {{- toYaml .Values.bgp.advertisement.pools | nindent 4 }}
+{{- end }}

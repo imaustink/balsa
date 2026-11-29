@@ -1,0 +1,23 @@
+# Prometheus node_exporter on the db hosts, so the cluster's Prometheus sees
+# their disks, filesystems, memory and load. Ubuntu's package listens on :9100
+# (keep it to the LAN) and reads *.prom files from
+# /var/lib/prometheus/node-exporter/, where the datastore backup records its
+# last success. Patroni (:8008/metrics) and etcd (:2379/metrics) export their
+# own metrics.
+- name: Install prometheus-node-exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Running and enabled
+  ansible.builtin.systemd:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+
+- name: Answers on :9100
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9100/metrics
+    return_content: false

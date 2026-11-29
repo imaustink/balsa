@@ -1,0 +1,47 @@
+{{- with .Values.aliases.hosts }}
+{{- $host := include "pocket-id.host" $ }}
+{{- $quoted := list }}
+{{- range . }}{{ $quoted = append $quoted (regexQuoteMeta .) }}{{ end }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: to-pocket-id
+  namespace: {{ $.Release.Namespace }}
+spec:
+  redirectRegex:
+    {{- if eq (len $quoted) 1 }}
+    regex: ^https?://{{ first $quoted }}/(.*)
+    {{- else }}
+    regex: ^https?://(?:{{ join "|" $quoted }})/(.*)
+    {{- end }}
+    replacement: https://{{ $host }}/${1}
+    permanent: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: auth-redirect
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ $.Values.balsa.ingress.clusterIssuer }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ $.Release.Namespace }}-to-pocket-id@kubernetescrd
+spec:
+  ingressClassName: {{ $.Values.balsa.ingress.className }}
+  rules:
+    {{- range . }}
+    - host: {{ . }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: pocket-id
+                port:
+                  number: 80
+    {{- end }}
+  tls:
+    - secretName: {{ $.Values.aliases.tlsSecretName }}
+      hosts:
+        {{- toYaml . | nindent 8 }}
+{{- end }}

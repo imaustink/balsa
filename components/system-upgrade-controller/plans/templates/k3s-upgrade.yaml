@@ -1,0 +1,47 @@
+{{- if .Values.k3sUpgrade.enabled }}
+{{- $version := required "k3sUpgrade.version is required" .Values.k3sUpgrade.version }}
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: server-plan
+  namespace: system-upgrade
+spec:
+  concurrency: 1
+  cordon: true
+  nodeSelector:
+    matchExpressions:
+    - key: node-role.kubernetes.io/control-plane
+      operator: In
+      values:
+      - "true"
+  serviceAccountName: system-upgrade
+  upgrade:
+    image: {{ .Values.k3sUpgrade.image }}
+  version: {{ $version }}
+---
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: agent-plan
+  namespace: system-upgrade
+spec:
+  concurrency: 1
+  cordon: true
+  nodeSelector:
+    matchExpressions:
+    - key: node-role.kubernetes.io/control-plane
+      operator: DoesNotExist
+  {{- with .Values.k3sUpgrade.agentTolerations }}
+  tolerations:
+    {{- toYaml . | nindent 2 }}
+  {{- end }}
+  prepare:
+    args:
+    - prepare
+    - server-plan
+    image: {{ .Values.k3sUpgrade.image }}
+  serviceAccountName: system-upgrade
+  upgrade:
+    image: {{ .Values.k3sUpgrade.image }}
+  version: {{ $version }}
+{{- end }}

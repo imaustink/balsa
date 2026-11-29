@@ -1,0 +1,33 @@
+{{- /*
+Argo CD repository entries for charts published only to OCI registries. Public
+registries, so no credentials: these only tell Argo CD to treat the URL as an
+OCI Helm registry. One per catalog `chart.oci.secretName`, for enabled apps.
+*/ -}}
+{{- $catalog := include "balsa.catalog" . | fromYaml -}}
+{{- $repos := dict -}}
+{{- range $cname, $entry := $catalog -}}
+{{- if include "balsa.enabled" (dict "root" $ "name" $cname "entry" $entry) -}}
+{{- $user := index ($.Values.components | default dict) $cname | default dict -}}
+{{- range $aname, $app := $entry.apps -}}
+{{- $u := index ($user.apps | default dict) $aname | default dict -}}
+{{- if and (or (not (hasKey $u "enabled")) $u.enabled) $app.chart $app.chart.oci -}}
+{{- $_ := set $repos $app.chart.oci.secretName (dict "name" $app.chart.oci.name "url" $app.chart.repoURL) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- range $secret, $r := $repos }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  namespace: {{ $.Values.argocd.namespace }}
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: {{ $r.name }}
+  type: helm
+  url: {{ $r.url }}
+  enableOCI: "true"
+{{- end }}

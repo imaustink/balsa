@@ -1,0 +1,11 @@
+# The datastore hosts: PostgreSQL + Patroni + etcd, node_exporter, and the
+# nightly backup. Secrets with -e @secrets.yml (see the roles' defaults).
+#
+#   ansible-playbook -i inventory.ini datastore.yml -e @secrets.yml
+- name: k3s datastore (PostgreSQL + Patroni + etcd)
+  hosts: "{{ db_group | default('dbs') }}"
+  become: true
+  roles:
+    - postgres_ha
+    - db_monitoring
+    - datastore_backup

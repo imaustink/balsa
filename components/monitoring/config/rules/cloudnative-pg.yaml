@@ -1,0 +1,60 @@
+# Every CloudNativePG cluster (PodMonitor cloudnative-pg).
+groups:
+  - name: cloudnative-pg
+    rules:
+      - alert: CNPGInstanceDown
+        # 5 min, not 2: a planned restart (image update, switchover) on slow
+        # nodes can report down for over 2 minutes.
+        expr: cnpg_collector_up == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }}: PostgreSQL is down"
+          description: "The instance's exporter reports PostgreSQL not answering. Check: kubectl cnpg status -n {{ $labels.namespace }} {{ $labels.cluster }}"
+      - alert: CNPGReplicaNotStreaming
+        # Standbys whose WAL receiver is down. CNPG can still call such a
+        # cluster healthy, for example a standby left on an old timeline after
+        # a failover.
+        expr: cnpg_pg_replication_in_recovery == 1 and cnpg_pg_replication_is_wal_receiver_up == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} is not streaming from its primary"
+          description: "Check its log for 'timeline' or 'requested WAL segment'. If it diverged after a failover, rebuild it: kubectl cnpg destroy -n {{ $labels.namespace }} {{ $labels.cluster }} <instance number>"
+      - alert: CNPGReplicationLag
+        expr: cnpg_pg_replication_lag > 300
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} is {{ $value | humanizeDuration }} behind its primary"
+          description: "A lagging standby loses data on failover. Check its disk and log."
+      - alert: CNPGWALArchivingFailing
+        expr: |
+          cnpg_pg_stat_archiver_seconds_since_last_failure < 300
+            and on(namespace, pod) cnpg_pg_replication_in_recovery == 0
+            and on(namespace, pod) cnpg_collector_pg_wal_archive_status{value="ready"} > 10
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }}: WAL archiving to object storage is failing"
+          description: "WAL piles up on the volume and point-in-time recovery stops advancing. Check the plugin-barman-cloud sidecar log in that pod."
+      - alert: CNPGBackupMissing
+        expr: |
+          time() - max by (namespace, cluster) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp) > 30 * 3600
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.cluster }}: no base backup in over 30 hours"
+          description: "The nightly ScheduledBackup hasn't produced a backup. Check: kubectl get backups -n {{ $labels.namespace }}"
+      - alert: CNPGVolumeFilling
+        expr: |
+          kubelet_volume_stats_available_bytes{persistentvolumeclaim=~".+"}
+            / kubelet_volume_stats_capacity_bytes
+            < 0.15
+          and on(namespace, persistentvolumeclaim)
+            label_replace(cnpg_collector_up, "persistentvolumeclaim", "$1", "pod", "(.+)")
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} free"
+          description: "PostgreSQL stops when its volume fills. Grow the cluster's storage.size."

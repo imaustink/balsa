@@ -1,0 +1,3 @@
+# Defaults only; the other roles depend on this one for its settings.
+- name: Shared settings loaded
+  ansible.builtin.meta: noop

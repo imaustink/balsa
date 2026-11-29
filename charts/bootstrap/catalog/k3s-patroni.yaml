@@ -1,0 +1,29 @@
+description: For k3s on an external PostgreSQL datastore with Patroni (modules/k3s-patroni). An HAProxy gateway that always points at the current primary, and ext-postgres-operator for app databases on that cluster.
+enabled: false
+apps:
+  postgres-gateway:
+    namespace: postgres
+    path: components/k3s-patroni/gateway
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+          retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+  ext-postgres-operator:
+    namespace: postgres
+    chart:
+      repoURL: https://movetokube.github.io/postgres-operator/
+      name: ext-postgres-operator
+      version: 3.0.0
+    defaults: components/k3s-patroni/values/ext-postgres-operator.yaml
+    values: |
+      externalSecret:
+        secretStoreKind: {{ .Values.secretStore.kind }}
+        secretStore: {{ .Values.secretStore.name }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [ServerSideApply=true, CreateNamespace=true]
+          retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

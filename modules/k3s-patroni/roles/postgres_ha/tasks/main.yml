@@ -1,0 +1,206 @@
+- name: Check required settings and secrets were passed
+  ansible.builtin.assert:
+    that:
+      - groups[db_group] | length >= 3
+      - pg_hba_allowed_cidrs | length > 0
+      - etcd_root_password is defined
+      - etcd_patroni_password is defined
+      - restapi_password is defined
+      - superuser_password is defined
+      - rewind_password is defined
+      - replication_password is defined
+      - k3s_datastore_password is defined
+      - not ntfy_url or ntfy_token is defined
+    fail_msg: >-
+      Need 3+ hosts in group {{ db_group }}, pg_hba_allowed_cidrs, and the
+      secrets listed in roles/postgres_ha/defaults/main.yml.
+  no_log: true
+
+- name: PGDG apt repository (PostgreSQL and Patroni come from it)
+  ansible.builtin.shell: |
+    ls /etc/apt/sources.list.d/ | grep -q pgdg && exit 0
+    /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null && echo changed
+  register: pgdg
+  changed_when: "'changed' in pgdg.stdout"
+
+- name: Install PostgreSQL, etcd and Patroni
+  ansible.builtin.apt:
+    name:
+      - "postgresql-{{ pg_version }}"
+      - etcd-server
+      - etcd-client
+      - patroni
+      - ssl-cert
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# ---- etcd ---------------------------------------------------------------
+# Ubuntu's package starts a single-node "default" member on install. Throw
+# that away once, then form the multi-member cluster. Refuse to touch a data
+# directory that holds anything else.
+- name: Check this host's etcd state
+  ansible.builtin.shell: |
+    [ -e "{{ etcd_cluster_marker }}" ] && { echo joined; exit 0; }
+    out=$(ETCDCTL_API=3 etcdctl --endpoints=http://127.0.0.1:{{ etcd_client_port }} member list 2>&1) || true
+    if [ "$(printf '%s\n' "$out" | grep -c ', started, ')" = 1 ] && printf '%s\n' "$out" | grep -q ', started, default,'; then
+      echo fresh; exit 0
+    fi
+    [ -d /var/lib/etcd/default/member ] || { echo fresh; exit 0; }
+    echo "etcd data in /var/lib/etcd/default is not the package's single default member and {{ etcd_cluster_marker }} is missing; not touching it: $out" >&2
+    exit 1
+  register: etcd_state
+  changed_when: false
+  check_mode: false
+
+- name: Stop the package's default single-node etcd and discard its data
+  ansible.builtin.shell: |
+    systemctl stop etcd
+    rm -rf /var/lib/etcd/default
+  when: etcd_state.stdout == 'fresh'
+
+- name: etcd configuration
+  ansible.builtin.template:
+    src: etcd.env.j2
+    dest: /etc/default/etcd
+    mode: "0644"
+  register: etcd_conf
+
+- name: Start etcd (the members find each other)
+  ansible.builtin.systemd:
+    name: etcd
+    state: "{{ 'restarted' if etcd_conf.changed else 'started' }}"
+    enabled: true
+
+- name: Mark this host as part of the cluster
+  ansible.builtin.copy:
+    dest: "{{ etcd_cluster_marker }}"
+    content: "{{ patroni_scope }}\n"
+    mode: "0644"
+
+- name: etcd users and auth (once)
+  run_once: true
+  no_log: true
+  ansible.builtin.shell: |
+    export ETCDCTL_API=3 ETCDCTL_ENDPOINTS=http://127.0.0.1:{{ etcd_client_port }}
+    etcdctl --user "root:$ROOT_PW" user get root >/dev/null 2>&1 && exit 0
+    etcdctl endpoint health --cluster >/dev/null
+    printf '%s\n' "$ROOT_PW" | etcdctl user add root --interactive=false
+    etcdctl role add patroni
+    etcdctl role grant-permission patroni --prefix=true readwrite /service/
+    printf '%s\n' "$PATRONI_PW" | etcdctl user add patroni --interactive=false
+    etcdctl user grant-role patroni patroni
+    etcdctl auth enable
+    echo changed
+  environment:
+    ROOT_PW: "{{ etcd_root_password }}"
+    PATRONI_PW: "{{ etcd_patroni_password }}"
+  register: etcd_auth
+  changed_when: "'changed' in etcd_auth.stdout"
+
+# ---- Patroni ------------------------------------------------------------
+- name: Role-change notifier (Patroni callback -> ntfy)
+  when: ntfy_url | length > 0
+  block:
+    - name: Notifier script
+      ansible.builtin.copy:
+        dest: /usr/local/bin/patroni-notify
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Patroni callback: $1 action, $2 new role, $3 scope.
+          . /etc/patroni/notify.env
+          curl -fsS --max-time 10 ${NTFY_RESOLVE:+--resolve "$NTFY_RESOLVE"} -H "Authorization: Bearer $NTFY_TOKEN" \
+            -H "Title: Postgres $1 on $(hostname): now $2" -H "Tags: elephant" \
+            -d "Patroni ($3) reports $1 on $(hostname); its role is now $2. Check: patronictl -c /etc/patroni/config.yml list" \
+            "$NTFY_URL" >/dev/null || true
+    - name: Notifier environment
+      ansible.builtin.copy:
+        dest: /etc/patroni/notify.env
+        owner: postgres
+        mode: "0600"
+        content: |
+          NTFY_URL={{ ntfy_url }}
+          NTFY_RESOLVE={{ ntfy_resolve }}
+          NTFY_TOKEN={{ ntfy_token }}
+      no_log: true
+
+- name: Patroni configuration
+  ansible.builtin.template:
+    src: patroni.yml.j2
+    dest: /etc/patroni/config.yml
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  no_log: true
+
+- name: Hand PostgreSQL to Patroni
+  when: patroni_start | bool
+  block:
+    - name: The stock postgresql@{{ pg_version }}-main unit must not start PostgreSQL any more
+      ansible.builtin.systemd:
+        name: "postgresql@{{ pg_version }}-main"
+        enabled: false
+    - name: Start Patroni
+      ansible.builtin.systemd:
+        name: patroni
+        state: started
+        enabled: true
+
+# ---- Live settings, roles and databases (need a running cluster) ---------
+- name: Apply PostgreSQL parameters to the running cluster (Patroni DCS)
+  when: patroni_start | bool
+  run_once: true
+  ansible.builtin.shell: |
+    set -e
+    P="runuser -u postgres -- patronictl -c /etc/patroni/config.yml"
+    changed=""
+    {% for k, v in pg_parameters.items() %}
+    cur=$($P show-config | python3 -c 'import sys,yaml;print(yaml.safe_load(sys.stdin).get("postgresql",{}).get("parameters",{}).get("{{ k }}",""))')
+    if [ "$cur" != "{{ v }}" ]; then $P edit-config --force -p "{{ k }}={{ v }}" {{ patroni_scope }} >/dev/null; changed=1; fi
+    {% endfor %}
+    [ -n "$changed" ] && echo changed || true
+  register: dcs
+  changed_when: "'changed' in dcs.stdout"
+
+# k3s's role owns its database and every kine object in it, which is all kine
+# needs: no superuser. Runs on whichever host is primary.
+- name: k3s datastore role and database (on the primary)
+  when: patroni_start | bool
+  no_log: true
+  ansible.builtin.shell: |
+    set -e
+    [ "$(runuser -u postgres -- psql -Atc 'select pg_is_in_recovery()')" = f ] || exit 0
+    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q -v pw="$PW" -v role="$ROLE" -v db="$DB" <<'SQL'
+    SET password_encryption = 'scram-sha-256';
+    SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role', :'pw')
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec
+    SELECT format('ALTER ROLE %I LOGIN NOSUPERUSER PASSWORD %L', :'role', :'pw') \gexec
+    SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'role')
+      WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+    SQL
+  environment:
+    PW: "{{ k3s_datastore_password }}"
+    ROLE: "{{ k3s_datastore_user }}"
+    DB: "{{ k3s_datastore_db }}"
+
+# Non-superuser admin for ext-postgres-operator. CREATEROLE in PostgreSQL 16+
+# only lets it manage the roles it created, never k3s's or Patroni's.
+- name: Admin role for ext-postgres-operator (on the primary)
+  when: patroni_start | bool and operator_password is defined
+  no_log: true
+  ansible.builtin.shell: |
+    set -e
+    [ "$(runuser -u postgres -- psql -Atc 'select pg_is_in_recovery()')" = f ] || exit 0
+    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q -v pw="$PW" -v role="$ROLE" <<'SQL'
+    SET password_encryption = 'scram-sha-256';
+    SELECT format('CREATE ROLE %I LOGIN CREATEDB CREATEROLE PASSWORD %L', :'role', :'pw')
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec
+    SELECT format('ALTER ROLE %I LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD %L', :'role', :'pw') \gexec
+    -- Roles it creates are granted back to it with INHERIT and SET (PG16+),
+    -- so it can own, reassign and drop their objects without superuser.
+    SELECT format('ALTER ROLE %I SET createrole_self_grant = %L', :'role', 'set, inherit') \gexec
+    SQL
+  environment:
+    PW: "{{ operator_password }}"
+    ROLE: "{{ operator_role }}"

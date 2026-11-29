@@ -1,0 +1,56 @@
+# Serves the API VIP {{ .Values.address }}:{{ .Values.port }} from whichever k3s server
+# holds the Lease, by ARP. k3s listens on every address, so no proxy is
+# needed. Control plane only: LoadBalancer Services stay with MetalLB.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kube-vip-{{ .Values.instance }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: kube-vip
+    app.kubernetes.io/instance: {{ .Values.instance }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-vip
+      app.kubernetes.io/instance: {{ .Values.instance }}
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-vip
+        app.kubernetes.io/instance: {{ .Values.instance }}
+    spec:
+      serviceAccountName: kube-vip
+      hostNetwork: true
+      priorityClassName: system-node-critical
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: kube-vip
+          image: {{ .Values.image }}
+          args: ["manager"]
+          env:
+            - { name: address, value: {{ required "kube-vip: address is required, e.g. 192.0.2.5" .Values.address | quote }} }
+            - { name: port, value: {{ .Values.port | toString | quote }} }
+            - { name: vip_interface, value: {{ .Values.interface }} }
+            - { name: vip_subnet, value: {{ .Values.subnet | toString | quote }} }
+            - { name: vip_arp, value: "true" }
+            - { name: cp_enable, value: "true" }
+            - { name: cp_namespace, value: {{ .Release.Namespace }} }
+            - { name: svc_enable, value: "false" }
+            - { name: vip_leaderelection, value: "true" }
+            - { name: vip_leasename, value: {{ .Values.leaseName }} }
+            - { name: vip_leaseduration, value: {{ .Values.leaseDuration | toString | quote }} }
+            - { name: vip_renewdeadline, value: {{ .Values.renewDeadline | toString | quote }} }
+            - { name: vip_retryperiod, value: {{ .Values.retryPeriod | toString | quote }} }
+            - { name: prometheus_server, value: {{ .Values.metricsAddress | quote }} }
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN", "NET_RAW"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

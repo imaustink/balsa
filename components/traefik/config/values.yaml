@@ -1,0 +1,51 @@
+# Filled in by the bootstrap chart from the cluster config (network).
+balsa: {}
+
+# A HelmChartConfig for k3s's bundled Traefik (kube-system/traefik): k3s's
+# helm-controller merges these values into its Traefik chart.
+helmChartConfig:
+  enabled: true
+  # If set, used verbatim as spec.valuesContent and `values` is ignored.
+  valuesContent: ""
+  values:
+    # Two replicas on different nodes, at most one down at a time: with one,
+    # a restart of that pod's node takes every site down.
+    deployment:
+      replicas: 2
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    topologySpreadConstraints:
+      - labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+        maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+    # externalTrafficPolicy Local keeps clients' real source addresses (with
+    # Cluster they're rewritten to a node's). The lan-only allowlist depends on
+    # it: otherwise every request looks like it comes from inside.
+    service:
+      spec:
+        externalTrafficPolicy: Local
+  # Pin Traefik's LoadBalancer IP (MetalLB), e.g. the address your router
+  # forwards 80/443 to. Empty: whatever MetalLB hands out.
+  loadBalancerIP: ""
+
+# Middleware kube-system/lan-only: allows only balsa.network.lanCIDRs, the pod
+# network (balsa.network.podCIDR) and extraSourceRanges. Attach it to every
+# Ingress that must stay private:
+#   traefik.ingress.kubernetes.io/router.middlewares: kube-system-lan-only@kubernetescrd
+# Traefik routes by Host header, so a name that only resolves on the LAN is
+# still reachable from the internet through a port forward without it.
+lanOnly:
+  enabled: true
+  extraSourceRanges: []
+
+# Middleware default/redirect-https (default-redirect-https@kubernetescrd):
+# HTTP -> HTTPS, permanent.
+redirectHttps:
+  enabled: true
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

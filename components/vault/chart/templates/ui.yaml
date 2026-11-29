@@ -1,0 +1,62 @@
+{{- if .Values.ui.enabled }}
+{{- $ns := .Release.Namespace }}
+{{- $host := .Values.ui.host | default (printf "vault.%s" .Values.balsa.domain) }}
+# The operator owns the `vault` Service and its annotations, hence a Service of
+# our own for the ingress controller's backend settings. Same selector: the
+# active (unsealed leader) pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault-ui
+  namespace: {{ $ns }}
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: https
+    traefik.ingress.kubernetes.io/service.serverstransport: {{ $ns }}-vault@kubernetescrd
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vault
+    vault_cr: vault
+    vault-active: "true"
+  ports:
+    - name: https
+      port: 8200
+      targetPort: 8200
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: vault
+  namespace: {{ $ns }}
+spec:
+  # A name in the server certificate (vault, vault.vault, ...).
+  serverName: vault.{{ $ns }}
+  rootCAs:
+    - secret: vault-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vault-ui
+  namespace: {{ $ns }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.ui.clusterIssuer }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Values.ui.middlewares }}
+spec:
+  ingressClassName: {{ .Values.balsa.ingress.className }}
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: vault-ui
+                port:
+                  number: 8200
+  tls:
+    - secretName: {{ .Values.ui.tlsSecretName }}
+      hosts:
+        - {{ $host }}
+{{- end }}

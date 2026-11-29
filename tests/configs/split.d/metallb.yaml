@@ -1,0 +1,8 @@
+components:
+  metallb:
+    apps:
+      metallb-config:
+        values:
+          pools:
+            - name: default-pool
+              addresses: [192.0.2.200-192.0.2.249]

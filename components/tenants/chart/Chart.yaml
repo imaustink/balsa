@@ -1,0 +1,5 @@
+apiVersion: v2
+name: tenants
+description: One ApplicationSet per tenant repo, turning each app file into an Application of balsa's app chart.
+type: application
+version: 0.1.0

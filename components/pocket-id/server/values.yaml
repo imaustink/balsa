@@ -1,0 +1,64 @@
+# Filled in by the bootstrap chart from the cluster config (domain, ingress,
+# secretStore). See charts/bootstrap/values.yaml.
+balsa: {}
+
+# Pin an exact release, never a floating tag like `v2`: with IfNotPresent, a
+# node holding an older cached image would start an older binary against a
+# database a newer one already migrated, and Pocket ID refuses to downgrade.
+# Upgrade by raising the tag; never lower it.
+image:
+  repository: ghcr.io/pocket-id/pocket-id
+  tag: v2.19.3
+
+# The public hostname. Default: pocket-id.<domain>. This is the issuer every
+# OIDC client checks, and passkeys are bound to it: changing it later means
+# everyone re-registers their passkeys.
+host: ""
+
+# Render the Namespace (with a `name` label) in this app.
+createNamespace: true
+
+# ENCRYPTION_KEY and STATIC_API_KEY. ENCRYPTION_KEY encrypts data in the
+# database and must never change. STATIC_API_KEY is the admin API key
+# (X-API-Key) pocket-id-operator uses. Generate both once (e.g.
+# `openssl rand -hex 32`) and store them in the secret store at remoteKey.
+secret:
+  name: pocket-id-secrets
+  externalSecret:
+    create: true
+    remoteKey: pocket-id
+    refreshInterval: 1h
+
+# SQLite on one volume: a single pod, Recreate strategy.
+persistence:
+  claimName: pocket-id-data
+  storageClassName: longhorn
+  size: 1Gi
+  # Prune=false,Delete=false: Argo CD never deletes the database volume.
+  protect: true
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+extraEnv: []
+
+ingress:
+  tlsSecretName: pocket-id-tls
+  # Added to cert-manager.io/cluster-issuer (from balsa.ingress.clusterIssuer).
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+
+# Other hostnames that redirect to `host`, path included
+# (auth.example.com/settings -> pocket-id.example.com/settings). A redirect,
+# not an alias: passkeys only work on the real hostname.
+aliases:
+  hosts: []
+  tlsSecretName: pocket-id-aliases-tls
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

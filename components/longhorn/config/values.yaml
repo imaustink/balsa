@@ -1,0 +1,38 @@
+# Filled in by the bootstrap chart from the cluster config (domain, ingress).
+balsa: {}
+
+# The UI, at https://<host>. Longhorn's UI has no login and can delete
+# volumes: keep it LAN-only and behind a sign-in.
+ui:
+  ingress:
+    enabled: true
+    host: ""             # default: longhorn.<domain>
+    # DNS-01: a LAN-only name can't be reached by Let's Encrypt for HTTP-01.
+    clusterIssuer: letsencrypt-dns01
+    tlsSecretName: longhorn-tls
+    # Traefik middlewares, in order: HTTPS redirect, the LAN allowlist (traefik
+    # component), and a sign-in through oauth2-proxy (oauth2-proxy component).
+    middlewares:
+      - default-redirect-https@kubernetescrd
+      - kube-system-lan-only@kubernetescrd
+      - oauth2-proxy-forward-auth@kubernetescrd
+
+# Recurring jobs. Volumes join a job through its group (a label on each
+# Volume). Never use the `default` group for backups: every volume is in it,
+# and backing up everything at once on slow disks overloads them.
+recurringJobs:
+  - name: nightly-backups
+    task: backup
+    cron: "0 5 * * *"      # in the nodes' local time zone
+    retain: 7
+    concurrency: 1         # one volume at a time
+    groups: [backup]
+    labels: {}
+
+# Longhorn Settings, as name: value. Applied as partial Setting objects (only
+# `value`); Longhorn owns the rest. For slow or flaky disks (SD cards, USB)
+# see the README.
+settings: {}
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

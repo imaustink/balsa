@@ -1,0 +1,26 @@
+description: TLS certificates from Let's Encrypt. HTTP-01 through the ingress controller; DNS-01 through Route 53 for wildcards.
+enabled: true
+apps:
+  cert-manager:
+    namespace: cert-manager
+    chart:
+      repoURL: https://charts.jetstack.io
+      name: cert-manager
+      version: v1.21.3
+    releaseName: cert-manager
+    defaults: components/cert-manager/values/cert-manager.yaml
+    application:
+      spec:
+        syncPolicy:
+          # The chart owns the CRDs: never prune them (and every Certificate).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+  cert-manager-config:
+    namespace: cert-manager
+    path: components/cert-manager/config
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: false, selfHeal: true }
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

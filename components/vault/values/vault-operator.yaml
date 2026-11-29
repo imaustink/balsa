@@ -1,0 +1,6 @@
+# balsa's defaults for the Bank-Vaults vault-operator chart
+# (https://bank-vaults.dev). Your overrides: <config.path>/vault-operator/values.yaml.
+watchNamespace: vault
+bankVaults:
+  image:
+    tag: v1.33.2

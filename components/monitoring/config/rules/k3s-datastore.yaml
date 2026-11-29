@@ -1,0 +1,113 @@
+# The k3s datastore: a Patroni cluster (with etcd for its leader lock) on
+# hosts outside the cluster, holding all Kubernetes state. Targets:
+# templates/scrape-targets.yaml. Host-level alerts (disk full, I/O saturation,
+# memory) come from the chart's node-exporter rules, which match these hosts
+# too. The Patroni scope, host names, replica count and backup age are filled
+# in by templates/rules.yaml.
+groups:
+  - name: k3s-datastore
+    rules:
+      - alert: K3sDatastoreMemberDown
+        expr: up{job="patroni"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore: {{ $labels.instance }} is unreachable (Patroni API)"
+          description: "Patroni's REST API on {{ $labels.instance }} hasn't answered for 2 minutes: the host or Patroni is down. With three members the other two keep the cluster running, but one more loss stops failover. Check: ssh {{ $labels.instance }} systemctl status patroni"
+      - alert: K3sDatastorePostgresDown
+        expr: patroni_postgres_running == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore: PostgreSQL is not running on {{ $labels.instance }}"
+          description: "Patroni is up on {{ $labels.instance }} but PostgreSQL isn't. Check: ssh {{ $labels.instance }} journalctl -u patroni"
+      - alert: K3sDatastoreNoPrimary
+        expr: sum(patroni_primary{job="patroni"}) != 1
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore has {{ $value }} primaries"
+          description: "Exactly one member should be primary. With none, the Kubernetes API can't write. Check: patronictl list"
+      - alert: K3sDatastoreReplicaNotStreaming
+        expr: patroni_replica == 1 and patroni_postgres_streaming == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: {{ $labels.instance }} is not streaming from the primary"
+          description: "A standby that doesn't stream falls behind and can't take over. Patroni usually fixes this itself; if it lasts, rebuild it: patronictl reinit __SCOPE__ {{ $labels.instance }}"
+      - alert: K3sDatastoreTooFewReplicas
+        expr: sum(patroni_replica{job="patroni"} * on(instance) patroni_postgres_streaming) < __MIN_REPLICAS__
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore has {{ $value }} streaming standbys (should be __MIN_REPLICAS__)"
+          description: "Fewer standbys means fewer failover candidates. Check: patronictl list"
+      - alert: K3sDatastoreReplicationLag
+        expr: |
+          scalar(max(patroni_xlog_location{job="patroni"}))
+            - (patroni_xlog_replayed_location and on(instance) patroni_replica == 1)
+            > 64 * 1024 * 1024
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: {{ $labels.instance }} is {{ $value | humanize1024 }}B behind"
+          description: "A standby far behind isn't eligible for automatic failover (maximum_lag_on_failover). Usually a slow disk on that host."
+      - alert: K3sDatastorePaused
+        expr: max(patroni_is_paused{job="patroni"}) == 1
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: Patroni has been paused for over an hour"
+          description: "In maintenance mode there is no automatic failover. If the maintenance is over: patronictl resume __SCOPE__"
+      - alert: K3sDatastoreFailsafeActive
+        expr: max(patroni_failsafe_mode_is_active{job="patroni"}) == 1
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: Patroni lost etcd and is running in failsafe mode"
+          description: "The primary keeps serving because it can still reach the other members, but nothing can fail over until etcd is back."
+      - alert: K3sDatastorePendingRestart
+        expr: patroni_pending_restart == 1
+        for: 6h
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: {{ $labels.instance }} needs a restart to apply a setting"
+          description: "Run: patronictl restart __SCOPE__ {{ $labels.instance }} (switch the primary away first if it is the primary)."
+      - alert: K3sDatastoreEtcdDown
+        expr: up{job="db-etcd"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: etcd on {{ $labels.instance }} is unreachable"
+          description: "etcd holds Patroni's leader lock. A majority must be up for failover to work. Check: ssh {{ $labels.instance }} systemctl status etcd"
+      - alert: K3sDatastoreEtcdNoLeader
+        expr: etcd_server_has_leader{job="db-etcd"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore: etcd on {{ $labels.instance }} has no leader"
+          description: "Without an etcd leader, Patroni can't renew its lock (failsafe mode keeps the primary up)."
+      - alert: K3sDatastoreEtcdSlowDisk
+        expr: |
+          histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="db-etcd"}[5m])) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: etcd fsync on {{ $labels.instance }} is slow ({{ $value | humanizeDuration }} p99)"
+          description: "A slow disk delays etcd and can cost Patroni its lock."
+      - alert: K3sDatastoreFilesystemReadOnly
+        expr: node_filesystem_readonly{job="node-exporter", instance=~"__HOSTS__", fstype=~"ext4|xfs|btrfs", mountpoint="/"} == 1
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore: {{ $labels.instance }} root filesystem is read-only"
+          description: "Usually the disk failing. PostgreSQL on this host can't write; switch the primary away if it holds it."
+      - alert: K3sDatastoreBackupMissing
+        expr: |
+          time() - max(k3s_datastore_backup_last_success_timestamp_seconds) > __BACKUP_HOURS__ * 3600
+          or absent(k3s_datastore_backup_last_success_timestamp_seconds)
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: no successful backup in over __BACKUP_HOURS__ hours"
+          description: "The nightly datastore backup hasn't succeeded. Check: journalctl -u k3s-datastore-backup on the primary."

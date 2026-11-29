@@ -1,0 +1,132 @@
+{{- /*
+Scrape targets the chart doesn't cover. Prometheus picks up monitors from every
+namespace (serviceMonitorSelectorNilUsesHelmValues: false), so these need no
+special labels.
+*/ -}}
+{{- if .Values.longhorn.enabled }}
+---
+# longhorn-manager's metrics on the longhorn-backend Service.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: longhorn
+  namespace: {{ .Release.Namespace }}
+spec:
+  namespaceSelector:
+    matchNames: [longhorn-system]
+  selector:
+    matchLabels:
+      app: longhorn-manager
+  endpoints:
+    - port: manager
+---
+# The Longhorn chart's internal NetworkPolicies admit only Longhorn's own pods
+# to longhorn-manager. NetworkPolicies are additive: this one adds Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  namespace: longhorn-system
+spec:
+  podSelector:
+    matchLabels:
+      app: longhorn-manager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9500
+{{- end }}
+{{- if .Values.traefik.metrics }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-metrics
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/instance: traefik-kube-system
+    app.kubernetes.io/name: traefik-metrics
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: traefik-kube-system
+    app.kubernetes.io/name: traefik
+  ports:
+    - name: metrics
+      protocol: TCP
+      port: 9100
+      targetPort: 9100
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: traefik
+  namespace: {{ .Release.Namespace }}
+spec:
+  namespaceSelector:
+    matchNames: [kube-system]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik-metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+{{- end }}
+{{- if .Values.cloudnativePG.enabled }}
+---
+# Every CloudNativePG instance, in any namespace (the exporter built into each
+# instance, port "metrics" 9187). One PodMonitor for all clusters instead of
+# enablePodMonitor on each, which CNPG has deprecated.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cloudnative-pg
+  namespace: {{ .Release.Namespace }}
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+      # cluster=<CNPG cluster name>, which the alerts group by (the exporter
+      # doesn't add it itself).
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+          targetLabel: cluster
+{{- end }}
+{{- if .Values.datastore.enabled }}
+{{- $ds := .Values.datastore }}
+{{- range $job := list (dict "name" "db-patroni" "job" "patroni" "port" $ds.ports.patroni) (dict "name" "db-etcd" "job" "db-etcd" "port" $ds.ports.etcd) (dict "name" "db-node" "job" "node-exporter" "port" $ds.ports.nodeExporter) }}
+---
+# The datastore hosts live outside the cluster, so Prometheus scrapes them by
+# address. db-node uses job="node-exporter", like the cluster nodes, so the
+# chart's node alerts cover these hosts too.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: {{ $job.name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  metricsPath: /metrics
+  scrapeInterval: {{ $ds.scrapeInterval }}
+  staticConfigs:
+    {{- range $ds.hosts }}
+    - targets: ["{{ .address }}:{{ $job.port }}"]
+      labels: { host: {{ .name }} }
+    {{- end }}
+  relabelings:
+    - { sourceLabels: [host], targetLabel: instance }
+    - { targetLabel: job, replacement: {{ $job.job }} }
+{{- end }}
+{{- end }}

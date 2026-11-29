@@ -1,0 +1,19 @@
+description: Your own apps, one file each, in a tenant repo (default apps/ in the config repo), deployed through balsa's app interface (charts/app).
+enabled: true
+requires: [argocd]
+apps:
+  tenants:
+    namespace: argocd
+    path: components/tenants/chart
+    # By default the config repo is the one tenant repo, with app files in
+    # apps/. Set `repos` in the app's values to use others.
+    values: |
+      repos:
+        - name: apps
+          repoURL: {{ .Values.config.repoURL }}
+          targetRevision: {{ .Values.config.targetRevision }}
+          path: apps
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
