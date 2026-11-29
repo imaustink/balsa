@@ -15,7 +15,7 @@
 # The config repo (the one with the inventory, group_vars and playbooks). A
 # private repo over SSH uses a read-only deploy key this role generates on the
 # host; its public half is printed for you to add to the repo.
-host_pull_repo: ""             # e.g. git@github.com:you/your-cluster.git
+host_pull_repo: ""             # e.g. git@example.com:you/your-cluster.git
 host_pull_ref: main
 # The cluster config file in that repo, with balsa.repoURL / targetRevision;
 # balsa is checked out at that revision into host_pull_balsa_dir (relative to
