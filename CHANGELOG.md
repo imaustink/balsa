@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
 
 `lan-only` is now treated as a second layer, never the only protection.
 
