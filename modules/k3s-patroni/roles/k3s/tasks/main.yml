@@ -44,6 +44,42 @@
 - name: k3s server
   when: inventory_hostname in groups[k3s_server_group]
   block:
+    # Before the install, so a new server's first start has them too. Only
+    # reloads systemd; a running k3s isn't restarted. See defaults/main.yml
+    # ("Starting after an outage"). Tagged, to roll out on its own:
+    # --tags k3s_start_guards.
+    - name: Wait-for-datastore script
+      ansible.builtin.template:
+        src: k3s-wait-datastore.j2
+        dest: /usr/local/bin/k3s-wait-datastore
+        mode: "0755"
+      tags: [k3s_start_guards]
+
+    - name: k3s unit drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/k3s.service.d
+        state: directory
+        mode: "0755"
+      tags: [k3s_start_guards]
+
+    - name: k3s waits for its datastore and never hangs in start-up
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/k3s.service.d/balsa.conf
+        content: |
+          # Managed by balsa (modules/k3s-patroni, role k3s).
+          [Service]
+          ExecStartPre=/usr/local/bin/k3s-wait-datastore
+          TimeoutStartSec={{ k3s_start_timeout }}
+        mode: "0644"
+      register: k3s_unit_dropin
+      tags: [k3s_start_guards]
+
+    - name: Reload systemd for the k3s unit drop-in
+      when: k3s_unit_dropin is changed
+      ansible.builtin.systemd:
+        daemon_reload: true
+      tags: [k3s_start_guards]
+
     - name: Require the secrets for a new install
       ansible.builtin.assert:
         that:

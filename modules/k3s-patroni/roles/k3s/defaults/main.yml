@@ -46,6 +46,23 @@ k3s_server_flags:
 # This host's Kubernetes node name (to wait for it after a restart).
 k3s_node_name: "{{ inventory_hostname }}"
 
+# ---- Starting after an outage (servers) ----------------------------------
+# A k3s server that starts while its datastore is down retries for a few
+# minutes, then logs "Shutdown request received" and hangs without exiting,
+# and the stock unit (TimeoutStartSec=0) waits for it forever. Two guards, in a
+# systemd unit drop-in (/etc/systemd/system/k3s.service.d/balsa.conf; not the
+# k3s config drop-in above):
+#   - before starting, wait until a datastore host accepts TCP connections,
+#     for at most k3s_datastore_wait_seconds (then start anyway);
+#   - a start that hasn't finished after k3s_start_timeout is killed, and
+#     systemd starts it again (Restart=always). Running containers survive
+#     (KillMode=process). A normal start takes well under a minute.
+# Hosts to wait for, as host:port. Null: every host in db_group, at its
+# patroni_address (or ansible_host), port pg_port. []: don't wait.
+k3s_datastore_wait_targets: null
+k3s_datastore_wait_seconds: 300
+k3s_start_timeout: 15min
+
 # Where to find the secrets in a running cluster.
 k3s_bootstrap_secret: kube-system/k3s-bootstrap
 k3s_kubectl_context: ""      # kubectl --context; empty: the current one
