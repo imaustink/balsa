@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.6.0
+
+Hosts can apply their own config from git, and the k3s + Patroni roles report drift accurately.
 
 - **monitoring: Grafana can no longer read every Secret in the cluster.**
   The chart's ClusterRole gave its service account `get/list/watch` on all
