@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.8.2
+
+k3s servers come back by themselves after their datastore was down.
+
+- **k3s-patroni: k3s servers wait for the datastore, and a hung start is
+  restarted.** A server that starts while its datastore is down retries for
+  about 7 minutes, then logs "Shutdown request received" and hangs without
+  exiting. The stock unit (`TimeoutStartSec=0`) waits on it forever, so after
+  a power cut most servers needed a manual `systemctl restart k3s`. The `k3s`
+  role now adds a drop-in, `/etc/systemd/system/k3s.service.d/balsa.conf`,
+  with two settings:
+  - `ExecStartPre=/usr/local/bin/k3s-wait-datastore`, which waits until a db
+    host accepts connections. It waits for at most
+    `k3s_datastore_wait_seconds` (300), then starts k3s anyway.
+  - `TimeoutStartSec=15min` (`k3s_start_timeout`). A start that never
+    finishes is killed and started again (`Restart=always`); running
+    containers survive (`KillMode=process`).
+
+  The hosts come from `db_group` (`patroni_address`, `pg_port`), or from
+  `k3s_datastore_wait_targets`. Applying it only reloads systemd. To roll it
+  out on its own: `--tags k3s_start_guards`.
+
 ## v0.8.1
 
 Settings that reach running k3s servers, and repo credentials every Argo CD
