@@ -37,5 +37,8 @@ jobs:
       - name: Tenant app files, as Argo CD's ApplicationSet controller renders them
         run: tests/tenants
 
+      - name: tools/render compare when a source can't be rendered
+        run: tests/compare
+
       - name: Shell scripts
         run: shellcheck bootstrap.sh tests/lint tests/render

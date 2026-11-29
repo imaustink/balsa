@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""tools/render compare on an Application whose source can't be rendered (a
+repo with no --repo mapping): identical sources and spec must report
+UNRENDERED and exit 0; a different source must report DIFFERS and exit 1.
+"""
+import copy
+import os
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+app = {
+    "apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+    "metadata": {"name": "x", "namespace": "argocd"},
+    "spec": {"project": "default",
+             "destination": {"server": "https://kubernetes.default.svc", "namespace": "x"},
+             "source": {"repoURL": "https://example.invalid/private.git", "targetRevision": "main", "path": "deploy"}},
+}
+work = tempfile.mkdtemp()
+old = os.path.join(work, "old.yaml")
+with open(old, "w") as fh:
+    yaml.safe_dump(app, fh)
+
+same = copy.deepcopy(app)                       # `source` as a list of one: the same thing
+same["spec"]["sources"] = [same["spec"].pop("source")]
+changed = copy.deepcopy(app)
+changed["spec"]["source"]["path"] = "other"
+
+failed = False
+for label, new_app, want_rc, want in (("same", same, 0, "UNRENDERED"), ("changed", changed, 1, "DIFFERS")):
+    new = os.path.join(work, f"{label}.yaml")
+    with open(new, "w") as fh:
+        yaml.safe_dump(new_app, fh)
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "render"), "compare", "--old", old, "--new", new],
+                       capture_output=True, text=True)
+    got = (p.returncode, p.stdout.split()[0] if p.stdout else "?")
+    ok = got == (want_rc, want)
+    failed |= not ok
+    print(f"== compare, unrendered source, {label}: exit {got[0]} {got[1]}" + ("" if ok else f" (want exit {want_rc} {want})"))
+sys.exit(1 if failed else 0)

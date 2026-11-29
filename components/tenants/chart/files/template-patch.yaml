@@ -2,7 +2,7 @@
 Argo CD ApplicationSet templatePatch (Go template, rendered per app file; `.`
 is the file's content plus `.path`, the generator's file location). Not a Helm
 template: the tenants chart reads this file with .Files.Get and only fills in
-__TENANT_REPO__ and __TENANT_REVISION__.
+the tenant repo's URL and revision (the two placeholders below).
 
 An app file is one of:
   - the app interface (none of the keys below): the template's own sources,
