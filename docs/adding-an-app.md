@@ -1,11 +1,80 @@
 # Adding an app
 
 Your own apps go in a tenant repo, one file per app. By default that's the
-`apps/` folder of your config repo. Commit a file there and Argo CD deploys the
-app: there's no Application to write, no DNS record to add, no secret to wire
-by hand.
+`apps/` folder of your config repo. Commit a file there and Argo CD deploys it:
+there's no Application to write.
 
-## 1. Write the file
+An app file comes in one of two shapes:
+
+| Your app | Use |
+|---|---|
+| has a Helm chart, or manifests, or a kustomization (most existing apps) | **[bring your own](#bring-your-own-chart-or-manifests)**: point balsa at them |
+| is new, or a single container you'd otherwise write manifests for | **[the app interface](#the-app-interface)**: describe it in a dozen lines and balsa writes the Deployment, Ingress, DNS, secrets, database and sign-in |
+
+Both kinds can live side by side in the same `apps/` folder. Examples of each:
+[examples/apps/](../examples/apps/).
+
+Every app file has a `name`. It's the Application's name and, unless the file
+sets `namespace`, the namespace the app runs in. It must be unique and a DNS
+label. Don't use a top-level `path` key: Argo CD's file generator uses that
+name itself.
+
+## Bring your own chart or manifests
+
+balsa only adds the Application: what gets deployed is entirely yours. Pick one
+of these keys.
+
+**`chart`**: a Helm chart from a chart repository (or an OCI registry), with
+values inline and/or from files in the tenant repo:
+
+```yaml
+# apps/podinfo.yaml
+name: podinfo
+chart:
+  repoURL: https://stefanprodan.github.io/podinfo
+  name: podinfo
+  version: 6.9.2
+  releaseName: podinfo        # optional; defaults to name
+  valueFiles:                 # optional; paths in the tenant repo
+    - values/podinfo.yaml
+  values:                     # optional; applied after valueFiles
+    replicaCount: 2
+```
+
+**`manifests`**: a directory in the tenant repo, relative to its root. Argo CD
+deploys it as it finds it: plain YAML, a `kustomization.yaml`, or a local chart
+(`Chart.yaml`, with its own `values.yaml`).
+
+```yaml
+# apps/notes.yaml
+name: notes
+manifests: deploy/notes
+directory: { recurse: true }  # optional, for plain YAML in subfolders
+```
+
+**`source`** or **`sources`**: Argo CD Application sources as is, for anything
+else: a chart in another repository, a multi-source app, a pinned revision.
+
+```yaml
+# apps/guestbook.yaml
+name: guestbook
+source:
+  repoURL: https://github.com/argoproj/argocd-example-apps
+  targetRevision: master
+  path: helm-guestbook
+```
+
+Whatever the platform offers is yours to use from your own manifests: the
+`letsencrypt-prod` (HTTP-01) and `letsencrypt-dns01` issuers, the Traefik
+middlewares `default-redirect-https@kubernetescrd`,
+`kube-system-lan-only@kubernetescrd` and
+`oauth2-proxy-forward-auth@kubernetescrd`, the `vault` ClusterSecretStore for
+ExternalSecrets, CloudNativePG for databases, DNSEndpoints for DNS records, and
+PocketIDOIDCClients for sign-in.
+
+## The app interface
+
+For a new app, or a single container you'd otherwise write five manifests for:
 
 ```yaml
 # apps/whoami.yaml
@@ -15,11 +84,9 @@ port: 80
 host: whoami
 ```
 
-That's a Deployment and a Service in namespace `whoami`, an Ingress at
-`https://whoami.<domain>` with a Let's Encrypt certificate and an HTTPS
-redirect, and its DNS record. Every option, with its default:
-[charts/app/values.yaml](../charts/app/values.yaml). More examples:
-[examples/apps/](../examples/apps/).
+That's a Deployment and a Service, an Ingress at `https://whoami.<domain>` with
+a Let's Encrypt certificate and an HTTPS redirect, and its DNS record. Every
+option, with its default: [charts/app/values.yaml](../charts/app/values.yaml).
 
 | You want | Set |
 |---|---|
@@ -33,32 +100,13 @@ redirect, and its DNS record. Every option, with its default:
 | plain settings | `env: { LOG_LEVEL: info }` |
 | something the interface doesn't cover | `extraObjects: [...]`: any manifests, in the app's namespace |
 
-`name` is the Application name and the namespace, so it must be unique and a
-DNS label. Don't use a top-level `path` key: Argo CD's file generator uses that
-name itself.
+When an app outgrows the interface, move it to its own manifests or chart.
+Keep the same `name` (and namespace) so the Application is updated in place,
+and keep the object names (the interface names everything after the app:
+`<name>`, `<name>-postgres`, `<name>-<volume>`) so nothing holding data is
+replaced.
 
-## 2. Add its secrets
-
-If the app has `secretEnv`, write those keys to the secret store before you
-push, or the pod waits for them:
-
-```sh
-vault kv put secret/myapp/config API_TOKEN=...
-```
-
-A database's backup credentials come from `backups/s3`, the same key as the
-platform's backups.
-
-## 3. Push
-
-Commit the file and push. Argo CD picks it up within three minutes, or
-immediately with a GitHub webhook. Watch it:
-
-```sh
-kubectl -n argocd get application whoami
-```
-
-## Sign-in
+### Sign-in
 
 - **`sso: oidc`** creates a Pocket ID client named after the app. Its issuer
   URL, client ID and secret land in the app's environment as `OIDC_ISSUER`,
@@ -77,6 +125,35 @@ kubectl -n argocd get application whoami
   app's host must be `<host>.<domain>` (balsa checks). Apps in a restricted
   tenant project (`project.create`) can't add routes to the oauth2-proxy
   namespace, so they need `sso: oidc` instead.
+
+## Settings for every app file
+
+| Key | |
+|---|---|
+| `namespace` | where the app runs; default: `name` |
+| `ignoreDifferences` | Argo CD `ignoreDifferences`, as is |
+| `syncPolicy` | merged into the default (automated, prune, self-heal, `CreateNamespace`, `ServerSideApply`); a list such as `syncOptions` replaces the default's |
+
+## Secrets
+
+Write the secret store keys an app reads before you push, or its pods wait for
+them:
+
+```sh
+vault kv put secret/myapp/config API_TOKEN=...
+```
+
+A database's backup credentials (app interface) come from `backups/s3`, the
+same key as the platform's backups.
+
+## Push
+
+Commit the file and push. Argo CD picks it up within three minutes, or
+immediately with a GitHub webhook:
+
+```sh
+kubectl -n argocd get application whoami
+```
 
 ## Removing an app
 
@@ -105,7 +182,24 @@ components:
           project:
             name: tenants
             create: true    # apps can't touch platform namespaces or cluster-wide objects
+            extraSourceRepos:          # repositories that apps bringing their own chart or sources use
+              - https://stefanprodan.github.io/podinfo
 ```
 
 A private tenant repo needs an Argo CD repository credential, like the config
 repo (`bootstrap.sh --repo-token-file`).
+
+## Plain Applications
+
+If you'd rather write Argo CD Applications yourself (an ApplicationSet of your
+own, an app that deploys into several namespaces, anything an app file doesn't
+express), keep them in a folder of your config repo and add it to the root:
+
+```yaml
+# cluster.yaml
+root:
+  extraSources:
+    - repoURL: https://github.com/you/homelab
+      targetRevision: main
+      path: apps-argocd
+```

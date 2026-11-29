@@ -52,6 +52,14 @@ spec:
           ref: tenant
       syncPolicy:
         {{- toYaml $.Values.syncPolicy | nindent 8 }}
+  # Per file: an app that brings its own chart, manifests or sources replaces
+  # the sources above; any app may set namespace, ignoreDifferences and
+  # syncPolicy. Argo CD renders this per app file (files/template-patch.yaml).
+  templatePatch: |
+    {{- $.Files.Get "files/template-patch.yaml"
+        | replace "__TENANT_REPO__" .repoURL
+        | replace "__TENANT_REVISION__" (.targetRevision | default "main" | toString)
+        | nindent 4 }}
 {{- end }}
 {{- range .Values.extraObjects }}
 ---

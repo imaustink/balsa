@@ -1,0 +1,13 @@
+# An app with Argo CD sources as is: here a chart from a git repository,
+# deployed into a namespace with a different name, with a sync option of its
+# own (syncPolicy is merged into the default; lists like syncOptions replace).
+name: guestbook
+namespace: guestbook-demo
+source:
+  repoURL: https://github.com/argoproj/argocd-example-apps
+  targetRevision: master
+  path: helm-guestbook
+  helm:
+    releaseName: guestbook
+syncPolicy:
+  syncOptions: [CreateNamespace=true, ServerSideApply=true, PruneLast=true]

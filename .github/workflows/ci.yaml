@@ -19,6 +19,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: tests/appset-template/go.sum
       - run: pip install -r tools/requirements.txt
 
       - name: Nothing from anyone's real environment
@@ -29,6 +33,9 @@ jobs:
 
       - name: Render every test config, every app
         run: tests/render
+
+      - name: Tenant app files, as Argo CD's ApplicationSet controller renders them
+        run: tests/tenants
 
       - name: Shell scripts
         run: shellcheck bootstrap.sh tests/lint tests/render

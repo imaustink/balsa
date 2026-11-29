@@ -1,5 +1,7 @@
-# The tenant app interface: one file per app, in your tenant repo's apps/
-# folder. Everything below is optional except `name` and `image`.
+# The tenant app interface, for new or simple apps: one file per app, in your
+# tenant repo's apps/ folder. (An app with a chart or manifests of its own
+# brings those instead: `chart`, `manifests` or `source`, see the guide.)
+# Everything below is optional except `name` and `image`.
 # Guide: docs/adding-an-app.md. Example: examples/apps/.
 
 # Filled in by the tenants component from the cluster config.
