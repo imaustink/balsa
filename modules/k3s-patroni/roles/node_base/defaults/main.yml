@@ -9,6 +9,12 @@ node_packages: [nfs-common, open-iscsi, cryptsetup]
 # tz database name.
 node_timezone: Etc/UTC
 
+# sshd: keys only, no root login, no X11 forwarding, through a drop-in that
+# sorts first (/etc/ssh/sshd_config.d/00-hardening.conf; sshd uses the first
+# value it reads, so it wins over cloud-init's 50-cloud-init.conf). Make sure
+# your admin user has an authorized key before turning it on.
+node_ssh_hardening: true
+
 # Nightly security updates through unattended-upgrades (kured handles the
 # reboots they ask for).
 node_unattended_upgrades: true
