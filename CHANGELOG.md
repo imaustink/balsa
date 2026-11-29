@@ -10,6 +10,14 @@
 - **modules/k3s-patroni: `k3s_datastore_password` is optional.** Without it
   the k3s role task is skipped, so a host never needs that password once the
   role exists.
+- **modules/k3s-patroni: hosts can apply their own config from git**
+  (`host-pull.yml`, role `host_pull`). A timer on each host fetches the
+  config repo and balsa at the pinned version, and runs the listed playbooks
+  against that host in `check` or `apply` mode, with no Kubernetes involved.
+  Results go to node_exporter (`balsa_pull_*`). `balsa-pull status` and
+  `balsa-pull apply <playbook>` work by hand.
+- **monitoring: `BalsaPullDrift`, `BalsaPullFailing`, `BalsaPullStale`** in
+  the k3s datastore rules, for hosts running `host_pull`.
 
 ## v0.5.0
 

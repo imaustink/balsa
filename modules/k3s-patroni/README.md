@@ -28,6 +28,7 @@ What's here:
 | [`k3s.yml`](k3s.yml) | OS prep (`node_base`), then k3s servers on the datastore and agents (`k3s`) |
 | [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
 | [`site.yml`](site.yml) | all of it, in order |
+| [`host-pull.yml`](host-pull.yml) | lets hosts apply their own config from git on a timer, in check or apply mode (`host_pull`) |
 | [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
 | [`roles/*/defaults/main.yml`](roles/) | every setting, with its default |
 
@@ -137,6 +138,43 @@ ssh db-a $P reinit k3s-datastore db-b      # rebuild a broken standby from the p
   holds it, then stop it. Patroni rejoins it when it's back.
 - **The primary moves.** Anything you run "on the primary" (restores, manual
   dumps): check `patronictl list` first.
+
+### Applying config from git (host_pull)
+
+`host-pull.yml` installs a timer on each host that applies its config from
+git, the way Argo CD does for the cluster. It doesn't need Kubernetes, which
+matters on the hosts Kubernetes depends on. Every 15 minutes `balsa-pull`
+fetches your config repo (`host_pull_repo`) and balsa at the version its
+`cluster.yaml` pins. If either moved, or the last full run is a day old, it
+runs each of `host_pull_playbooks` against this host only
+(`--connection local --limit <host>`), in its mode:
+
+- `check`: `ansible-playbook --check`. Reports what would change, changes
+  nothing. Start every playbook here.
+- `apply`: converges the host. Use it for playbooks that restart nothing
+  shared (node_exporter, the backup). Leave `datastore.yml`'s PostgreSQL /
+  etcd part in `check`: three hosts applying on their own can restart etcd on
+  more than one at once.
+
+Results go to node_exporter's textfile collector (`balsa_pull_*`), and the
+monitoring component alerts on drift (a check run that would change
+something), failures and a timer that stopped (`BalsaPullDrift`,
+`BalsaPullFailing`, `BalsaPullStale`).
+
+```sh
+ssh db-a sudo balsa-pull status                     # last results and what would change
+ssh db-a sudo balsa-pull apply playbooks/x.yml      # apply one now (same code, same secrets)
+ssh db-a journalctl -u balsa-pull
+```
+
+Secrets: `host_pull_secrets` (a dict of the variables the playbooks need) is
+written to a root-only file on each host and passed to every run. Most of
+them are on the hosts already, in the configs the playbooks write. Leave out
+what a run can do without (`k3s_datastore_password` is only needed to create
+the k3s role or change its password). A private config repo is read with a
+deploy key `host-pull.yml` generates on each host and prints: add it to the
+repo, read-only. Never add `--diff` to these runs: a templated file's diff can
+print the secrets in it to the journal.
 
 ### Failover
 

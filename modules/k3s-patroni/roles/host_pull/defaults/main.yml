@@ -1,0 +1,54 @@
+# Each host applies its own config from git: a systemd timer runs balsa-pull,
+# which fetches the config repo and balsa (at the version the config repo
+# pins), then runs the listed playbooks against this host only
+# (--connection local), in check or apply mode. Results go to node_exporter's
+# textfile collector as balsa_pull_* metrics, for drift, failure and staleness
+# alerts. Nothing here needs the Kubernetes cluster, so it keeps working on
+# the hosts the cluster depends on.
+#
+# Secrets, passed at run time (-e), never in git:
+#   host_pull_secrets   dict of the variables the listed playbooks need; written
+#                       to host_pull_secrets_file (root, 0600) and passed to every
+#                       run with -e @. Rotate by changing it and re-running this
+#                       role. Leave out anything a playbook can do without.
+
+# The config repo (the one with the inventory, group_vars and playbooks). A
+# private repo over SSH uses a read-only deploy key this role generates on the
+# host; its public half is printed for you to add to the repo.
+host_pull_repo: ""             # e.g. git@github.com:you/your-cluster.git
+host_pull_ref: main
+# The cluster config file in that repo, with balsa.repoURL / targetRevision;
+# balsa is checked out at that revision into host_pull_balsa_dir (relative to
+# the repo) so the playbooks find its roles (point roles_path there).
+host_pull_cluster_config: cluster.yaml
+host_pull_balsa_dir: .balsa
+
+# What to run, in order, with its mode:
+#   check  ansible-playbook --check: reports what would change, changes nothing
+#   apply  ansible-playbook: converges the host
+# Playbook paths are relative to the repo. Never add --diff: a templated file's
+# diff can print the secrets it holds into the journal.
+host_pull_playbooks: []
+#  - { playbook: playbooks/db-monitoring.yaml, mode: apply }
+#  - { playbook: playbooks/postgres-ha.yaml, mode: check }
+
+# This host's name in the inventory (passed as --limit).
+host_pull_inventory_name: "{{ inventory_hostname }}"
+
+# The timer fires every host_pull_interval_minutes, at host_pull_offset_minutes
+# past (stagger hosts that share playbooks). A run does nothing unless the
+# config repo or balsa moved, or the last full run is older than
+# host_pull_full_run_hours (which catches changes made by hand on the host).
+host_pull_interval_minutes: 15
+host_pull_offset_minutes: 0
+host_pull_full_run_hours: 24
+
+host_pull_dir: /var/lib/balsa-pull
+host_pull_secrets_file: /etc/balsa-pull/secrets.yml
+host_pull_secrets: {}
+host_pull_textfile_dir: /var/lib/prometheus/node-exporter
+
+host_pull_venv: /opt/balsa-pull/venv
+host_pull_ansible_core_version: "2.20.4"
+host_pull_collections:
+  - { name: community.general, version: "12.5.0" }
