@@ -17,7 +17,7 @@ needs the external-secrets component.
 
 | Plan | Default | What |
 |---|---|---|
-| `nodes-os` | on | `apt-get dist-upgrade` on each node selected by `nodesOs.nodeSelector`, one at a time, cordoned while apt runs. Never reboots: apt leaves `/run/reboot-required` and kured reboots the node in its window. Change `nodesOs.run` to roll an upgrade across the nodes. |
+| `nodes-os` | on | `apt-get dist-upgrade` on each node selected by `nodesOs.nodeSelector`, one at a time, not cordoned (`nodesOs.cordon`: a cordon makes CloudNativePG fail over any primary on the node). Never reboots: apt leaves `/run/reboot-required` and kured reboots the node in its window. Change `nodesOs.run` to roll an upgrade across the nodes. |
 | `server-plan`, `agent-plan` | off | k3s upgrades to `k3sUpgrade.version`: control-plane nodes first, one at a time, then the others. Many people apply these by hand instead, as an upgrade is a deliberate act. `k3sUpgrade.agentTolerations` lets tainted nodes be upgraded too. |
 
 The `nodes-os` script finishes interrupted dpkg runs first

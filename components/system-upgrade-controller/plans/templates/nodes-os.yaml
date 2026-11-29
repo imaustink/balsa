@@ -29,11 +29,10 @@ metadata:
   name: nodes-os
   namespace: system-upgrade
 spec:
-  # One node at a time, cordoned while apt runs, uncordoned after. No drain:
-  # nothing restarts, so the pods stay put.
+  # One node at a time. No drain: nothing restarts, so the pods stay put.
   concurrency: 1
   jobActiveDeadlineSecs: {{ .Values.nodesOs.jobActiveDeadlineSecs }}
-  cordon: true
+  cordon: {{ .Values.nodesOs.cordon }}
   nodeSelector:
     {{- toYaml .Values.nodesOs.nodeSelector | nindent 4 }}
   serviceAccountName: system-upgrade

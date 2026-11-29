@@ -29,7 +29,7 @@ k3sUpgrade:
   agentTolerations: []
 
 # OS package upgrades (apt dist-upgrade) for Ubuntu/Debian nodes, one node at a
-# time, cordoned while apt runs. Never reboots: a node that needs one gets
+# time. Never reboots: a node that needs one gets
 # /run/reboot-required and kured reboots it in its maintenance window.
 # Change `run` to roll an upgrade across the nodes (the Plan's Secret changes,
 # so the Plan runs again).
@@ -41,6 +41,10 @@ nodesOs:
   # The controller's default Job deadline is 15 minutes; a dist-upgrade on a
   # slow node can take longer.
   jobActiveDeadlineSecs: 3600
+  # Cordon the node while apt runs. Off: nothing restarts, so there's nothing
+  # to move, and a cordon makes CloudNativePG switch any Postgres primary off
+  # the node, a needless failover (which has left a standby diverged).
+  cordon: false
   nodeSelector:
     matchExpressions:
       - { key: kubernetes.io/os, operator: In, values: [linux] }
