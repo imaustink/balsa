@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **monitoring: Grafana can no longer read every Secret in the cluster.**
+  The chart's ClusterRole gave its service account `get/list/watch` on all
+  Secrets and ConfigMaps, because the dashboard and datasource sidecars can
+  load from Secrets too; Grafana is usually internet-facing. The sidecars now
+  watch ConfigMaps only (`sidecar.*.resource: configmap`), and the chart's
+  RBAC is replaced by ClusterRole/ClusterRoleBinding
+  `grafana-sidecar-configmaps` (ConfigMaps only). The chart's old role and
+  binding are pruned. A dashboard or datasource shipped as a Secret stops
+  loading: make it a ConfigMap.
 - **modules/k3s-patroni: the k3s and operator role tasks report a change only
   when they make one.** They compare the role's attributes and test the
   password with a login over TCP to localhost before running `ALTER ROLE`,

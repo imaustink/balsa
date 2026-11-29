@@ -150,6 +150,44 @@ grafana:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
+  # Least privilege for an internet-facing pod. The chart's ClusterRole lets
+  # Grafana's service account read every Secret in the cluster, because its
+  # sidecars can load dashboards and datasources from Secrets too. Ours come
+  # from ConfigMaps only, so the sidecars watch ConfigMaps and the service
+  # account gets a ClusterRole that reads only those. A dashboard or
+  # datasource shipped as a Secret is ignored: make it a ConfigMap.
+  #
+  # The chart's own RBAC is off rather than re-pointed: a ClusterRoleBinding's
+  # roleRef can't change in place, so the binding here has a new name and the
+  # chart's (with its role) is pruned.
+  rbac:
+    create: false
+  sidecar:
+    dashboards:
+      resource: configmap
+    datasources:
+      resource: configmap
+  extraObjects:
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: grafana-sidecar-configmaps
+      rules:
+        - apiGroups: [""]
+          resources: ["configmaps"]
+          verbs: ["get", "watch", "list"]
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: grafana-sidecar-configmaps
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: grafana-sidecar-configmaps
+      subjects:
+        - kind: ServiceAccount
+          name: '{{ include "grafana.serviceAccountName" . }}'
+          namespace: '{{ include "grafana.namespace" . }}'
   # Dashboards from grafana.com, pinned by revision. The chart's own
   # Kubernetes dashboards come in through the sidecar.
   dashboardProviders:
