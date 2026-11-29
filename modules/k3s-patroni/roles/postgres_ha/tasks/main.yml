@@ -9,7 +9,6 @@
       - superuser_password is defined
       - rewind_password is defined
       - replication_password is defined
-      - k3s_datastore_password is defined
       - not ntfy_url or ntfy_token is defined
     fail_msg: >-
       Need 3+ hosts in group {{ db_group }}, pg_hba_allowed_cidrs, and the

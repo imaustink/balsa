@@ -1,0 +1,155 @@
+- name: Check required settings
+  ansible.builtin.assert:
+    that:
+      - host_pull_repo | length > 0
+      - host_pull_playbooks | length > 0
+      - host_pull_playbooks | rejectattr('mode', 'in', ['check', 'apply']) | list | length == 0
+      - host_pull_playbooks | map(attribute='playbook') | select('search', "[\\s']") | list | length == 0
+    fail_msg: "Set host_pull_repo and host_pull_playbooks (each with mode check or apply, and a path without spaces or quotes)."
+
+- name: Packages (git, Python venv)
+  ansible.builtin.apt:
+    name: [git, python3-venv]
+    state: present
+
+- name: Directories (root only)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /etc/balsa-pull
+    - "{{ host_pull_dir }}"
+    - "{{ host_pull_venv | dirname }}"
+
+# ---- Ansible, in its own venv (the system's Ansible, if any, is left alone) --
+- name: Check the venv's ansible-core version
+  ansible.builtin.command: "{{ host_pull_venv }}/bin/python -c 'import ansible.release; print(ansible.release.__version__)'"
+  register: host_pull_ansible_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install ansible-core {{ host_pull_ansible_core_version }}
+  when: host_pull_ansible_installed.stdout != host_pull_ansible_core_version
+  ansible.builtin.pip:
+    name: "ansible-core=={{ host_pull_ansible_core_version }}"
+    virtualenv: "{{ host_pull_venv }}"
+    virtualenv_command: python3 -m venv
+
+- name: Ansible collections
+  ansible.builtin.command:
+    argv:
+      - "{{ host_pull_venv }}/bin/ansible-galaxy"
+      - collection
+      - install
+      - "{{ item.name }}:=={{ item.version }}"
+      - -p
+      - "{{ host_pull_venv | dirname }}/collections"
+  loop: "{{ host_pull_collections }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.version }}"
+  register: host_pull_galaxy
+  changed_when: "'was installed successfully' in host_pull_galaxy.stdout"
+
+# ---- Repo access ---------------------------------------------------------------
+- name: Deploy key for the config repo
+  ansible.builtin.command: ssh-keygen -q -t ed25519 -N "" -C "balsa-pull@{{ inventory_hostname }}" -f /etc/balsa-pull/deploy_key
+  args:
+    creates: /etc/balsa-pull/deploy_key
+
+- name: Read the deploy key's public half
+  ansible.builtin.command: cat /etc/balsa-pull/deploy_key.pub
+  register: host_pull_pubkey
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Deploy key to add to the config repo (read-only)
+  ansible.builtin.debug:
+    msg: "{{ host_pull_pubkey.stdout | default('(created on the first real run)') }}"
+
+# ---- Settings, secrets, script, timer ------------------------------------------
+- name: Secrets for the playbooks
+  ansible.builtin.copy:
+    dest: "{{ host_pull_secrets_file }}"
+    content: "{{ host_pull_secrets | to_nice_yaml }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Settings
+  ansible.builtin.copy:
+    dest: /etc/balsa-pull/env
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by balsa (role host_pull). Read by /usr/local/sbin/balsa-pull.
+      REPO={{ host_pull_repo | quote }}
+      REF={{ host_pull_ref | quote }}
+      CLUSTER_CONFIG={{ host_pull_cluster_config | quote }}
+      BALSA_DIR={{ host_pull_balsa_dir | quote }}
+      INVENTORY_NAME={{ host_pull_inventory_name | quote }}
+      DIR={{ host_pull_dir | quote }}
+      SECRETS={{ host_pull_secrets_file | quote }}
+      TEXTFILE={{ host_pull_textfile_dir | quote }}
+      VENV={{ host_pull_venv | quote }}
+      COLLECTIONS={{ (host_pull_venv | dirname ~ '/collections') | quote }}
+      FULL_HOURS={{ host_pull_full_run_hours | int }}
+      PLAYBOOKS='{% for p in host_pull_playbooks %}{{ p.mode }} {{ p.playbook }}
+      {% endfor %}'
+
+- name: balsa-pull script
+  ansible.builtin.copy:
+    src: balsa-pull
+    dest: /usr/local/sbin/balsa-pull
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: systemd units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: balsa-pull.service
+      content: |
+        [Unit]
+        Description=Apply this host's config from git (balsa host_pull)
+        After=network-online.target
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/balsa-pull
+        Nice=10
+        IOSchedulingClass=idle
+        TimeoutStartSec=1h
+    - name: balsa-pull.timer
+      content: |
+        [Unit]
+        Description=Apply this host's config from git (balsa host_pull)
+
+        [Timer]
+        OnCalendar=*:{{ '%02d' | format(host_pull_offset_minutes | int) }}/{{ host_pull_interval_minutes | int }}
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: host_pull_units
+
+- name: Reload systemd and enable the timer
+  ansible.builtin.systemd:
+    name: balsa-pull.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ host_pull_units.changed }}"
+  # Under --check on a first install the unit file was never written.
+  ignore_errors: "{{ ansible_check_mode }}"
