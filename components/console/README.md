@@ -27,21 +27,24 @@ changed: comments and keys the form doesn't know about are kept.
 
 | App | Source | Namespace |
 |---|---|---|
-| `console` | [chart/](chart/) | `balsa-console` |
+| `console` | [charts/app](../../charts/app/), balsa's app interface | `balsa-console` |
+
+It's deployed like a tenant app: the catalog entry
+([console.yaml](../../charts/bootstrap/catalog/console.yaml)) is an app file.
+The one thing a tenant app couldn't do is its read-only ClusterRole, in
+`extraObjects`.
 
 Requires argocd, external-secrets and oauth2-proxy.
 
 ## Enable it
 
-1. A GitHub token that may push branches and open pull requests on the config
+1. A GitHub token that may push branches and open pull requests on the tenant
    repo. A fine-grained token, on that repo only, with **Contents** and **Pull
    requests** set to read and write. Store it:
 
    ```sh
-   vault kv put secret/console/github token=github_pat_...
+   vault kv put secret/console/github GITHUB_TOKEN=github_pat_...
    ```
-
-   Without it the console still works, read-only.
 
 2. Turn it on:
 
@@ -56,20 +59,39 @@ It serves `https://console.<domain>`, LAN-only and behind the SSO proxy (only
 members of oauth2-proxy's allowed group). The signed-in user is named in each
 pull request.
 
-## Values
+## Settings
 
-| Key | Default | |
+The console's values are an [app file](../../docs/adding-an-app.md); change
+any of it under `components.console.apps.console.values`:
+
+```yaml
+components:
+  console:
+    enabled: true
+    apps:
+      console:
+        values:
+          image: ghcr.io/imaustink/balsa-console:edge
+          host: cluster            # https://cluster.<domain>
+          secretEnv: []            # read-only: no token, no pull requests
+          env:
+            GITHUB_API_URL: https://github.example.com/api/v3   # GitHub Enterprise Server
+```
+
+By default it opens pull requests on the tenants component's first repo
+(`apps/` in the config repo unless you set `repos` there). Its environment:
+
+| Variable | Default | |
 |---|---|---|
-| `host` | `console.<domain>` | |
-| `repo.url` | `config.repoURL` | the tenant repo it reads and opens pull requests on |
-| `repo.branch` | `config.targetRevision` | the base branch |
-| `repo.appsPath` | `apps` | the folder of app files |
-| `repo.apiURL` | | GitHub Enterprise Server's API |
-| `github.enabled` | `true` | read the token from the secret store |
-| `github.remoteKey` | `console/github` | its key (property `token`) |
-| `ingress.lanOnly` | `true` | only `network.lanCIDRs` can reach it |
-| `ingress.sso` | `true` | the SSO proxy in front |
-| `image.tag` | the chart's `appVersion` | |
+| `BALSA_REPO_URL` | the first tenant repo's `repoURL` | the repo it reads and opens pull requests on |
+| `BALSA_REPO_BRANCH` | its `targetRevision` | the base branch |
+| `BALSA_APPS_PATH` | its `path` | the folder of app files |
+| `BALSA_DOMAIN` | `domain` | |
+| `BALSA_ARGOCD_NAMESPACE` | `argocd.namespace` | where it reads Applications from |
+| `BALSA_ARGOCD_URL` | `https://argocd.<domain>` | for links |
+| `BALSA_LAN_CIDRS` | `network.lanCIDRs` | |
+| `GITHUB_TOKEN` | from `console/github` | without it, read-only |
+| `GITHUB_API_URL` | from the repo URL | GitHub Enterprise Server's API |
 
 ## Notes
 

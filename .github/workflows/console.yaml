@@ -37,9 +37,11 @@ jobs:
       - run: go test ./...
 
   image:
-    # On main and on console-v* tags: a multi-arch image (Raspberry Pis are
-    # arm64) at ghcr.io/<owner>/balsa-console.
-    if: github.event_name == 'push'
+    # A multi-arch image (Raspberry Pis are arm64) at
+    # ghcr.io/<owner>/balsa-console: edge on main, <version> on console-v*
+    # tags, pr-<n> on pull requests from this repo (not forks), to try a
+    # change on a cluster before it merges.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -59,6 +61,7 @@ jobs:
           images: ghcr.io/${{ github.repository_owner }}/balsa-console
           tags: |
             type=sha,prefix=
+            type=ref,event=pr
             type=raw,value=edge,enable={{is_default_branch}}
             type=match,pattern=console-v(.*),group=1
       - uses: docker/build-push-action@v6

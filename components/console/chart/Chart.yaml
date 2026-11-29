@@ -1,6 +1,0 @@
-apiVersion: v2
-name: balsa-console
-description: balsa console, a live view of the cluster that stages changes as pull requests.
-type: application
-version: 0.1.0
-appVersion: "0.1.0"

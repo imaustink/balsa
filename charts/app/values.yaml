@@ -124,6 +124,11 @@ volumes: {}
 #     mountPath: /data
 #     storageClass: ""
 
+# A ServiceAccount, by name, for the pods to run as: the chart creates it in
+# the app's namespace. Empty: the namespace's default. It has no permissions
+# of its own; the tenants project doesn't allow cluster-wide RBAC.
+serviceAccount: ""
+
 podSecurityContext: {}
 securityContext: {}
 nodeSelector: {}

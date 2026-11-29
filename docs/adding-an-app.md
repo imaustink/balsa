@@ -33,6 +33,7 @@ redirect, and its DNS record. Every option, with its default:
 | files that survive restarts | `volumes: { data: { size: 1Gi, mountPath: /data } }` |
 | secrets | `secretEnv: [myapp/config]`: every property of that secret store key becomes an environment variable |
 | plain settings | `env: { LOG_LEVEL: info }` |
+| a Kubernetes identity | `serviceAccount: myapp`: the pods run as that ServiceAccount, created in the app's namespace (with no permissions; grant namespaced ones with a Role in `extraObjects`) |
 | something the interface doesn't cover | `extraObjects: [...]`: any manifests, in the app's namespace |
 
 `name` is the Application name and the namespace, so it must be unique and a
