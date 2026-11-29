@@ -66,11 +66,26 @@
     mode: "0644"
   register: etcd_conf
 
+# A new cluster: every member starts at once, so they can find each other.
 - name: Start etcd (the members find each other)
   ansible.builtin.systemd:
     name: etcd
-    state: "{{ 'restarted' if etcd_conf.changed else 'started' }}"
+    state: "{{ 'restarted' if etcd_conf.changed and etcd_state.stdout != 'joined' else 'started' }}"
     enabled: true
+
+# A running cluster: restart one member at a time and wait until it's healthy
+# again, so the cluster keeps its quorum and Patroni its leader lock.
+- name: Restart etcd for its new configuration, one host at a time
+  when: etcd_conf.changed and etcd_state.stdout == 'joined'
+  throttle: 1
+  ansible.builtin.shell: |
+    systemctl restart etcd
+    for _ in $(seq 60); do
+      ETCDCTL_API=3 etcdctl --endpoints=http://127.0.0.1:{{ etcd_client_port }} endpoint health >/dev/null 2>&1 && exit 0
+      sleep 2
+    done
+    echo "etcd on {{ inventory_hostname }} isn't healthy 2 minutes after its restart" >&2
+    exit 1
 
 - name: Mark this host as part of the cluster
   ansible.builtin.copy:
@@ -137,10 +152,30 @@
 - name: Hand PostgreSQL to Patroni
   when: patroni_start | bool
   block:
+    # `systemctl disable` alone isn't enough on Debian/Ubuntu: their systemd
+    # generator re-enables the unit at every boot while start.conf says `auto`
+    # (is-enabled: "enabled-runtime"), and it would start PostgreSQL outside
+    # Patroni after a reboot. `manual` stops that.
+    - name: The stock cluster must not start at boot (start.conf)
+      ansible.builtin.copy:
+        dest: /etc/postgresql/{{ pg_version }}/main/start.conf
+        content: |
+          # Patroni starts this cluster (/etc/patroni/config.yml), not
+          # postgresql@{{ pg_version }}-main. Managed by balsa (modules/k3s-patroni).
+          manual
+        owner: postgres
+        group: postgres
+        mode: "0644"
     - name: The stock postgresql@{{ pg_version }}-main unit must not start PostgreSQL any more
       ansible.builtin.systemd:
         name: "postgresql@{{ pg_version }}-main"
         enabled: false
+    # Taking over a running server leaves the stock unit failed, and a failed
+    # unit fires node_exporter's NodeSystemdServiceFailed until it's reset.
+    - name: Clear the stock unit's failed state
+      ansible.builtin.command: systemctl reset-failed postgresql@{{ pg_version }}-main
+      changed_when: false
+      failed_when: false
     - name: Start Patroni
       ansible.builtin.systemd:
         name: patroni

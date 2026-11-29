@@ -17,6 +17,31 @@
     state: started
     enabled: true
 
+# The package pulls in smartmontools. On hosts whose disks have no SMART data
+# (SD cards, most USB sticks, VMs) its daemon exits ("no devices to monitor"),
+# leaving a failed unit that fires NodeSystemdServiceFailed forever. Turn it
+# off there; hosts with real disks keep it.
+- name: Disks smartd can monitor
+  # Prints "absent" without smartmontools, nothing when no disk has SMART data.
+  ansible.builtin.shell: command -v smartctl >/dev/null || { echo absent; exit 0; }; smartctl --scan
+  register: smart_devices
+  changed_when: false
+  check_mode: false
+
+- name: smartd off where there's nothing to monitor
+  when: smart_devices.stdout | trim | length == 0
+  block:
+    - name: smartd stopped and masked
+      ansible.builtin.systemd:
+        name: smartmontools
+        state: stopped
+        enabled: false
+        masked: true
+    - name: Clear smartd's failed state
+      ansible.builtin.command: systemctl reset-failed smartmontools
+      changed_when: false
+      failed_when: false
+
 - name: Answers on :9100
   ansible.builtin.uri:
     url: http://127.0.0.1:9100/metrics

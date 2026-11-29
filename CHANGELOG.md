@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.3.0
+
+Defaults for small nodes, and fixes to the k3s + Patroni module.
+
+- **longhorn: StorageClass `longhorn-single`** (1 replica, `dataLocality:
+  best-effort`), which the monitoring and vault components already used but
+  balsa never created. On by default (`singleReplicaClass`); to adopt an
+  existing class its spec must match, since StorageClasses can't change in
+  place.
+- **longhorn: `diskProfile: flash`** applies the SD-card/USB settings the
+  README listed (`engine-replica-timeout` 30 s, rebuilds and engine upgrades
+  one at a time per node, orphaned replica data cleaned up). `settings`
+  overrides them.
+- **kured: the `K3sDatastore*` alerts are in the default filter**, so no node
+  reboots while the k3s datastore is degraded. They never fire without the
+  datastore, so there's nothing to add by hand any more.
+- **modules/k3s-patroni:**
+  - `postgres_ha` sets `start.conf` to `manual`. `systemctl disable` alone
+    didn't hold: Debian's generator re-enabled the stock
+    `postgresql@<version>-main` unit at every boot, which would start
+    PostgreSQL outside Patroni after a reboot. It also clears the unit's
+    failed state left by a takeover.
+  - `postgres_ha` restarts etcd for a configuration change one host at a
+    time, waiting for each to be healthy. Before, all members restarted at
+    once.
+  - `db_monitoring` turns smartd off on hosts with no SMART devices (SD
+    cards), where it sat failed and fired `NodeSystemdServiceFailed`.
+- **tools/vault-token and tools/vault-put:** a short-lived token for the
+  vault component's `ops` role, and writing secrets without the values
+  touching shell history, the screen or a command line.
+- **docs/small-nodes.md:** running on Raspberry Pis and flash storage, in one
+  place.
+
 ## v0.2.3
 
 - **monitoring: alerts to ntfy list at most 5 alerts per message**

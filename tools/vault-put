@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+#
+# Write a secret to the vault component's Vault (KV v2) without the values
+# ever touching shell history, the screen, or a command line.
+#
+# Usage
+#   ./tools/vault-put [options] <path> <field>...
+#
+# Each <field> is one of:
+#   name            prompt for the value (hidden, unless the name looks
+#                   non-secret: username, user, email, url, host, *id, *ID)
+#   name=@FILE      read the value from FILE (e.g. a private key .pem)
+#   name=random     generate a random value (32 bytes, hex)
+#
+# Options
+#   --merge          keep the secret's other fields (vault kv patch) instead of
+#                    replacing the whole secret (vault kv put)
+#   --copy FIELD     copy FIELD's value to the clipboard afterwards, e.g. a
+#                    generated webhook secret you need to paste into GitHub
+#   --mount PATH     the KV engine's path (default: secret)
+#   --role NAME      the ops role (default: $BALSA_VAULT_ROLE, else ops)
+#   --context CTX    kube context of the cluster (default: current)
+#   -h, --help       show this help
+#
+# Examples
+#   tools/vault-put myapp/db username password
+#   tools/vault-put --copy secret argocd/github-webhook secret=random
+#   tools/vault-put --merge argocd/repo-config githubAppID \
+#       githubAppInstallationID githubAppPrivateKey=@~/Downloads/app.pem
+#
+# It runs `vault` inside the vault-0 pod with a short-lived ops token
+# (tools/vault-token; see components/vault/README.md). The token and the
+# values are sent over stdin, never as arguments. Afterwards it prints
+# the secret's field names and version, never the values.
+set -euo pipefail
+
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
+die() { printf 'vault-put: %s\n' "$*" >&2; exit 1; }
+
+merge=0 copy_field="" context="" mount=secret role="${BALSA_VAULT_ROLE:-ops}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --merge) merge=1; shift ;;
+    --copy) [ $# -ge 2 ] || die "--copy needs a field name"; copy_field="$2"; shift 2 ;;
+    --copy=*) copy_field="${1#*=}"; shift ;;
+    --context) [ $# -ge 2 ] || die "--context needs a kube context"; context="$2"; shift 2 ;;
+    --context=*) context="${1#*=}"; shift ;;
+    --mount) [ $# -ge 2 ] || die "--mount needs a path"; mount="$2"; shift 2 ;;
+    --mount=*) mount="${1#*=}"; shift ;;
+    --role) [ $# -ge 2 ] || die "--role needs a name"; role="$2"; shift 2 ;;
+    --role=*) role="${1#*=}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    -*) die "unknown option $1 (see --help)" ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 2 ] || { usage >&2; exit 2; }
+
+[[ "$mount" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid mount: $mount"
+path="${1#"$mount"/}"; shift
+[[ "$path" =~ ^[A-Za-z0-9._/-]+$ ]] || die "invalid path: $path"
+
+command -v kubectl >/dev/null || die "kubectl not found"
+command -v python3 >/dev/null || die "python3 not found"
+
+kube=(kubectl)
+[ -n "$context" ] && kube+=(--context "$context")
+ctx="${context:-$("${kube[@]}" config current-context 2>/dev/null || true)}"
+server=$("${kube[@]}" config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)
+
+# Parallel arrays: macOS ships bash 3.2, which has no associative arrays.
+names=() values=()
+
+is_visible() {
+  case "$1" in
+    username|user|email|url|host|*_id|*ID|*Id) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+for spec in "$@"; do
+  name="${spec%%=*}"
+  [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || die "invalid field name: $name"
+  for existing in ${names[@]+"${names[@]}"}; do
+    [ "$existing" != "$name" ] || die "field $name given twice"
+  done
+  if [[ "$spec" == *=* ]]; then
+    source_spec="${spec#*=}"
+    case "$source_spec" in
+      random)
+        value=$(openssl rand -hex 32) ;;
+      @*)
+        file="${source_spec#@}"
+        file="${file/#\~/$HOME}"
+        [ -r "$file" ] || die "cannot read $file for field $name"
+        value=$(cat "$file"; printf x); value="${value%x}" ;;  # keep trailing newlines
+      *)
+        die "field $name: expected name, name=@FILE or name=random (values are never taken from the command line)" ;;
+    esac
+  else
+    if is_visible "$name"; then
+      IFS= read -r -p "$name: " value </dev/tty
+    else
+      IFS= read -rs -p "$name (hidden): " value </dev/tty; printf '\n' >&2
+    fi
+    [ -n "$value" ] || die "field $name is empty"
+  fi
+  names+=("$name"); values+=("$value")
+done
+
+if [ -n "$copy_field" ]; then
+  found=0
+  for n in "${names[@]}"; do [ "$n" = "$copy_field" ] && found=1; done
+  [ $found = 1 ] || die "--copy $copy_field: no such field in this write"
+fi
+
+printf 'Writing %s/%s (%s) on %s (%s)\n' "$mount" "$path" "${names[*]}" "${ctx:-current context}" "${server:-?}" >&2
+
+token=$("$(dirname "$0")/vault-token" --role "$role" ${context:+--context "$context"}) \
+  || die "could not get a Vault token for role $role (tools/vault-token)"
+[ -n "$token" ] || die "empty Vault token"
+
+# JSON built by python from NUL-separated stdin, so no value is ever an argument.
+json=$(
+  for i in "${!names[@]}"; do printf '%s\0%s\0' "${names[$i]}" "${values[$i]}"; done |
+    python3 -c 'import json,sys
+parts = sys.stdin.buffer.read().split(b"\0")[:-1]
+print(json.dumps({k.decode(): v.decode() for k, v in zip(parts[::2], parts[1::2])}))'
+)
+
+verb="put"; [ "$merge" = 1 ] && verb="patch"
+
+# First line of stdin is the token, the rest is the JSON payload.
+vault_exec() {
+  "${kube[@]}" -n vault exec -i vault-0 -c vault -- sh -c '
+    IFS= read -r VAULT_TOKEN; export VAULT_TOKEN
+    export VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true
+    exec "$@"' vault "$@"
+}
+
+printf '%s\n%s' "$token" "$json" | vault_exec vault kv "$verb" -mount="$mount" "$path" @/dev/stdin >/dev/null \
+  || die "vault kv $verb failed"
+
+printf '%s\n' "$token" | vault_exec vault kv get -mount="$mount" -format=json "$path" |
+  python3 -c 'import json,sys
+d = json.load(sys.stdin)["data"]
+print("ok: %s version %s, fields: %s" % (sys.argv[1], d["metadata"]["version"], ", ".join(sorted(d["data"]))))' "$mount/$path"
+
+if [ -n "$copy_field" ]; then
+  for i in "${!names[@]}"; do
+    [ "${names[$i]}" = "$copy_field" ] || continue
+    if command -v pbcopy >/dev/null; then printf '%s' "${values[$i]}" | pbcopy
+    elif command -v wl-copy >/dev/null; then printf '%s' "${values[$i]}" | wl-copy
+    elif command -v xclip >/dev/null; then printf '%s' "${values[$i]}" | xclip -selection clipboard
+    else die "no clipboard tool (pbcopy, wl-copy, xclip); read it back with vault kv get"; fi
+    printf 'copied %s to the clipboard\n' "$copy_field" >&2
+  done
+fi
