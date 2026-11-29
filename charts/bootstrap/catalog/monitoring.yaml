@@ -74,12 +74,17 @@ apps:
                 matchers: ['severity = "info"']
               - receiver: ntfy-critical
                 matchers: ['severity = "critical"']
+          # ntfy rejects a templated message over 4096 bytes (HTTP 400, error
+          # 40041), about nine alerts: Alertmanager would retry such a group
+          # every group_interval and never deliver it. max_alerts caps the
+          # alerts listed per message; the whole group is in the Alertmanager UI.
           receivers:
             - name: "null"
             - name: ntfy
               webhook_configs:
                 - url: http://ntfy-service.ntfy-system.svc.cluster.local/homelab-alerts?template=alertmanager
                   send_resolved: true
+                  max_alerts: 5
                   http_config:
                     authorization:
                       type: Bearer
@@ -88,6 +93,7 @@ apps:
               webhook_configs:
                 - url: http://ntfy-service.ntfy-system.svc.cluster.local/homelab-alerts?template=alertmanager&priority=high&tags=rotating_light
                   send_resolved: true
+                  max_alerts: 5
                   http_config:
                     authorization:
                       type: Bearer
