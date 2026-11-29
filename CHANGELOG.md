@@ -1,8 +1,8 @@
 # Changelog
 
-## v0.6.0
+## v0.7.0
 
-Hosts can apply their own config from git, and the k3s + Patroni roles report drift accurately.
+Least privilege by default: Grafana, SSH on the k3s nodes, the Longhorn UI.
 
 - **monitoring: Grafana can no longer read every Secret in the cluster.**
   The chart's ClusterRole gave its service account `get/list/watch` on all
@@ -28,6 +28,10 @@ Hosts can apply their own config from git, and the k3s + Patroni roles report dr
   default on) admits only k3s's Traefik on 8000; set `ui.networkPolicy.from`
   for another ingress controller. Longhorn's chart adds a similar policy
   only when its own Ingress is enabled, which balsa's isn't.
+
+## v0.6.0
+
+Hosts can apply their own config from git, and the k3s + Patroni roles report drift accurately.
 
 - **modules/k3s-patroni: the k3s and operator role tasks report a change only
   when they make one.** They compare the role's attributes and test the
