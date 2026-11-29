@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **modules/k3s-patroni: pg_hba allows replication logins from localhost.**
+  On a standby, Patroni reads the timeline for every REST API status request
+  over a replication connection to `localhost`, which pg_hba refused. With
+  a load balancer health-checking each member once a second, the standbys
+  logged a traceback and two PostgreSQL FATALs several times a second (about
+  10 MB a minute of journal and syslog writes on each SD card). Apply with
+  the `datastore.yml` playbook, then `patronictl reload <scope>`; no restart.
+- **modules/k3s-patroni: the nightly backup dumps the app databases too**
+  (`backup_app_databases`, default `true`): every database except
+  `postgres`, the templates and the k3s one, each as
+  `<db>-<timestamp>.pgdump` under `backup_prefix`, kept `backup_keep` deep.
+  Pruning now matches whole file names. A new gauge,
+  `k3s_datastore_backup_database_size_bytes{database}`, has each dump's size.
+  Apply with the `datastore.yml` playbook.
 - **console** (new, off by default): a live isometric view of the cluster
   that provisions and reconfigures tenant apps (ports, MetalLB
   LoadBalancers, ingress, sign-in, databases, volumes) by opening pull

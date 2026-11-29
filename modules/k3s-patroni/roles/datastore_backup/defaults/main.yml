@@ -1,4 +1,4 @@
-# Nightly pg_dump of the k3s datastore database (and the roles) to S3-compatible
+# Nightly pg_dump of the k3s datastore database, the app databases and the roles to S3-compatible
 # object storage, from whichever db host is the writable primary.
 #
 # Secrets, passed at run time (-e), never in git:
@@ -11,6 +11,10 @@ backup_s3_region: ""         # leave empty where the provider has none (R2)
 backup_bucket: ""            # required
 backup_prefix: k3s-datastore
 backup_keep: 30
+# Also dump every other database (the app databases made through the
+# k3s-patroni component's operator), each as <db>-<timestamp>.pgdump next to
+# the k3s dump and kept the same way. `postgres` and the templates are skipped.
+backup_app_databases: true
 # systemd OnCalendar. Keep it clear of your other backups.
 backup_schedule: "*-*-* 03:45:00 UTC"
 
