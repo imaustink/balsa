@@ -7,6 +7,8 @@ acme:
   email: admin@example.com
 dns:
   zones: [example.com]
+  publicTarget: home.example.com
+  lanTarget: 192.0.2.200
 network:
   lanCIDRs: [192.0.2.0/24]
 backups:

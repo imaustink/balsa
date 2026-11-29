@@ -1,0 +1,19 @@
+{{- $host := include "app.hostname" . -}}
+{{- $lan := eq .Values.exposure "lan" -}}
+{{- $target := ternary .Values.balsa.dns.lanTarget .Values.balsa.dns.publicTarget $lan -}}
+{{- if and $host .Values.dns $target }}
+# external-dns writes this record; deleting the app deletes it.
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: {{ include "app.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  endpoints:
+    - dnsName: {{ $host }}
+      recordType: {{ ternary "A" "CNAME" $lan }}
+      recordTTL: 300
+      targets: [{{ $target | quote }}]
+{{- end }}

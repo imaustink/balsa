@@ -1,0 +1,7 @@
+# The smallest useful app: a public web page at https://whoami.<domain>.
+name: whoami
+image: traefik/whoami:v1.11.0
+port: 80
+host: whoami
+health:
+  path: /health

@@ -1,0 +1,26 @@
+{{- $name := include "app.name" . -}}
+{{- range $vname, $v := .Values.volumes }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-{{ $vname }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "app.labels" $ | nindent 4 }}
+  annotations:
+    # The data: never pruned or deleted by Argo CD.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $v.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ required (printf "volumes.%s.size is required" $vname) $v.size }}
+{{- end }}
+{{- range .Values.extraObjects }}
+---
+{{ toYaml . }}
+{{- end }}

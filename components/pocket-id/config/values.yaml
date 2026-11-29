@@ -115,10 +115,12 @@ clients:
       pkceEnabled: true
       skipConsent: true
       launchUrl: https://longhorn.{{ .Values.balsa.domain }}
+      # Every host oauth2-proxy protects finishes its sign-in at
+      # https://<host>/oauth2/callback (the session cookie is per host). One
+      # wildcard covers every <host>.<domain>, platform UIs and tenant apps
+      # with sso: proxy alike (Pocket ID wildcards: one host label; v0.26+).
       callbackUrls:
-        - https://longhorn.{{ .Values.balsa.domain }}/oauth2/callback
-        - https://prometheus.{{ .Values.balsa.domain }}/oauth2/callback
-        - https://alertmanager.{{ .Values.balsa.domain }}/oauth2/callback
+        - https://*.{{ .Values.balsa.domain }}/oauth2/callback
       allowedUserGroups:
         - { name: homelab-admins, namespace: pocket-id }
       accessTokenDurationMinutes: 60

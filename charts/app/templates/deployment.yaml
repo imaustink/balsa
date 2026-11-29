@@ -1,0 +1,106 @@
+{{- include "app.validate" . -}}
+{{- $name := include "app.name" . -}}
+{{- $strategy := .Values.strategy | default (ternary "Recreate" "RollingUpdate" (gt (len .Values.volumes) 0)) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: {{ $strategy }}
+  selector:
+    matchLabels:
+      {{- include "app.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "app.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ required "image is required, e.g. ghcr.io/example/app:1.0.0" .Values.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- with .Values.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          {{- if or .Values.env .Values.database.enabled }}
+          env:
+            {{- range $k, $v := .Values.env }}
+            - name: {{ $k }}
+              value: {{ $v | toString | quote }}
+            {{- end }}
+            {{- if .Values.database.enabled }}
+            {{- $db := printf "%s-postgres-app" $name }}
+            {{- range $var, $key := dict .Values.database.env.url "uri" "PGHOST" "host" "PGPORT" "port" "PGDATABASE" "dbname" "PGUSER" "username" "PGPASSWORD" "password" }}
+            - name: {{ $var }}
+              valueFrom:
+                secretKeyRef: { name: {{ $db }}, key: {{ $key }} }
+            {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- if or .Values.secretEnv (eq .Values.sso "oidc") }}
+          envFrom:
+            {{- range $i, $_ := .Values.secretEnv }}
+            - secretRef: { name: {{ printf "%s-env-%d" $name $i }} }
+            {{- end }}
+            {{- if eq .Values.sso "oidc" }}
+            - secretRef: { name: {{ $name }}-oidc }
+            {{- end }}
+          {{- end }}
+          {{- if .Values.health.path }}
+          readinessProbe:
+            httpGet: { path: {{ .Values.health.path }}, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: {{ .Values.health.path }}, port: http }
+            initialDelaySeconds: {{ .Values.health.initialDelaySeconds }}
+            periodSeconds: 20
+            failureThreshold: 6
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.volumes }}
+          volumeMounts:
+            {{- range $vname, $v := .Values.volumes }}
+            - name: {{ $vname }}
+              mountPath: {{ required (printf "volumes.%s.mountPath is required" $vname) $v.mountPath }}
+            {{- end }}
+          {{- end }}
+      {{- if .Values.volumes }}
+      volumes:
+        {{- range $vname, $_ := .Values.volumes }}
+        - name: {{ $vname }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-{{ $vname }}
+        {{- end }}
+      {{- end }}

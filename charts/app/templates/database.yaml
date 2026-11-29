@@ -1,0 +1,75 @@
+{{- $db := .Values.database -}}
+{{- if $db.enabled }}
+{{- $name := include "app.name" . -}}
+{{- $s3 := .Values.balsa.backups.s3 -}}
+{{- $backup := and $db.backup.enabled $s3.bucket -}}
+{{- if $backup }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $name }}-backups
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ $db.backup.retention | quote }}
+  configuration:
+    destinationPath: {{ printf "s3://%s/cnpg/%s" $s3.bucket $name | quote }}
+    endpointURL: {{ $s3.endpoint | quote }}
+    s3Credentials:
+      accessKeyId: { name: {{ $name }}-backup-s3, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: {{ $name }}-backup-s3, key: ACCESS_SECRET_KEY }
+    data: { compression: gzip }
+    wal: { compression: gzip }
+---
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    # The data: never pruned or deleted by Argo CD.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: {{ $db.instances }}
+  {{- with $db.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+  primaryUpdateMethod: switchover
+  storage:
+    size: {{ $db.size }}
+    {{- with $db.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  bootstrap:
+    initdb:
+      database: {{ $name | replace "-" "_" }}
+      owner: {{ $name | replace "-" "_" }}
+  {{- if $backup }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $name }}-backups
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $name }}-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $db.backup.schedule | quote }}
+  backupOwnerReference: self
+  target: prefer-standby
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  cluster:
+    name: {{ $name }}-postgres
+  {{- end }}
+{{- end }}

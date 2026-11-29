@@ -1,0 +1,13 @@
+# A LAN-only admin page behind a sign-in: only reachable from network.lanCIDRs,
+# and only by signed-in users (oauth2-proxy). Its secrets come from the secret
+# store (every property of dashboard/config becomes an environment variable).
+name: dashboard
+image: ghcr.io/gethomepage/homepage:v1.4.0
+port: 3000
+host: dashboard
+exposure: lan
+sso: proxy
+secretEnv:
+  - dashboard/config
+env:
+  HOMEPAGE_ALLOWED_HOSTS: dashboard.example.com

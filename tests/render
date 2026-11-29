@@ -35,3 +35,12 @@ tools/render bootstrap -f tests/configs/split.yaml > "$work/apps.yaml"
 grep -q 'domain: cd.example.com' "$work/apps.yaml" || { echo "split.yaml: the config.files override didn't win" >&2; exit 1; }
 grep -q 'config/balsa/split.d/argocd.yaml' "$work/apps.yaml" || { echo "split.yaml: the root doesn't list config.files" >&2; exit 1; }
 echo "== config.files: ok"
+
+# The app interface: every example app renders with a full cluster config.
+globals="$work/globals.yaml"
+tests/globals tests/configs/everything.yaml > "$globals"
+for app in examples/apps/*.yaml; do
+  helm template "$(basename "$app" .yaml)" charts/app --namespace "$(basename "$app" .yaml)" \
+    -f "$globals" -f "$app" > "$work/app.yaml"
+  echo "== $app: $(grep -c '^kind:' "$work/app.yaml") objects"
+done

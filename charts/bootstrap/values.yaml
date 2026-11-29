@@ -67,6 +67,9 @@ dns:
   zones: []              # domains external-dns and DNS-01 may touch; defaults to [domain]
   aws:
     region: us-east-1
+  # Where apps' names point (tenant apps write their own records):
+  publicTarget: ""       # public names: a CNAME to this host, e.g. home.example.com (your WAN address)
+  lanTarget: ""          # LAN-only names: an A record to this IP, e.g. the ingress controller's LoadBalancer IP
 
 # The LAN, for Ingresses that must not be reachable from the internet.
 network:

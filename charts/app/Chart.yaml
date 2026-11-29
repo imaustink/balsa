@@ -1,0 +1,5 @@
+apiVersion: v2
+name: balsa-app
+description: The tenant app interface. One values file per app becomes a Deployment, Service, Ingress, DNS record, secrets, database, volumes and sign-in.
+type: application
+version: 0.1.0
