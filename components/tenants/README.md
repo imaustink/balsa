@@ -42,6 +42,9 @@ for every example in [examples/apps/](../../examples/apps/).
   argocd default).
 - In a restricted project, apps can't use `sso: proxy`: it adds an Ingress to
   the oauth2-proxy namespace, which the project denies. Use `sso: oidc`.
+- An app file can set `annotations` and `labels` on its Application (labels
+  merge with `balsa/tenant`). `tools/to-app-file` turns a plain Application
+  into an app file that generates the same one.
 - An app file must not have a top-level `path` key: the git files generator
   uses `path` for the file's location. (`manifests` is the key for a
   directory.)

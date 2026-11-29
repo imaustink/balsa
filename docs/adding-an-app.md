@@ -130,9 +130,33 @@ replaced.
 
 | Key | |
 |---|---|
-| `namespace` | where the app runs; default: `name` |
+| `namespace` | where the app runs; default: `name`; `null` for none (an app of only cluster-wide objects) |
+| `annotations`, `labels` | on the Application, e.g. `argocd.argoproj.io/sync-wave` |
 | `ignoreDifferences` | Argo CD `ignoreDifferences`, as is |
-| `syncPolicy` | merged into the default (automated, prune, self-heal, `CreateNamespace`, `ServerSideApply`); a list such as `syncOptions` replaces the default's |
+| `syncPolicy` | merged into the default (automated, prune, self-heal, `retry`, `CreateNamespace`, `ServerSideApply`); a list such as `syncOptions` replaces the default's, and a key set to `null` removes it (`retry: null`, `syncOptions: null` for client-side apply) |
+
+## Moving an existing Application onto an app file
+
+If you already run apps as plain Applications (in a folder the root renders,
+say), each can move to an app file without anything it deploys being touched.
+The tenants ApplicationSet adopts the existing Application in place (same
+UID) and drops the old owner's tracking annotation.
+
+1. Generate the app file, which matches the Application exactly (sync policy
+   included):
+
+   ```sh
+   tools/to-app-file path/to/app.yaml https://github.com/you/homelab > apps/<name>.yaml
+   ```
+
+   Check it: `tools/render compare` the old Application against the one the
+   ApplicationSet generates (see `tests/tenants` for how to expand a file).
+2. Turn off pruning on whatever renders the old Application (the root), so it
+   can't delete it in the moment it stops rendering it.
+3. In one commit, add `apps/<name>.yaml` and remove the old Application file.
+4. Once Argo CD has caught up (the Application has an `ApplicationSet` owner
+   and no `argocd.argoproj.io/tracking-id` annotation from the old owner),
+   turn pruning back on.
 
 ## Secrets
 

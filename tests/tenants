@@ -37,14 +37,28 @@ def run(cmd, **kw):
 
 def merge(base, patch):
     """Strategic merge as Argo applies templatePatch to an Application: maps
-    merge recursively; lists (sources, syncOptions, ...) are replaced."""
+    merge recursively; lists (sources, syncOptions, ...) are replaced; a key
+    set to null is deleted."""
     out = copy.deepcopy(base)
     for k, v in patch.items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
+        if v is None:
+            out.pop(k, None)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = merge(out[k], v)
         else:
             out[k] = v
     return out
+
+
+def check_guestbook(app):
+    """The settings every app file has: annotations, labels merged with the
+    template's, syncPolicy merged with null removing a default."""
+    md, sp = app["metadata"], app["spec"]["syncPolicy"]
+    assert md.get("annotations", {}).get("argocd.argoproj.io/sync-wave") == "1", md
+    assert md.get("labels", {}).get("team") == "demo" and "balsa/tenant" in md["labels"], md
+    assert "retry" not in sp, sp
+    assert sp["syncOptions"] == ["CreateNamespace=true", "PruneLast=true"], sp
+    assert sp["automated"] == {"prune": True, "selfHeal": True}, sp
 
 
 def main():
@@ -86,10 +100,37 @@ def main():
             app = merge(app, patch)
             app["apiVersion"], app["kind"] = "argoproj.io/v1alpha1", "Application"
             app["metadata"]["namespace"] = "argocd"
+            if app["metadata"]["name"] == "guestbook":
+                check_guestbook(app)
             kind = "interface" if any(s.get("path") == "charts/app" for s in app["spec"]["sources"]) else "own"
             print(f"== {rel}: {app['metadata']['name']} ({kind}) -> namespace {app['spec']['destination']['namespace']}, "
                   f"{len(app['spec']['sources'])} source(s)")
             apps.append(app)
+
+        # tools/to-app-file round trip: an app bringing its own sources, turned
+        # back into an app file, must generate the very same Application.
+        for app in apps:
+            if any(s.get("path") == "charts/app" for s in app["spec"]["sources"]):
+                continue
+            name = app["metadata"]["name"]
+            plain = copy.deepcopy(app)
+            plain["metadata"]["labels"].pop("balsa/tenant", None)
+            if not plain["metadata"]["labels"]:
+                plain["metadata"].pop("labels")
+            plain_file = os.path.join(work, f"{name}.plain.yaml")
+            with open(plain_file, "w") as fh:
+                yaml.safe_dump(plain, fh)
+            back = os.path.join(repo, "apps", f"{name}.roundtrip.yaml")
+            with open(back, "w") as fh:
+                fh.write(run([os.path.join(ROOT, "tools", "to-app-file"), plain_file, TENANT_URL]))
+            rel = os.path.relpath(back, repo)
+            again = merge(yaml.safe_load(run([harness, tpl_file, back, rel])),
+                          yaml.safe_load(run([harness, patch_file, back, rel])) or {})
+            again["apiVersion"], again["kind"] = "argoproj.io/v1alpha1", "Application"
+            again["metadata"]["namespace"] = "argocd"
+            os.unlink(back)
+            assert again == app, f"to-app-file round trip changed {name}:\n{yaml.safe_dump(again)}\n!=\n{yaml.safe_dump(app)}"
+            print(f"== tools/to-app-file round trip: {name} ok")
 
         apps_file = os.path.join(work, "apps.yaml")
         with open(apps_file, "w") as fh:
