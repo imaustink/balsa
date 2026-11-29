@@ -22,6 +22,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   const used = nodes.reduce((a, n) => a + Math.max(0, n.cpu.used), 0)
   const mcap = nodes.reduce((a, n) => a + n.memory.capacity, 0)
   const mused = nodes.reduce((a, n) => a + Math.max(0, n.memory.used), 0)
+  const cpuKnown = nodes.some(n => n.cpu.used >= 0), memKnown = nodes.some(n => n.memory.used >= 0)
   const pods = units.flatMap(u => u.pods)
   const running = pods.filter(p => p.status === 'running').length
   const apps = (snap.apps ?? []).filter(a => a.kind !== 'root')
@@ -41,8 +42,8 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
           <div className="cluster-name">{snap.cluster.domain || 'balsa'}</div>
           <div className="cluster-sub mono">{snap.cluster.version} · {nodes.length} nodes · {nodes.filter(n => n.ready).length} ready</div>
           <div className="gauges">
-            <Gauge value={cap ? used / cap : 0} label="CPU" sub={`${(used / 1000).toFixed(1)} / ${Math.round(cap / 1000)} cores`} />
-            <Gauge value={mcap ? mused / mcap : 0} label="MEMORY" sub={`${fmtBytes(mused)} / ${fmtBytes(mcap)}`} />
+            <Gauge value={cap && cpuKnown ? used / cap : null} label="CPU" sub={`${cpuKnown ? (used / 1000).toFixed(1) : '?'} / ${Math.round(cap / 1000)} cores`} />
+            <Gauge value={mcap && memKnown ? mused / mcap : null} label="MEMORY" sub={`${memKnown ? fmtBytes(mused) : '?'} / ${fmtBytes(mcap)}`} />
           </div>
           <div className="spark-row"><span>cpu</span><Sparkline data={history} k="cpu" w={196} h={30} /></div>
           <div className="spark-row"><span>mem</span><Sparkline data={history} k="mem" w={196} h={30} hue={300} /></div>

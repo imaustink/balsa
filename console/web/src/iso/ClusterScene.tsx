@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Node, Pod, Service, Snapshot } from '../lib/api'
 import { fmtBytes, fmtCPU, type StagedApp, type Unit } from '../lib/model'
 import { Beam, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, faceMatrix } from './iso'
@@ -131,24 +131,34 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
   const renderNode = (n: NodePlace, pending = false): ReactNode => {
     const { node } = n
-    const cpu = node.cpu?.capacity ? Math.max(0, node.cpu.used) / node.cpu.capacity : 0
-    const mem = node.memory?.capacity ? Math.max(0, node.memory.used) / node.memory.capacity : 0
+    // -1: unknown (no metrics-server)
+    const cpu = node.cpu?.capacity && node.cpu.used >= 0 ? node.cpu.used / node.cpu.capacity : -1
+    const mem = node.memory?.capacity && node.memory.used >= 0 ? node.memory.used / node.memory.capacity : -1
+    // Long names (ferry-mac-…, k3s-worker-…) shrink to fit the face.
+    const faceLen = (n.w - 0.5) * 30 // face-matrix text units are screen px
+    const label = node.name.toUpperCase()
+    const meta = `${node.arch} · ${fmtCPU(node.cpu.capacity)} · ${fmtBytes(node.memory.capacity)}${!node.ready ? ' · NOT READY' : node.unschedulable ? ' · CORDONED' : ''}`
+
     const hue = pending ? 40 : !node.ready ? 350 : 190
     const barLen = n.w - 0.5
     return (
       <g key={node.name}>
         <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
           active={!!active && n.pods.some(p => p.unit.id === active)} />
-        {/* name and specs, flat on the front-left face */}
-        <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.42)}>
-          <text className="node-name" x={0} y={0}>{node.name.toUpperCase()}</text>
-        </g>
+        {/* name and specs flat on the front-left face; a name too long for it
+            (ferry-mac-…, ip-10-0-…) lies on the floor in front instead */}
+        {label.length * 11.2 <= faceLen ? (
+          <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.42)}>
+            <FitText className="node-name" text={label} width={faceLen} title={node.name} />
+          </g>
+        ) : (
+          <g transform={faceMatrix('top', n.x + 0.1, n.y + n.w + 0.8, 0)}>
+            <FitText className="node-name" text={label} width={(n.w + GAP - 0.5) * 30} title={node.name} min={0.5} />
+          </g>
+        )}
         {!pending && (
           <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.08)}>
-            <text className="node-meta" x={0} y={0}>
-              {node.arch} · {fmtCPU(node.cpu.capacity)} · {fmtBytes(node.memory.capacity)}
-              {!node.ready ? ' · NOT READY' : node.unschedulable ? ' · CORDONED' : ''}
-            </text>
+            <FitText className="node-meta" text={meta} width={faceLen - 4} min={0.5} />
           </g>
         )}
         {/* load bars on the right face */}
@@ -158,8 +168,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           return (
             <g key={label as string} transform={faceMatrix('right', n.x + n.w, n.y + n.w - 0.25, z as number)}>
               <rect x={0} y={-5} width={barLen * 30 * 0.866} height={4} fill="hsl(190 60% 20% / .6)" />
-              <rect x={0} y={-5} width={barLen * 30 * 0.866 * Math.min(1, val)} height={4} fill={`hsl(${k} 100% 60%)`} className="loadbar" />
-              <text x={barLen * 30 * 0.866 + 4} y={-1} className="node-bar-label">{label as string} {Math.round(val * 100)}%</text>
+              {val >= 0 && <rect x={0} y={-5} width={barLen * 30 * 0.866 * Math.min(1, val)} height={4} fill={`hsl(${k} 100% 60%)`} className="loadbar" />}
+              <text x={barLen * 30 * 0.866 + 4} y={-1} className="node-bar-label">{label as string} {val >= 0 ? `${Math.round(val * 100)}%` : '—'}</text>
             </g>
           )
         })}
@@ -331,6 +341,36 @@ function PodTip({ pp }: { pp: PodPlace }) {
       <div className="tt-row"><span>node</span><b>{p.node || '—'}</b></div>
       <div className="tt-row"><span>cpu / mem</span><b>{fmtCPU(p.cpu)} · {fmtBytes(p.memory)}</b></div>
       <div className="tt-row"><span>image</span><b className="mono-trunc">{p.image}</b></div>
+    </>
+  )
+}
+
+/** SVG text that shrinks to fit `width` (down to `min` of its size), then
+ *  cuts the end with an ellipsis. Measured against a hidden copy, so it works
+ *  for any font. */
+function FitText({ text, width, className, title, min = 0.6 }: { text: string; width: number; className: string; title?: string; min?: number }) {
+  const probe = useRef<SVGTextElement>(null)
+  const [fit, setFit] = useState({ size: 0, shown: text })
+  // Re-measure once the web fonts are in; the fallback is a different width.
+  const [fonts, setFonts] = useState(0)
+  useEffect(() => { document.fonts?.ready.then(() => setFonts(1)) }, [])
+  useLayoutEffect(() => {
+    const el = probe.current
+    if (!el) return
+    const full = el.getComputedTextLength()
+    const base = parseFloat(getComputedStyle(el).fontSize)
+    if (!full || full <= width) return setFit({ size: 0, shown: text })
+    const k = Math.max(min, width / full)
+    const perChar = (full / text.length) * k
+    const n = Math.floor(width / perChar)
+    setFit({ size: base * k, shown: n >= text.length ? text : text.slice(0, n - 1).replace(/[\s·-]+$/, '') + '…' })
+  }, [text, width, min, fonts])
+  return (
+    <>
+      <text ref={probe} className={className} x={0} y={0} visibility="hidden" aria-hidden>{text}</text>
+      <text className={className} x={0} y={0} style={fit.size ? { fontSize: fit.size } : undefined}>
+        {title && <title>{title}</title>}{fit.shown}
+      </text>
     </>
   )
 }

@@ -12,11 +12,12 @@ export function Panel({ title, right, children, className = '', tone }: { title?
   )
 }
 
-export function Gauge({ value, label, sub, size = 92 }: { value: number; label: string; sub?: string; size?: number }) {
+/** value null: unknown (no metrics-server); the dial stays empty. */
+export function Gauge({ value, label, sub, size = 92 }: { value: number | null; label: string; sub?: string; size?: number }) {
   const r = size / 2 - 8
   const c = 2 * Math.PI * r
   const arc = 0.75 // a 270° dial
-  const v = Math.max(0, Math.min(1, value))
+  const v = Math.max(0, Math.min(1, value ?? 0))
   const hue = v > 0.85 ? 352 : v > 0.65 ? 40 : 182
   return (
     <div className="gauge" style={{ width: size }}>
@@ -34,7 +35,7 @@ export function Gauge({ value, label, sub, size = 92 }: { value: number; label: 
             strokeDasharray={`${c * arc * v} ${c}`} strokeLinecap="round" className="gauge-arc"
             style={{ filter: `drop-shadow(0 0 6px hsl(${hue} 100% 55% / .8))` }} />
         </g>
-        <text x="50%" y="50%" dy={2} textAnchor="middle" className="gauge-val">{Math.round(v * 100)}<tspan className="gauge-pct">%</tspan></text>
+        <text x="50%" y="50%" dy={2} textAnchor="middle" className="gauge-val">{value == null ? '—' : <>{Math.round(v * 100)}<tspan className="gauge-pct">%</tspan></>}</text>
         <text x="50%" y="50%" dy={18} textAnchor="middle" className="gauge-label">{label}</text>
       </svg>
       {sub && <div className="gauge-sub">{sub}</div>}
