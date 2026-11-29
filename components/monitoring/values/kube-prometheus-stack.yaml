@@ -47,6 +47,25 @@ kubelet:
       - action: drop
         sourceLabels: [__name__]
         regex: (apiserver|etcd|kine)_.+
+# The apiserver job's histograms that no rule or dashboard in the chart (or
+# here) reads, 12 of them, were most of its series: on a 5-server k3s cluster
+# about 180k of 224k samples per scrape, plus steady churn. Only their _bucket
+# series go; _sum and _count stay, so averages still work. The rules use
+# apiserver_request_sli_duration_seconds and apiserver_request_total, which
+# stay. The first two rules are the chart's defaults, which setting this list
+# would otherwise replace.
+kubeApiServer:
+  serviceMonitor:
+    metricRelabelings:
+      - action: drop
+        sourceLabels: [__name__, le]
+        regex: (etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?
+      - action: drop
+        sourceLabels: [__name__, le]
+        regex: apiserver_watch_events_dispatch_duration_seconds_bucket;(0\.0005|0\.005|0\.025|0\.05|0\.25|0\.5|2\.5)
+      - action: drop
+        sourceLabels: [__name__]
+        regex: (apiserver_(request_duration_seconds|request_body_size_bytes|watch_events_dispatch_duration_seconds|watch_list_duration_seconds|storage_list_duration_seconds|watch_cache_read_wait_seconds|watch_cache_initialization_duration_seconds|response_sizes|watch_events_sizes|admission_controller_admission_duration_seconds)|etcd_request_duration_seconds|kine_sql_time_seconds)_bucket
 
 # --- Prometheus --------------------------------------------------------------
 # https://prometheus.<domain>: LAN only (traefik's lan-only middleware), behind
