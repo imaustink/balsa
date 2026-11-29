@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.7.1
+
+Prometheus stops storing the k3s API server's metrics twice.
 
 - **monitoring: the kubelet job drops `apiserver_*`, `etcd_*` and `kine_*`.**
   On a k3s server the kubelet's `/metrics` is the k3s process's, so it
