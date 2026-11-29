@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **monitoring: the kubelet job drops `apiserver_*`, `etcd_*` and `kine_*`.**
+  On a k3s server the kubelet's `/metrics` is the k3s process's, so it
+  carried the embedded API server's and datastore's metrics a second time
+  (the apiserver job has them). On a 5-server cluster that was about 45% of
+  Prometheus's series and of its disk writes, and kept a 2 GiB Prometheus
+  close to its memory limit. Dashboards and alerts read these from
+  `job="apiserver"`, which keeps them.
+
 ## v0.7.0
 
 Least privilege by default: Grafana, SSH on the k3s nodes, the Longhorn UI.
