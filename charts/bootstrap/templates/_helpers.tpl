@@ -93,7 +93,7 @@ Helm value precedence, lowest first:
 {{- end -}}
 {{- $vo := dict -}}
 {{- if not $isChart -}}
-{{- $_ := set $vo "balsa" (omit $V "components") -}}
+{{- $_ := set $vo "balsa" (omit $V "components" "root" "renderRoot") -}}
 {{- end -}}
 {{- if $e.values -}}
 {{- $derived := tpl $e.values .root | fromYaml -}}
