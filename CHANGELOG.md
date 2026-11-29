@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.6.0
+
+Hosts can apply their own config from git, and the k3s + Patroni roles report drift accurately.
 
 - **modules/k3s-patroni: the k3s and operator role tasks report a change only
   when they make one.** They compare the role's attributes and test the
