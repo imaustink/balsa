@@ -1,0 +1,37 @@
+#!/bin/bash
+# Managed by balsa (modules/k3s-patroni, role k3s). Runs before k3s starts
+# (ExecStartPre in /etc/systemd/system/k3s.service.d/balsa.conf).
+#
+# Waits until a datastore host accepts connections, so a server booting before
+# its database never enters k3s's own retry loop: when that gives up, k3s logs
+# "Shutdown request received" and hangs without exiting. Bounded: after
+# {{ k3s_datastore_wait_seconds }}s it starts k3s anyway, so a stale host list
+# can't keep k3s down; the start timeout in the drop-in covers the rest.
+{% if k3s_datastore_wait_targets is not none %}
+{%   set targets = k3s_datastore_wait_targets %}
+{% else %}
+{%   set targets = [] %}
+{%   for h in groups[db_group] | default([]) %}
+{%     set _ = targets.append((hostvars[h].patroni_address | default(hostvars[h].ansible_host | default(h))) ~ ':' ~ pg_port) %}
+{%   endfor %}
+{% endif %}
+targets=({% for t in targets %}"{{ t }}"{{ ' ' if not loop.last else '' }}{% endfor %})
+[ -z "${targets[*]}" ] && exit 0
+
+deadline=$((SECONDS + {{ k3s_datastore_wait_seconds }}))
+n=0
+while :; do
+  for t in "${targets[@]}"; do
+    if timeout 3 bash -c ": </dev/tcp/${t%:*}/${t##*:}" 2>/dev/null; then
+      echo "k3s datastore answers at $t"
+      exit 0
+    fi
+  done
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo "no datastore host answered in {{ k3s_datastore_wait_seconds }}s (${targets[*]}); starting k3s anyway"
+    exit 0
+  fi
+  [ $((n % 15)) -eq 0 ] && echo "waiting for the k3s datastore (${targets[*]})"
+  n=$((n + 1))
+  sleep 2
+done

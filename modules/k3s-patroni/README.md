@@ -257,6 +257,14 @@ datastore): keep old tokens when you rotate.
   never starts PostgreSQL and the k3s servers have no datastore. The role adds
   a drop-in (`etcd.service.d/balsa.conf`): `After=network-online.target`, and
   `Restart=on-failure` every 5 s with no start limit.
+- **A k3s server that starts without its datastore can hang for good.** It
+  retries for a few minutes, logs "Shutdown request received", and never
+  exits, and the stock unit has no start timeout. The `k3s` role adds a
+  drop-in (`k3s.service.d/balsa.conf`) on the servers. `ExecStartPre` waits
+  until a db host accepts connections (at most `k3s_datastore_wait_seconds`,
+  then it starts anyway), and `TimeoutStartSec` (`k3s_start_timeout`, 15 min)
+  kills and restarts a start that never finishes. Containers keep running
+  through that.
 - **smartd fails on SD cards.** node_exporter's package pulls in
   smartmontools, whose daemon exits when no disk has SMART data. The
   `db_monitoring` role turns it off on such hosts.
