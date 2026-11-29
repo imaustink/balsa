@@ -492,7 +492,7 @@ svg .holo-text.bad { fill: var(--bad); }
 .pr .panel-head { font: 600 14px var(--display); letter-spacing: 0; text-transform: none; color: var(--text); }
 .pr-meta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--sub); font-size: 11.5px; }
 .empty-panel { display: flex; gap: 16px; align-items: center; color: var(--sub); max-width: 560px; }
-.empty-glyph { color: var(--holo); filter: drop-shadow(0 0 10px var(--holo)); }
+.empty-icon { color: var(--holo); filter: drop-shadow(0 0 10px var(--holo)); }
 .err-line { color: var(--bad); font: 12px var(--mono); margin: 10px 0; display: flex; gap: 6px; align-items: center; }
 
 /* ---------- forge ---------- */
@@ -634,7 +634,7 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .sent h2 { font: 700 24px var(--display); margin: 6px 0 8px; }
 .sent p { color: var(--sub); margin: 6px auto; max-width: 480px; }
 .sent .modal-actions { justify-content: center; margin-top: 16px; }
-.sent-glyph {
+.sent-icon {
   width: 74px; height: 74px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 50%;
   color: var(--accent); border: 1px solid var(--accent);
   box-shadow: 0 0 30px rgba(60, 240, 255, .4), inset 0 0 20px rgba(60, 240, 255, .2);

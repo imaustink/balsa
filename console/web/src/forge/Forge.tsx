@@ -350,7 +350,7 @@ export function StageModal({ title: t0, body: b0, changes, before, demo, onClose
         <i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" />
         {state === 'done' && res ? (
           <div className="sent">
-            <div className="sent-glyph"><IconBolt width={34} /></div>
+            <div className="sent-icon"><IconBolt width={34} /></div>
             <div className="eyebrow">TRANSMITTED</div>
             <h2>Pull request #{res.number} is staged</h2>
             <p>It's waiting for review on <span className="mono">{res.branch}</span>. Once you merge it, Argo CD syncs it within a few minutes and it shows up in the grid.</p>

@@ -19,7 +19,7 @@ export function Staged({ snap, repo }: { snap: Snapshot; repo: RepoState | null 
       {repo?.error && <div className="err-line">Config repo: {repo.error}</div>}
       {props.length === 0 && (
         <Panel className="empty-panel">
-          <div className="empty-glyph"><IconGit width={40} /></div>
+          <div className="empty-icon"><IconGit width={40} /></div>
           <div>Nothing staged. Changes you make in the Forge show up here as pull requests.</div>
         </Panel>
       )}
