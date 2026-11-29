@@ -201,14 +201,30 @@
   register: dcs
   changed_when: "'changed' in dcs.stdout"
 
+# The two roles below are compared before they're changed, so a run that finds
+# them right reports no change. They also run under --check (check_mode:
+# false, with DRY=True), where they report drift without touching anything.
+# The password is checked by logging in with it over TCP to localhost.
+
 # k3s's role owns its database and every kine object in it, which is all kine
-# needs: no superuser. Runs on whichever host is primary.
+# needs: no superuser. Runs on whichever host is primary. Skipped when
+# k3s_datastore_password isn't passed, so a host applying its own config never
+# needs that password on disk once the role exists.
 - name: k3s datastore role and database (on the primary)
-  when: patroni_start | bool
+  when: patroni_start | bool and k3s_datastore_password is defined
   no_log: true
+  check_mode: false
   ansible.builtin.shell: |
     set -e
     [ "$(runuser -u postgres -- psql -Atc 'select pg_is_in_recovery()')" = f ] || exit 0
+    q() { runuser -u postgres -- psql -v ON_ERROR_STOP=1 -XAtq -v role="$ROLE" -v db="$DB"; }
+    ok=$(echo "SELECT count(*) FROM pg_roles WHERE rolname = :'role' AND rolcanlogin AND NOT rolsuper" | q)
+    dbok=$(echo "SELECT count(*) FROM pg_database WHERE datname = :'db' AND pg_get_userbyid(datdba) = :'role'" | q)
+    pwok=0
+    PGPASSWORD="$PW" psql -h 127.0.0.1 -U "$ROLE" -d "$DB" -XAtqc 'select 1' >/dev/null 2>&1 && pwok=1
+    [ "$ok$dbok$pwok" = 111 ] && exit 0
+    echo changed
+    [ "$DRY" = True ] && exit 0
     runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q -v pw="$PW" -v role="$ROLE" -v db="$DB" <<'SQL'
     SET password_encryption = 'scram-sha-256';
     SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role', :'pw')
@@ -221,15 +237,26 @@
     PW: "{{ k3s_datastore_password }}"
     ROLE: "{{ k3s_datastore_user }}"
     DB: "{{ k3s_datastore_db }}"
+    DRY: "{{ ansible_check_mode }}"
+  register: k3s_role_result
+  changed_when: "'changed' in k3s_role_result.stdout"
 
 # Non-superuser admin for ext-postgres-operator. CREATEROLE in PostgreSQL 16+
 # only lets it manage the roles it created, never k3s's or Patroni's.
 - name: Admin role for ext-postgres-operator (on the primary)
   when: patroni_start | bool and operator_password is defined
   no_log: true
+  check_mode: false
   ansible.builtin.shell: |
     set -e
     [ "$(runuser -u postgres -- psql -Atc 'select pg_is_in_recovery()')" = f ] || exit 0
+    ok=$(echo "SELECT count(*) FROM pg_roles WHERE rolname = :'role' AND rolcanlogin AND rolcreatedb AND rolcreaterole AND NOT rolsuper AND 'createrole_self_grant=set, inherit' = ANY (coalesce(rolconfig, '{}'))" \
+      | runuser -u postgres -- psql -v ON_ERROR_STOP=1 -XAtq -v role="$ROLE")
+    pwok=0
+    PGPASSWORD="$PW" psql -h 127.0.0.1 -U "$ROLE" -d postgres -XAtqc 'select 1' >/dev/null 2>&1 && pwok=1
+    [ "$ok$pwok" = 11 ] && exit 0
+    echo changed
+    [ "$DRY" = True ] && exit 0
     runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q -v pw="$PW" -v role="$ROLE" <<'SQL'
     SET password_encryption = 'scram-sha-256';
     SELECT format('CREATE ROLE %I LOGIN CREATEDB CREATEROLE PASSWORD %L', :'role', :'pw')
@@ -242,3 +269,6 @@
   environment:
     PW: "{{ operator_password }}"
     ROLE: "{{ operator_role }}"
+    DRY: "{{ ansible_check_mode }}"
+  register: operator_role_result
+  changed_when: "'changed' in operator_role_result.stdout"

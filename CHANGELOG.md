@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **modules/k3s-patroni: the k3s and operator role tasks report a change only
+  when they make one.** They compare the role's attributes and test the
+  password with a login over TCP to localhost before running `ALTER ROLE`,
+  and they now run under `--check` too (reporting drift without changing
+  anything). A clean `datastore.yml` run reports `changed=0`.
+- **modules/k3s-patroni: `k3s_datastore_password` is optional.** Without it
+  the k3s role task is skipped, so a host never needs that password once the
+  role exists.
+
 ## v0.5.0
 
 Lighter standbys and backups for app databases, in the k3s + Patroni module.
