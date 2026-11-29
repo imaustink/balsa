@@ -7,7 +7,8 @@
 #   restapi_password                            Patroni REST API
 #   superuser_password, replication_password,
 #   rewind_password                             PostgreSQL roles Patroni uses
-#   k3s_datastore_password                      the k3s role (k3s_datastore_user)
+#   k3s_datastore_password                      the k3s role (k3s_datastore_user); needed to
+#                                               create it or change its password, optional after
 #   operator_password                           the ext-postgres-operator admin (optional)
 #   ntfy_token                                  if ntfy_url is set
 

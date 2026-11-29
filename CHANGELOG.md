@@ -1,6 +1,111 @@
 # Changelog
 
-## Unreleased
+## v0.7.3
+
+Prometheus stops keeping histogram buckets nothing reads.
+
+- **kube-vip: a second VIP and node affinity, for moving the servers to
+  another subnet.** An ARP VIP only works from a server in its own subnet.
+  `affinity` limits the VIP's pods to some of the servers, and each
+  `extraInstances` entry serves another VIP from the same release, with its
+  own DaemonSet and Lease. Together they serve the old and the new VIP while
+  the servers move one at a time (see the component README). With neither
+  set, the output is unchanged.
+
+- **monitoring: the apiserver job drops the buckets of 12 unused
+  histograms.** `apiserver_request_duration_seconds`, kine's
+  `etcd_request_duration_seconds`, the watch, list, cache, size and admission
+  histograms, and `kine_sql_time_seconds`. No rule or dashboard in the chart
+  reads their buckets. On a 5-server k3s cluster they were about 180k of the
+  job's 224k samples per scrape, with steady series churn, and kept a 2 GiB
+  Prometheus at its memory limit. `_sum` and `_count` stay, and so do the
+  histograms the rules use (`apiserver_request_sli_duration_seconds`,
+  `apiserver_request_total`). The chart's default rules for this job are kept.
+
+## v0.7.2
+
+The datastore comes back by itself after a power cut.
+
+- **k3s-patroni: etcd waits for the network at boot, and retries.** When
+  every db host boots at once, etcd could start before its host had an
+  address, fail to bind its peer port ("cannot assign requested address") and
+  stay down: the stock unit only restarts after a crash. With no etcd, Patroni
+  never started PostgreSQL, and the k3s servers sat without a datastore until
+  someone started etcd by hand. `postgres_ha` now adds a drop-in,
+  `/etc/systemd/system/etcd.service.d/balsa.conf`:
+  `After=network-online.target`, `Restart=on-failure`, `RestartSec=5s`, no
+  start limit. Applying it reloads systemd; etcd isn't restarted.
+- **k3s-patroni: openipmi is masked on hosts without a BMC.** Images that ship
+  `ipmitool` pull in openipmi, whose init script fails at every boot on a
+  Raspberry Pi or a VM, firing `NodeSystemdServiceFailed` after each reboot.
+  `db_monitoring` masks it where the firmware lists no IPMI device (SMBIOS
+  type 38) and clears its failed state.
+
+## v0.7.1
+
+Prometheus stops storing the k3s API server's metrics twice.
+
+- **monitoring: the kubelet job drops `apiserver_*`, `etcd_*` and `kine_*`.**
+  On a k3s server the kubelet's `/metrics` is the k3s process's, so it
+  carried the embedded API server's and datastore's metrics a second time
+  (the apiserver job has them). On a 5-server cluster that was about 45% of
+  Prometheus's series and of its disk writes, and kept a 2 GiB Prometheus
+  close to its memory limit. Dashboards and alerts read these from
+  `job="apiserver"`, which keeps them.
+
+## v0.7.0
+
+Least privilege by default: Grafana, SSH on the k3s nodes, the Longhorn UI.
+
+- **monitoring: Grafana can no longer read every Secret in the cluster.**
+  The chart's ClusterRole gave its service account `get/list/watch` on all
+  Secrets and ConfigMaps, because the dashboard and datasource sidecars can
+  load from Secrets too; Grafana is usually internet-facing. The sidecars now
+  watch ConfigMaps only (`sidecar.*.resource: configmap`), and the chart's
+  RBAC is replaced by ClusterRole/ClusterRoleBinding
+  `grafana-sidecar-configmaps` (ConfigMaps only). The chart's old role and
+  binding are pruned. A dashboard or datasource shipped as a Secret stops
+  loading: make it a ConfigMap.
+- **modules/k3s-patroni: `node_base` hardens sshd on the k3s nodes**
+  (`node_ssh_hardening`, default `true`): a drop-in
+  `/etc/ssh/sshd_config.d/00-hardening.conf` with `PasswordAuthentication
+  no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no` and
+  `X11Forwarding no`, validated with `sshd -t` and followed by a reload. It
+  sorts before cloud-init's `50-cloud-init.conf`, which turns password logins
+  on in many cloud and Pi images. Make sure your admin user logs in by key
+  first.
+- **longhorn: only the ingress controller can reach the Longhorn UI pods.**
+  The UI has no login and can delete volumes; the sign-in and `lan-only`
+  only guard the Ingress, so any pod in the cluster could call the UI's API
+  directly. NetworkPolicy `longhorn-ui-ingress-only` (`ui.networkPolicy`,
+  default on) admits only k3s's Traefik on 8000; set `ui.networkPolicy.from`
+  for another ingress controller. Longhorn's chart adds a similar policy
+  only when its own Ingress is enabled, which balsa's isn't.
+
+## v0.6.0
+
+Hosts can apply their own config from git, and the k3s + Patroni roles report drift accurately.
+
+- **modules/k3s-patroni: the k3s and operator role tasks report a change only
+  when they make one.** They compare the role's attributes and test the
+  password with a login over TCP to localhost before running `ALTER ROLE`,
+  and they now run under `--check` too (reporting drift without changing
+  anything). A clean `datastore.yml` run reports `changed=0`.
+- **modules/k3s-patroni: `k3s_datastore_password` is optional.** Without it
+  the k3s role task is skipped, so a host never needs that password once the
+  role exists.
+- **modules/k3s-patroni: hosts can apply their own config from git**
+  (`host-pull.yml`, role `host_pull`). A timer on each host fetches the
+  config repo and balsa at the pinned version, and runs the listed playbooks
+  against that host in `check` or `apply` mode, with no Kubernetes involved.
+  Results go to node_exporter (`balsa_pull_*`). `balsa-pull status` and
+  `balsa-pull apply <playbook>` work by hand.
+- **monitoring: `BalsaPullDrift`, `BalsaPullFailing`, `BalsaPullStale`** in
+  the k3s datastore rules, for hosts running `host_pull`.
+
+## v0.5.0
+
+Lighter standbys and backups for app databases, in the k3s + Patroni module.
 
 - **modules/k3s-patroni: pg_hba allows replication logins from localhost.**
   On a standby, Patroni reads the timeline for every REST API status request

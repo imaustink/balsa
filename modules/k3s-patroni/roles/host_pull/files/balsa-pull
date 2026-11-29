@@ -1,0 +1,181 @@
+#!/bin/bash
+# Apply this host's config from git. Managed by balsa (modules/k3s-patroni,
+# role host_pull); settings in /etc/balsa-pull/env.
+#
+#   balsa-pull                  what the timer runs: act only if the config repo,
+#                               balsa or the playbook list moved, or the last full
+#                               run is older than FULL_HOURS
+#   balsa-pull full             run every playbook now, in its configured mode
+#   balsa-pull apply PLAYBOOK   apply one playbook now (path as in the list)
+#   balsa-pull check PLAYBOOK   check one playbook now
+#   balsa-pull status           last results, and what changed or would change
+#
+# Results: node_exporter textfile balsa_pull.prom; logs: journalctl -u balsa-pull.
+set -euo pipefail
+. /etc/balsa-pull/env
+
+cmd=${1:-run}
+case "$cmd" in
+  run|full|status) ;;
+  apply|check) [ -n "${2:-}" ] || { echo "usage: balsa-pull $cmd PLAYBOOK" >&2; exit 2; } ;;
+  *) sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+repo="$DIR/repo"
+state="$DIR/state"
+results="$DIR/results"
+mkdir -p "$results"
+
+if [ "$cmd" = status ]; then
+  [ -f "$state" ] && sed 's/^/state: /' "$state"
+  for f in "$results"/*.result; do
+    [ -e "$f" ] || continue
+    cat "$f"
+    t="${f%.result}.changed"
+    [ -s "$t" ] && sed 's/^/    /' "$t"
+  done
+  exit 0
+fi
+
+exec 9> /run/balsa-pull.lock
+flock -n 9 || { echo "another balsa-pull run is in progress"; exit 0; }
+
+export GIT_SSH_COMMAND="ssh -i /etc/balsa-pull/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/etc/balsa-pull/known_hosts"
+export PATH="$VENV/bin:$PATH"
+export ANSIBLE_COLLECTIONS_PATH="$COLLECTIONS" ANSIBLE_CONFIG="$repo/ansible.cfg"
+export ANSIBLE_NOCOLOR=1 ANSIBLE_FORCE_COLOR=0 ANSIBLE_RETRY_FILES_ENABLED=0
+
+now=$(date +%s)
+fetch_ok=0
+config_sha=""
+balsa_sha=""
+balsa_rev=""
+
+write_metrics() {
+  local out="$TEXTFILE/balsa_pull.prom"
+  [ -d "$TEXTFILE" ] || return 0
+  {
+    echo '# HELP balsa_pull_last_attempt_timestamp_seconds When balsa-pull last ran (timer or by hand).'
+    echo '# TYPE balsa_pull_last_attempt_timestamp_seconds gauge'
+    echo "balsa_pull_last_attempt_timestamp_seconds $now"
+    echo '# HELP balsa_pull_fetch_success Whether the last fetch of the config repo and balsa worked.'
+    echo '# TYPE balsa_pull_fetch_success gauge'
+    echo "balsa_pull_fetch_success $fetch_ok"
+    echo '# HELP balsa_pull_revision_info The config repo commit and balsa revision last fetched.'
+    echo '# TYPE balsa_pull_revision_info gauge'
+    echo "balsa_pull_revision_info{config=\"${config_sha:0:12}\",balsa=\"$balsa_rev\"} 1"
+    echo '# HELP balsa_pull_last_run_timestamp_seconds When each playbook last ran.'
+    echo '# TYPE balsa_pull_last_run_timestamp_seconds gauge'
+    echo '# HELP balsa_pull_success Whether the playbook last ran without failed or unreachable hosts.'
+    echo '# TYPE balsa_pull_success gauge'
+    echo '# HELP balsa_pull_changed_tasks Tasks that changed (apply) or would change (check) in the last run.'
+    echo '# TYPE balsa_pull_changed_tasks gauge'
+    cat "$results"/*.prom 2>/dev/null || true
+  } > "$out.tmp"
+  mv "$out.tmp" "$out"
+}
+trap write_metrics EXIT
+
+# ---- Fetch the config repo and balsa ---------------------------------------
+fetch() {
+  if [ ! -d "$repo/.git" ]; then
+    rm -rf "$repo"
+    git clone -q --no-checkout "$REPO" "$repo"
+  fi
+  git -C "$repo" fetch -q origin "$REF"
+  git -C "$repo" checkout -q --force --detach FETCH_HEAD
+  git -C "$repo" clean -fdq -e "/$BALSA_DIR"
+  config_sha=$(git -C "$repo" rev-parse HEAD)
+
+  local url
+  read -r url balsa_rev < <(awk '
+    /^balsa:/ { f = 1; next }
+    /^[^ #]/  { f = 0 }
+    f && $1 == "repoURL:"        { u = $2 }
+    f && $1 == "targetRevision:" { r = $2 }
+    END { print u, r }' "$repo/$CLUSTER_CONFIG")
+  [ -n "$url" ] && [ -n "$balsa_rev" ] || { echo "no balsa.repoURL/targetRevision in $CLUSTER_CONFIG" >&2; return 1; }
+  local b="$repo/$BALSA_DIR"
+  if [ ! -d "$b/.git" ]; then
+    rm -rf "$b"
+    git clone -q --no-checkout "$url" "$b"
+  fi
+  git -C "$b" fetch -q origin "$balsa_rev"
+  git -C "$b" checkout -q --force --detach FETCH_HEAD
+  balsa_sha=$(git -C "$b" rev-parse HEAD)
+}
+# Called on its own (not in an `if`), so set -e stops at the first failed
+# command and the EXIT trap records fetch_success 0.
+fetch
+fetch_ok=1
+
+# ---- Decide what to run ----------------------------------------------------
+want="$config_sha $balsa_sha $(printf '%s' "$PLAYBOOKS" | sha256sum | cut -c1-12)"
+plays=()
+case "$cmd" in
+  run|full)
+    if [ "$cmd" = run ] && [ -f "$state" ]; then
+      read -r s_config s_balsa s_list s_full < "$state" || true
+      if [ "$s_config $s_balsa $s_list" = "$want" ] && [ $((now - ${s_full:-0})) -lt $((FULL_HOURS * 3600)) ]; then
+        echo "up to date (${config_sha:0:12}, balsa $balsa_rev)"
+        exit 0
+      fi
+    fi
+    keep=" "
+    while read -r mode playbook; do
+      [ -n "$playbook" ] || continue
+      plays+=("$mode $playbook")
+      keep+="$(printf '%s' "$playbook" | tr -c 'A-Za-z0-9' '_') "
+    done <<< "$PLAYBOOKS"
+    # Results of playbooks no longer listed would linger as stale metrics.
+    for f in "$results"/*.prom; do
+      [ -e "$f" ] || continue
+      k=$(basename "$f" .prom)
+      case "$keep" in *" $k "*) ;; *) rm -f "$results/$k".* ;; esac
+    done
+    ;;
+  apply|check)
+    # By hand: run one playbook, and forget the state so the next timer run
+    # rechecks everything (a check that showed drift then shows it's gone).
+    plays=("$cmd $2")
+    rm -f "$state"
+    ;;
+esac
+
+# ---- Run -------------------------------------------------------------------
+all_ok=1
+for p in "${plays[@]}"; do
+  mode=${p%% *}
+  playbook=${p#* }
+  [ -f "$repo/$playbook" ] || { echo "$playbook: not in the repo" >&2; all_ok=0; continue; }
+  key=$(printf '%s' "$playbook" | tr -c 'A-Za-z0-9' '_')
+  args=("$repo/$playbook" --connection local --limit "$INVENTORY_NAME" -e "@$SECRETS")
+  [ "$mode" = check ] && args+=(--check)
+  echo "== $mode $playbook"
+  log="$results/$key.log"
+  rc=0
+  (cd "$repo" && ansible-playbook "${args[@]}") > "$log" 2>&1 || rc=$?
+  cat "$log"
+  recap=$(grep -E "^$INVENTORY_NAME +:" "$log" | tail -1 || true)
+  num() { printf '%s\n' "$recap" | sed -n "s/.* $1=\([0-9]*\).*/\1/p"; }
+  changed=$(num changed); failed=$(num failed); unreachable=$(num unreachable)
+  ok=1
+  [ "$rc" = 0 ] && [ "${failed:-1}" = 0 ] && [ "${unreachable:-1}" = 0 ] || ok=0
+  [ "$ok" = 1 ] || all_ok=0
+  # The names of the tasks that changed (or would), for `balsa-pull status`.
+  awk '/^TASK \[/ { t = $0; sub(/^TASK \[/, "", t); sub(/\] \**$/, "", t) } /^changed: / { print t }' "$log" > "$results/$key.changed"
+  printf '%s %s %s: ok=%s changed=%s (%s)\n' "$(date -d "@$now" -Is)" "$mode" "$playbook" "$ok" "${changed:-?}" "${config_sha:0:12}" > "$results/$key.result"
+  l="playbook=\"$playbook\",mode=\"$mode\""
+  {
+    echo "balsa_pull_last_run_timestamp_seconds{$l} $now"
+    echo "balsa_pull_success{$l} $ok"
+    echo "balsa_pull_changed_tasks{$l} ${changed:-0}"
+  } > "$results/$key.prom"
+done
+
+# Remember what was run, so the timer stays quiet until something moves. A
+# failed run isn't remembered: the next timer run tries again.
+if [ "$all_ok" = 1 ] && [ "$cmd" != apply ] && [ "$cmd" != check ]; then
+  echo "$want $now" > "$state"
+fi
+[ "$all_ok" = 1 ]

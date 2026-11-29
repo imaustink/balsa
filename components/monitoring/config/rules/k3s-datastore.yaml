@@ -111,3 +111,29 @@ groups:
         annotations:
           summary: "k3s datastore: no successful backup in over __BACKUP_HOURS__ hours"
           description: "The nightly datastore backup hasn't succeeded. Check: journalctl -u k3s-datastore-backup on the primary."
+  # Hosts that apply their own config from git (modules/k3s-patroni, role
+  # host_pull). The metrics come from node_exporter's textfile collector on
+  # each host; hosts without host_pull have none, and these never fire.
+  - name: balsa-pull
+    rules:
+      - alert: BalsaPullDrift
+        expr: max by (instance, playbook) (balsa_pull_changed_tasks{mode="check"}) > 0
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $labels.playbook }} would change {{ $value }} task(s)"
+          description: "The host doesn't match git for a playbook in check mode: a merged change waiting to be applied, or something changed by hand. See: ssh {{ $labels.instance }} sudo balsa-pull status. Apply: ssh {{ $labels.instance }} sudo balsa-pull apply {{ $labels.playbook }}"
+      - alert: BalsaPullFailing
+        expr: min by (instance, playbook) (balsa_pull_success) == 0 or min by (instance) (balsa_pull_fetch_success) == 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }}: balsa-pull is failing {{ $labels.playbook }}"
+          description: "The last run failed, or the config repo or balsa couldn't be fetched. Check: ssh {{ $labels.instance }} journalctl -u balsa-pull -n 200"
+      - alert: BalsaPullStale
+        expr: time() - max by (instance) (balsa_pull_last_attempt_timestamp_seconds) > 2 * 3600
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }}: balsa-pull hasn't run in over 2 hours"
+          description: "Its timer fires every 15 minutes. Check: ssh {{ $labels.instance }} systemctl status balsa-pull.timer balsa-pull"

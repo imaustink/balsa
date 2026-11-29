@@ -22,6 +22,23 @@ retryPeriod: 2
 
 metricsAddress: ":2112"
 
+# Node affinity for this VIP's pods, on top of the control-plane
+# nodeSelector. For example, while servers move to another subnet, keep an ARP
+# VIP on the servers still in its subnet (a node label marks the moved ones).
+affinity: {}
+
+# More VIPs from the same release, each with its own DaemonSet and Lease (for
+# example the new subnet's VIP while servers move to it). An entry inherits
+# the values above except affinity, and needs its own instance, leaseName and
+# metricsAddress (the pods use the host network):
+#   extraInstances:
+#     - instance: api-new
+#       address: 198.51.100.5
+#       leaseName: plndr-cp-lock-new
+#       metricsAddress: ":2113"
+#       affinity: {...}
+extraInstances: []
+
 resources:
   requests:
     cpu: 10m

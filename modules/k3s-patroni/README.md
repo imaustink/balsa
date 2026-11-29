@@ -28,6 +28,7 @@ What's here:
 | [`k3s.yml`](k3s.yml) | OS prep (`node_base`), then k3s servers on the datastore and agents (`k3s`) |
 | [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
 | [`site.yml`](site.yml) | all of it, in order |
+| [`host-pull.yml`](host-pull.yml) | lets hosts apply their own config from git on a timer, in check or apply mode (`host_pull`) |
 | [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
 | [`roles/*/defaults/main.yml`](roles/) | every setting, with its default |
 
@@ -37,7 +38,9 @@ adds a gateway Service for apps and an operator for app databases.
 ## Requirements
 
 - Three db hosts and any number of k3s nodes, Ubuntu 22.04+ or Debian 12+,
-  arm64 or amd64, reachable over SSH with sudo.
+  arm64 or amd64, reachable over SSH with sudo, **by key**: `node_base`
+  turns off password and root SSH logins on the k3s nodes
+  (`node_ssh_hardening`, default `true`).
 - Ansible 2.15+ on your machine, plus `ansible-galaxy collection install -r
   requirements.yml`.
 - An S3-compatible bucket for backups.
@@ -138,6 +141,43 @@ ssh db-a $P reinit k3s-datastore db-b      # rebuild a broken standby from the p
 - **The primary moves.** Anything you run "on the primary" (restores, manual
   dumps): check `patronictl list` first.
 
+### Applying config from git (host_pull)
+
+`host-pull.yml` installs a timer on each host that applies its config from
+git, the way Argo CD does for the cluster. It doesn't need Kubernetes, which
+matters on the hosts Kubernetes depends on. Every 15 minutes `balsa-pull`
+fetches your config repo (`host_pull_repo`) and balsa at the version its
+`cluster.yaml` pins. If either moved, or the last full run is a day old, it
+runs each of `host_pull_playbooks` against this host only
+(`--connection local --limit <host>`), in its mode:
+
+- `check`: `ansible-playbook --check`. Reports what would change, changes
+  nothing. Start every playbook here.
+- `apply`: converges the host. Use it for playbooks that restart nothing
+  shared (node_exporter, the backup). Leave `datastore.yml`'s PostgreSQL /
+  etcd part in `check`: three hosts applying on their own can restart etcd on
+  more than one at once.
+
+Results go to node_exporter's textfile collector (`balsa_pull_*`), and the
+monitoring component alerts on drift (a check run that would change
+something), failures and a timer that stopped (`BalsaPullDrift`,
+`BalsaPullFailing`, `BalsaPullStale`).
+
+```sh
+ssh db-a sudo balsa-pull status                     # last results and what would change
+ssh db-a sudo balsa-pull apply playbooks/x.yml      # apply one now (same code, same secrets)
+ssh db-a journalctl -u balsa-pull
+```
+
+Secrets: `host_pull_secrets` (a dict of the variables the playbooks need) is
+written to a root-only file on each host and passed to every run. Most of
+them are on the hosts already, in the configs the playbooks write. Leave out
+what a run can do without (`k3s_datastore_password` is only needed to create
+the k3s role or change its password). A private config repo is read with a
+deploy key `host-pull.yml` generates on each host and prints: add it to the
+repo, read-only. Never add `--diff` to these runs: a templated file's diff can
+print the secrets in it to the journal.
+
 ### Failover
 
 Automatic. Patroni holds the leader lock in etcd with a 30 s TTL. If the
@@ -209,9 +249,20 @@ datastore): keep old tokens when you rotate.
   it would start PostgreSQL outside Patroni after a reboot. The role sets it to
   `manual` and clears the unit's failed state (left over from a takeover, it
   fires `NodeSystemdServiceFailed`).
+- **etcd must wait for the network at boot.** After a power cut every db host
+  boots at once. The stock etcd unit doesn't order itself after
+  `network-online.target`, so it can start before the host has its address,
+  fail to bind, and stay down (it only restarts after a crash). Then Patroni
+  never starts PostgreSQL and the k3s servers have no datastore. The role adds
+  a drop-in (`etcd.service.d/balsa.conf`): `After=network-online.target`, and
+  `Restart=on-failure` every 5 s with no start limit.
 - **smartd fails on SD cards.** node_exporter's package pulls in
   smartmontools, whose daemon exits when no disk has SMART data. The
   `db_monitoring` role turns it off on such hosts.
+- **openipmi fails on hosts without a BMC.** Images that ship `ipmitool` pull
+  in openipmi, whose init script fails at every boot on a Raspberry Pi or a
+  VM. `db_monitoring` masks it where the firmware lists no IPMI device
+  (SMBIOS type 38).
 - **k3s's role is not a superuser.** It owns its database and the kine
   objects in it, which is all kine needs.
 - **The operator's admin is not a superuser either:** `CREATEDB CREATEROLE`,

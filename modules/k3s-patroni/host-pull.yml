@@ -1,0 +1,10 @@
+# Let hosts apply their own config from git (role host_pull): a timer on each
+# host fetches the config repo and balsa and runs host_pull_playbooks against
+# itself. Set host_pull_* in group_vars; pass host_pull_secrets with -e.
+#
+#   ansible-playbook -i inventory.ini host-pull.yml -e @secrets.yml
+- name: Config from git, applied by each host (balsa host_pull)
+  hosts: "{{ host_pull_group | default('dbs') }}"
+  become: true
+  roles:
+    - host_pull

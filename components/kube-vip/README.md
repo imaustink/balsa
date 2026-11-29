@@ -35,6 +35,37 @@ components:
 4. Point kubeconfigs and agents at `https://<address>:6443`.
 
 The leader-election timings (15/10/2 s) are slower than kube-vip's defaults,
-so a renewal that's a moment late on a slow node doesn't move the VIP. To run
-a second VIP (for example while moving to a new address), deploy it with a
-different `instance` and `leaseName`.
+so a renewal that's a moment late on a slow node doesn't move the VIP.
+
+## Moving the servers to another subnet
+
+An ARP VIP only works from a server in its subnet. While servers move to a
+new subnet one at a time, serve both VIPs: the old one from the servers not
+yet moved, and the new one from those already moved. Mark the moved servers
+with a node label:
+
+```yaml
+# <config.path>/kube-vip/values.yaml
+address: 192.0.2.5                    # the old VIP
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions: [{ key: example.com/subnet, operator: NotIn, values: [new] }]
+extraInstances:
+  - instance: api-new
+    address: 198.51.100.5             # the new VIP, in every server's --tls-san
+    leaseName: plndr-cp-lock-new
+    metricsAddress: ":2113"
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions: [{ key: example.com/subnet, operator: In, values: [new] }]
+```
+
+Each entry gets its own DaemonSet `kube-vip-<instance>` and Lease. It
+inherits the top-level values except `affinity`, and needs its own
+`instance`, `leaseName` and `metricsAddress` (the pods use the host
+network). Once the last server has moved, make the new VIP the top-level one
+and drop the entry.
