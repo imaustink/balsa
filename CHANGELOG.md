@@ -16,9 +16,10 @@
 - **bootstrap: Applications carry `balsa/component`**, the catalog component
   they belong to.
 
-## v0.7.3
+## v0.8.0
 
-Prometheus stops keeping histogram buckets nothing reads.
+kube-vip can serve two API VIPs at once, for moving the servers to another
+subnet.
 
 - **kube-vip: a second VIP and node affinity, for moving the servers to
   another subnet.** An ARP VIP only works from a server in its own subnet.
@@ -27,6 +28,10 @@ Prometheus stops keeping histogram buckets nothing reads.
   own DaemonSet and Lease. Together they serve the old and the new VIP while
   the servers move one at a time (see the component README). With neither
   set, the output is unchanged.
+
+## v0.7.3
+
+Prometheus stops keeping histogram buckets nothing reads.
 
 - **monitoring: the apiserver job drops the buckets of 12 unused
   histograms.** `apiserver_request_duration_seconds`, kine's
