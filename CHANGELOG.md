@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **monitoring: the apiserver job drops the buckets of 12 unused
+  histograms.** `apiserver_request_duration_seconds`, kine's
+  `etcd_request_duration_seconds`, the watch, list, cache, size and admission
+  histograms, and `kine_sql_time_seconds`. No rule or dashboard in the chart
+  reads their buckets. On a 5-server k3s cluster they were about 180k of the
+  job's 224k samples per scrape, with steady series churn, and kept a 2 GiB
+  Prometheus at its memory limit. `_sum` and `_count` stay, and so do the
+  histograms the rules use (`apiserver_request_sli_duration_seconds`,
+  `apiserver_request_total`). The chart's default rules for this job are kept.
+
 ## v0.7.2
 
 The datastore comes back by itself after a power cut.
