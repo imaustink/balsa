@@ -27,6 +27,9 @@ Defaults for small nodes, and fixes to the k3s + Patroni module.
     once.
   - `db_monitoring` turns smartd off on hosts with no SMART devices (SD
     cards), where it sat failed and fired `NodeSystemdServiceFailed`.
+  - `k3s`: the server flag check no longer expects `server` among the
+    unit's quoted arguments. The install script writes it unquoted, so the
+    check failed on every server, including ones the role installed.
 - **tools/vault-token and tools/vault-put:** a short-lived token for the
   vault component's `ops` role, and writing secrets without the values
   touching shell history, the screen or a command line.
