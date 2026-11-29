@@ -16,6 +16,20 @@ ui:
       - default-redirect-https@kubernetescrd
       - kube-system-lan-only@kubernetescrd
       - oauth2-proxy-forward-auth@kubernetescrd
+  # Only the ingress controller may reach the UI pods. Without it any pod in
+  # the cluster can call the UI's API (no auth) and delete volumes; Longhorn's
+  # chart only adds this policy when its own Ingress is enabled, and the
+  # Ingress here is balsa's.
+  networkPolicy:
+    enabled: true
+    # NetworkPolicy peers allowed in on 8000. Default: k3s's bundled Traefik.
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
 
 # Recurring jobs. Volumes join a job through its group (a label on each
 # Volume). Never use the `default` group for backups: every volume is in it,
