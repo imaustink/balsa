@@ -56,11 +56,11 @@ spec:
 
 ## Things to know
 
-- **App databases created this way are not backed up** by the module's
-  nightly dump, which covers only the k3s database (and the roles). They live
-  on the same hosts with only the streaming standbys to protect them. For data
-  you care about, prefer a CloudNativePG cluster (the cloudnative-pg
-  component), which backs up to object storage, or extend the backup.
+- **App databases created this way get a nightly `pg_dump`** from the
+  module's backup (`backup_app_databases`, on by default), next to the k3s
+  dump. That's all: no WAL archive, no point-in-time recovery. For data that
+  can't lose a day, prefer a CloudNativePG cluster (the cloudnative-pg
+  component), which archives WAL to object storage.
 - The operator runs in plain mode (`cloud_provider: ""`). Its AWS mode grants
   the admin to itself when deleting, which PostgreSQL 16+ refuses: a
   `Postgres` resource could never be deleted.

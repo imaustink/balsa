@@ -81,6 +81,7 @@
       BUCKET={{ backup_bucket }}
       PREFIX={{ backup_prefix }}
       KEEP={{ backup_keep }}
+      APP_DATABASES={{ backup_app_databases | bool | lower }}
       NTFY_URL={{ ntfy_url }}
       NTFY_RESOLVE={{ ntfy_resolve }}
       NTFY_TOKEN={{ ntfy_token | default('') }}
@@ -103,7 +104,7 @@
       curl -fsS --max-time 20 ${NTFY_RESOLVE:+--resolve "$NTFY_RESOLVE"} \
         -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: k3s datastore backup FAILED on $(hostname)" \
         -H "Priority: high" -H "Tags: rotating_light" \
-        -d "The nightly pg_dump of the k3s datastore did not complete. Check: journalctl -u k3s-datastore-backup" \
+        -d "The nightly pg_dump of the k3s datastore (or an app database on it) did not complete. Check: journalctl -u k3s-datastore-backup" \
         "$NTFY_URL" >/dev/null
 
 - name: systemd units

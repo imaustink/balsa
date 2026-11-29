@@ -9,6 +9,13 @@
   logged a traceback and two PostgreSQL FATALs several times a second (about
   10 MB a minute of journal and syslog writes on each SD card). Apply with
   the `datastore.yml` playbook, then `patronictl reload <scope>`; no restart.
+- **modules/k3s-patroni: the nightly backup dumps the app databases too**
+  (`backup_app_databases`, default `true`): every database except
+  `postgres`, the templates and the k3s one, each as
+  `<db>-<timestamp>.pgdump` under `backup_prefix`, kept `backup_keep` deep.
+  Pruning now matches whole file names. A new gauge,
+  `k3s_datastore_backup_database_size_bytes{database}`, has each dump's size.
+  Apply with the `datastore.yml` playbook.
 
 ## v0.4.0
 
