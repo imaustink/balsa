@@ -35,7 +35,7 @@ with Pocket ID, and the groups those clients allow:
 | `argocd`, `argocd-cli` | `argocd` (`argocd-oidc`), `pocket-id` | `argocd-admins`, `argocd-viewers` |
 | `grafana` | `monitoring` (`grafana-oidc`) | `grafana-admins`, `grafana-viewers` |
 | `vault` | `vault` (`vault-oidc`) | `vault-admins` |
-| `oauth2-proxy` (Longhorn, Prometheus, Alertmanager) | `oauth2-proxy` (`oauth2-proxy-oidc`) | `homelab-admins` |
+| `oauth2-proxy` (every host behind oauth2-proxy: one wildcard callback, `https://*.<domain>/oauth2/callback`) | `oauth2-proxy` (`oauth2-proxy-oidc`) | `homelab-admins` |
 | `zot` (off unless you enable it) | `pocket-id` | `registry-admins`, `registry-users` |
 
 Members, and your own apps' groups, clients and APIs, go in your values for

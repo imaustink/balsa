@@ -36,12 +36,22 @@ replay it against a protected app.
 
 ## Protecting another app
 
+A tenant app: `sso: proxy` in its app file does all of it
+([adding an app](../../docs/adding-an-app.md#sign-in)).
+
+Anything else, by hand:
+
 1. On the app's Ingress:
    `traefik.ingress.kubernetes.io/router.middlewares: oauth2-proxy-forward-auth@kubernetescrd`
    (comma-separated with any others).
-2. Add the host to `ingress.hosts` here.
-3. Add `https://<host>/oauth2/callback` to the `oauth2-proxy` client's
-   callback URLs in the pocket-id component.
+2. Route `/oauth2` on its host to oauth2-proxy: add the host to `ingress.hosts`
+   here, or add an Ingress of your own in this namespace (host, path `/oauth2`,
+   service `oauth2-proxy` port 80, `traefik.ingress.kubernetes.io/router.tls:
+   "true"`, no certificate: Traefik serves the app's).
+
+The callback needs nothing: the `oauth2-proxy` client in the pocket-id
+component accepts `https://*.<domain>/oauth2/callback`, any host directly
+under the domain (Pocket ID wildcards match one host label).
 
 ## Gotchas
 

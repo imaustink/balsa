@@ -51,10 +51,17 @@ dns: true
 
 # Sign-in:
 #   none   the app handles it, or it's public
-#   proxy  oauth2-proxy in front of the app: only signed-in users get through
+#   proxy  oauth2-proxy in front of the app: only signed-in users get through.
+#          Needs a host directly under the domain (<host>.<domain>), which
+#          the oauth2-proxy client's wildcard callback covers.
 #   oidc   the app signs users in itself: balsa creates a Pocket ID client and
 #          puts its settings in the app's environment (see `oidc`)
 sso: none
+# Where oauth2-proxy runs (the oauth2-proxy component), for sso: proxy.
+proxy:
+  namespace: oauth2-proxy
+  service: oauth2-proxy
+  port: 80
 oidc:
   callbackPaths: [/auth/callback]
   launchPath: /

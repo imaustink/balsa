@@ -1,0 +1,30 @@
+{{- if eq .Values.sso "proxy" }}
+{{- $host := include "app.hostname" . -}}
+# sso: proxy. oauth2-proxy finishes a sign-in at https://<host>/oauth2/callback
+# and keeps its session cookie per host, so /oauth2 on this app's host routes
+# to oauth2-proxy. The Ingress lives next to the oauth2-proxy Service (Traefik
+# doesn't route across namespaces) and carries no certificate of its own:
+# Traefik serves the app's (picked by SNI). Pocket ID accepts the callback
+# through the oauth2-proxy client's wildcard https://*.<domain>/oauth2/callback.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "app.name" . }}-sso
+  namespace: {{ .Values.proxy.namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: {{ .Values.balsa.ingress.className }}
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - path: /oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Values.proxy.service }}
+                port: { number: {{ .Values.proxy.port }} }
+{{- end }}

@@ -66,23 +66,17 @@ kubectl -n argocd get application whoami
   Callbacks are `https://<host><path>` for each of `oidc.callbackPaths`.
   `oidc.groups` limits who may sign in to members of those Pocket ID groups.
 - **`sso: proxy`** puts oauth2-proxy in front of the app: only users in
-  oauth2-proxy's allowed group get through. Pocket ID has to know the app's
-  callback URL, `https://<host>/oauth2/callback`. Add it to the oauth2-proxy
-  client in your cluster config:
+  oauth2-proxy's allowed group get through. Nothing else to set up:
+  - the app brings its own `/oauth2` route to oauth2-proxy (an Ingress in the
+    oauth2-proxy namespace, for its host only);
+  - Pocket ID accepts the sign-in through the oauth2-proxy client's wildcard
+    callback, `https://*.<domain>/oauth2/callback`.
 
-  ```yaml
-  components:
-    pocket-id:
-      apps:
-        pocket-id-config:
-          values:
-            clients:
-              oauth2-proxy:
-                spec:
-                  callbackUrls:   # the full list: lists aren't merged
-                    - https://longhorn.example.com/oauth2/callback
-                    - https://dashboard.example.com/oauth2/callback
-  ```
+  Sessions are per host: signing in to one app doesn't hand a cookie to every
+  other name under your domain. The wildcard matches one level only, so the
+  app's host must be `<host>.<domain>` (balsa checks). Apps in a restricted
+  tenant project (`project.create`) can't add routes to the oauth2-proxy
+  namespace, so they need `sso: oidc` instead.
 
 ## Removing an app
 

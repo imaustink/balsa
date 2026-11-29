@@ -34,6 +34,13 @@ app.kubernetes.io/name: {{ include "app.name" . }}
 {{- if and (ne .Values.sso "none") (not (include "app.hostname" .)) -}}
 {{- fail "sso needs a host (or hostname)" -}}
 {{- end -}}
+{{- if eq .Values.sso "proxy" -}}
+{{- $host := include "app.hostname" . -}}
+{{- $suffix := printf ".%s" .Values.balsa.domain -}}
+{{- if or (not (hasSuffix $suffix $host)) (contains "." (trimSuffix $suffix $host)) -}}
+{{- fail (printf "sso: proxy needs a host directly under %s (oauth2-proxy's wildcard callback covers one level), not %s" .Values.balsa.domain $host) -}}
+{{- end -}}
+{{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" (include "app.name" .)) -}}
 {{- fail "name must be a DNS label: lowercase letters, digits and -" -}}
 {{- end -}}
