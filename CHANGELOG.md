@@ -16,6 +16,11 @@
   app's `/oauth2` route too.
 - **traefik README:** why `lan-only` alone isn't enough, and how to tell
   whether your router is rewriting source addresses.
+- **modules/k3s-patroni:** the rolling etcd restart (v0.3.0) waited on
+  `etcdctl endpoint health`, which reports every member unhealthy once etcd
+  auth is on ("user name is empty"), so each host's wait timed out and the run
+  failed. It waits on etcd's `/health` endpoint instead, which needs no
+  credentials and is true only with a leader and no alarm.
 
 ## v0.3.0
 
