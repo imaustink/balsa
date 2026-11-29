@@ -5,8 +5,9 @@
 - **console** (new, off by default): a live isometric view of the cluster
   that provisions and reconfigures tenant apps (ports, MetalLB
   LoadBalancers, ingress, sign-in, databases, volumes) by opening pull
-  requests against the tenant repo. Deployed through the app interface;
-  read-only RBAC without Secrets. See `components/console/`.
+  requests against the tenant repo, as a GitHub App or with a token.
+  Deployed through the app interface; read-only RBAC without Secrets. See
+  `components/console/`.
 - **app chart: `ports` and `loadBalancer`**: more container ports on the
   Service, and a MetalLB LoadBalancer Service for non-HTTP traffic, with a
   fixed address and pool if you like.

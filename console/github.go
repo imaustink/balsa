@@ -33,8 +33,9 @@ type Git interface {
 }
 
 type GitHub struct {
-	api, owner, repo, branch, appsPath, token string
-	http                                      *http.Client
+	api, owner, repo, branch, appsPath string
+	auth                               tokenSource // nil: anonymous, read-only
+	http                               *http.Client
 
 	mu     sync.Mutex
 	cached *RepoState
@@ -43,7 +44,7 @@ type GitHub struct {
 
 var githubURL = regexp.MustCompile(`^(?:https://|git@)([^/:]+)[/:]([^/]+)/([^/]+?)(?:\.git)?/?$`)
 
-func newGitHub(repoURL, branch, appsPath, token, api string) (*GitHub, error) {
+func newGitHub(repoURL, branch, appsPath string, auth tokenSource, api string) (*GitHub, error) {
 	m := githubURL.FindStringSubmatch(repoURL)
 	if m == nil {
 		return nil, fmt.Errorf("can't read owner/repo from %q", repoURL)
@@ -55,12 +56,19 @@ func newGitHub(repoURL, branch, appsPath, token, api string) (*GitHub, error) {
 			api = "https://" + m[1] + "/api/v3" // GitHub Enterprise Server
 		}
 	}
-	return &GitHub{
+	g := &GitHub{
 		api: strings.TrimSuffix(api, "/"), owner: m[2], repo: m[3],
-		branch: branch, appsPath: strings.Trim(appsPath, "/"), token: token,
+		branch: branch, appsPath: strings.Trim(appsPath, "/"), auth: auth,
 		http: &http.Client{Timeout: 20 * time.Second},
-	}, nil
+	}
+	if a, ok := auth.(*appToken); ok {
+		a.gh = g
+	}
+	return g, nil
 }
+
+// Writable: the console can push branches and open pull requests.
+func (g *GitHub) Writable() bool { return g.auth != nil }
 
 type ghError struct {
 	Status  int
@@ -70,6 +78,19 @@ type ghError struct {
 func (e *ghError) Error() string { return fmt.Sprintf("github: %d %s", e.Status, e.Message) }
 
 func (g *GitHub) do(ctx context.Context, method, p string, body, out any) error {
+	token := ""
+	if g.auth != nil {
+		t, err := g.auth.Token(ctx)
+		if err != nil {
+			return err
+		}
+		token = t
+	}
+	return g.doAs(ctx, token, method, p, body, out)
+}
+
+// doAs calls the API with the given bearer token (none when empty).
+func (g *GitHub) doAs(ctx context.Context, token, method, p string, body, out any) error {
 	var r io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -85,8 +106,8 @@ func (g *GitHub) do(ctx context.Context, method, p string, body, out any) error 
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "balsa-console")
-	if g.token != "" {
-		req.Header.Set("Authorization", "Bearer "+g.token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -270,8 +291,8 @@ func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
 // Propose commits every change to a new branch in one commit (git data API)
 // and opens a pull request against the base branch.
 func (g *GitHub) Propose(ctx context.Context, req ProposeRequest, user string) (*ProposeResult, error) {
-	if g.token == "" {
-		return nil, errors.New("no GitHub token configured: the console is read-only")
+	if !g.Writable() {
+		return nil, errors.New("no GitHub credentials configured: the console is read-only")
 	}
 	var ref struct {
 		Object struct {

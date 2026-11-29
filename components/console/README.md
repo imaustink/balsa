@@ -38,13 +38,30 @@ Requires argocd, external-secrets and oauth2-proxy.
 
 ## Enable it
 
-1. A GitHub token that may push branches and open pull requests on the tenant
-   repo. A fine-grained token, on that repo only, with **Contents** and **Pull
-   requests** set to read and write. Store it:
+1. Credentials that may push branches and open pull requests on the tenant
+   repo. Either:
 
-   ```sh
-   vault kv put secret/console/github GITHUB_TOKEN=github_pat_...
-   ```
+   - **A GitHub App** (better: nothing tied to a person, and short-lived
+     tokens). Create one (Settings → Developer settings → GitHub Apps → New;
+     no webhook, no callback URL) with these repository permissions:
+     **Contents** read and write, **Pull requests** read and write. Install
+     it on the tenant repo only, generate a private key, and store both:
+
+     ```sh
+     vault kv put secret/console/github GITHUB_APP_ID=123456 \
+       GITHUB_APP_PRIVATE_KEY=@my-console.private-key.pem
+     ```
+
+     The console asks for an installation token every hour, for the tenant
+     repo alone with only those two permissions, whatever else the
+     installation can reach. Its pull requests come from `<app name>[bot]`.
+
+   - **A token**: a fine-grained personal access token, on that repo only,
+     with **Contents** and **Pull requests** read and write.
+
+     ```sh
+     vault kv put secret/console/github GITHUB_TOKEN=github_pat_...
+     ```
 
 2. Turn it on:
 
@@ -73,7 +90,7 @@ components:
         values:
           image: ghcr.io/imaustink/balsa-console:edge
           host: cluster            # https://cluster.<domain>
-          secretEnv: []            # read-only: no token, no pull requests
+          secretEnv: []            # read-only: no credentials, no pull requests
           env:
             GITHUB_API_URL: https://github.example.com/api/v3   # GitHub Enterprise Server
 ```
@@ -90,7 +107,9 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_ARGOCD_NAMESPACE` | `argocd.namespace` | where it reads Applications from |
 | `BALSA_ARGOCD_URL` | `https://argocd.<domain>` | for links |
 | `BALSA_LAN_CIDRS` | `network.lanCIDRs` | |
-| `GITHUB_TOKEN` | from `console/github` | without it, read-only |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | from `console/github` | a GitHub App: its App ID (or Client ID) and private key (PEM) |
+| `GITHUB_APP_INSTALLATION_ID` | found from the repo | |
+| `GITHUB_TOKEN` | from `console/github` | a token instead of an App. Neither: read-only |
 | `GITHUB_API_URL` | from the repo URL | GitHub Enterprise Server's API |
 
 ## Notes

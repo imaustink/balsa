@@ -65,7 +65,7 @@ func TestGitHubURL(t *testing.T) {
 		"git@github.com:you/homelab.git":     {"https://api.github.com", "you", "homelab"}, // check-public: ok
 		"https://git.example.com/team/infra": {"https://git.example.com/api/v3", "team", "infra"},
 	} {
-		g, err := newGitHub(in, "main", "apps", "", "")
+		g, err := newGitHub(in, "main", "apps", nil, "")
 		if err != nil {
 			t.Fatalf("%s: %v", in, err)
 		}

@@ -287,7 +287,7 @@ export function Forge({ snap, editing, focusSection, takenNames, onDone, onStage
                 : <span className="ok">● Ready to stage</span>}
           </div>
           <button className="primary big" disabled={!!errors.length || !changed || !snap.cluster.repo.writable} onClick={() => setConfirm(true)}
-            title={!snap.cluster.repo.writable ? 'Read-only: no GitHub token configured' : undefined}>
+            title={!snap.cluster.repo.writable ? 'Read-only: no GitHub credentials configured' : undefined}>
             <IconGit width={17} /> Stage pull request
           </button>
         </div>

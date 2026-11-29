@@ -103,7 +103,7 @@ export default function App() {
         <span className="grow" />
         {snap?.warnings?.length ? <span className="warn-chip" title={snap.warnings.join('\n')}><IconWarn width={14} /> {snap.warnings.length}</span> : null}
         {repo?.error && <span className="warn-chip" title={repo.error}><IconWarn width={14} /> repo</span>}
-        {!snap?.cluster.repo.writable && snap && <span className="ro-chip" title="No GitHub token: the console can't stage changes">READ-ONLY</span>}
+        {!snap?.cluster.repo.writable && snap && <span className="ro-chip" title="No GitHub credentials: the console can't stage changes">READ-ONLY</span>}
         <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'SIGNAL LOST' : 'LIVE'}</span>
         <button className="kbar" onClick={() => setPalette(true)}><IconSearch width={15} /> Search <kbd>⌘K</kbd></button>
         <button className="primary" onClick={() => go('#/forge')} disabled={!snap?.cluster.repo.writable}><IconPlus width={15} /> New app</button>

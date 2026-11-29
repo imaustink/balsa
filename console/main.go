@@ -47,6 +47,22 @@ func env(k, def string) string {
 	return def
 }
 
+// githubAuth picks the console's GitHub credentials from the environment:
+// a GitHub App (GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, optionally
+// GITHUB_APP_INSTALLATION_ID), or a token (GITHUB_TOKEN). Neither: read-only.
+func githubAuth() (tokenSource, error) {
+	id, key := os.Getenv("GITHUB_APP_ID"), os.Getenv("GITHUB_APP_PRIVATE_KEY")
+	switch {
+	case id != "" && key != "":
+		return newAppToken(id, os.Getenv("GITHUB_APP_INSTALLATION_ID"), key)
+	case id != "" || key != "":
+		return nil, errors.New("a GitHub App needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY")
+	case os.Getenv("GITHUB_TOKEN") != "":
+		return staticToken(os.Getenv("GITHUB_TOKEN")), nil
+	}
+	return nil, nil
+}
+
 func main() {
 	var (
 		listen     = flag.String("listen", env("LISTEN", ":8080"), "address to serve on")
@@ -89,13 +105,17 @@ func main() {
 		}
 		s.src = k
 		if s.repo.URL != "" {
-			token := os.Getenv("GITHUB_TOKEN")
-			gh, err := newGitHub(s.repo.URL, s.repo.Branch, s.repo.AppsPath, token, env("GITHUB_API_URL", ""))
+			auth, err := githubAuth()
+			if err != nil {
+				log.Error("github credentials", "err", err)
+				os.Exit(1)
+			}
+			gh, err := newGitHub(s.repo.URL, s.repo.Branch, s.repo.AppsPath, auth, env("GITHUB_API_URL", ""))
 			if err != nil {
 				log.Error("config repo", "err", err)
 				os.Exit(1)
 			}
-			s.git, s.repo.Writable = gh, token != ""
+			s.git, s.repo.Writable = gh, gh.Writable()
 		}
 	}
 
@@ -202,7 +222,7 @@ func (s *server) handleRepo(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 	if s.git == nil || !s.repo.Writable {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the console is read-only: no GitHub token configured"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the console is read-only: no GitHub credentials configured"})
 		return
 	}
 	var req ProposeRequest

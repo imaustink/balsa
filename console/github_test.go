@@ -76,7 +76,7 @@ func fakeGitHub(t *testing.T) (*httptest.Server, *[]string, map[string]any) {
 
 func TestGitHubPropose(t *testing.T) {
 	srv, calls, bodies := fakeGitHub(t)
-	g, err := newGitHub("https://github.com/you/homelab", "main", "apps", "tok", srv.URL)
+	g, err := newGitHub("https://github.com/you/homelab", "main", "apps", staticToken("tok"), srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestGitHubPropose(t *testing.T) {
 
 func TestGitHubState(t *testing.T) {
 	srv, _, _ := fakeGitHub(t)
-	g, _ := newGitHub("https://github.com/you/homelab", "main", "apps", "tok", srv.URL)
+	g, _ := newGitHub("https://github.com/you/homelab", "main", "apps", staticToken("tok"), srv.URL)
 	st, err := g.State(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestGitHubState(t *testing.T) {
 }
 
 func TestProposeReadOnly(t *testing.T) {
-	g, _ := newGitHub("https://github.com/you/homelab", "main", "apps", "", "http://127.0.0.1:1")
+	g, _ := newGitHub("https://github.com/you/homelab", "main", "apps", nil, "http://127.0.0.1:1")
 	if _, err := g.Propose(context.Background(), ProposeRequest{Title: "x"}, ""); err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("want read-only error, got %v", err)
 	}

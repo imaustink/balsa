@@ -33,8 +33,9 @@ apps:
         {{- with (.Values.network | default dict).lanCIDRs }}
         BALSA_LAN_CIDRS: {{ join "," . | quote }}
         {{- end }}
-      # GITHUB_TOKEN: a token that may push branches and open pull requests
-      # on the tenant repo. `secretEnv: []` for a read-only console.
+      # A GitHub App (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY) or a token
+      # (GITHUB_TOKEN) that may push branches and open pull requests on the
+      # tenant repo. `secretEnv: []` for a read-only console.
       secretEnv: [console/github]
       resources:
         requests: { cpu: 20m, memory: 48Mi }
