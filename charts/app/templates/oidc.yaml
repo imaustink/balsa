@@ -1,0 +1,35 @@
+{{- if eq .Values.sso "oidc" }}
+{{- $name := include "app.name" . -}}
+{{- $base := printf "https://%s" (include "app.hostname" .) -}}
+# A Pocket ID client for the app. pocket-id-operator writes its settings into
+# the Secret <name>-oidc, under the env var names in `oidc.env`.
+apiVersion: pocketid.internal/v1alpha1
+kind: PocketIDOIDCClient
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  clientID: {{ $name }}
+  name: {{ $name }}
+  isPublic: false
+  pkceEnabled: true
+  launchUrl: {{ printf "%s%s" $base .Values.oidc.launchPath }}
+  callbackUrls:
+    {{- range .Values.oidc.callbackPaths }}
+    - {{ printf "%s%s" $base . }}
+    {{- end }}
+  {{- with .Values.oidc.groups }}
+  allowedUserGroups:
+    {{- range . }}
+    - { name: {{ . }}, namespace: pocket-id }
+    {{- end }}
+  {{- end }}
+  secret:
+    name: {{ $name }}-oidc
+    keys:
+      issuerUrl: {{ .Values.oidc.env.issuer }}
+      clientID: {{ .Values.oidc.env.clientID }}
+      clientSecret: {{ .Values.oidc.env.clientSecret }}
+{{- end }}

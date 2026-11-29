@@ -51,6 +51,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [oauth2-proxy](components/oauth2-proxy/) | Sign-in in front of apps that have none | on |
 | [monitoring](components/monitoring/) | Prometheus, Alertmanager, Grafana, and alert rules for the platform | on |
 | [kured](components/kured/) | Reboots nodes after updates, one at a time, inside a window | on |
+| [tenants](components/tenants/) | Your apps, one file each ([adding an app](docs/adding-an-app.md)) | on |
 | [kube-vip](components/kube-vip/) | A floating IP for the Kubernetes API | off |
 | [ntfy](components/ntfy/) | Push notifications (an Alertmanager receiver) | off |
 | [zot](components/zot/) | Container registry with SSO | off |
@@ -70,10 +71,19 @@ k3s servers on an external, highly available Postgres datastore.
 2. `./bootstrap.sh --config path/to/balsa/cluster.yaml`
 3. Initialize Vault, write the secrets your components need, point DNS at the
    ingress address.
+4. Add your apps, one file each, in `apps/` ([adding an app](docs/adding-an-app.md)):
+
+   ```yaml
+   name: whoami
+   image: traefik/whoami:v1.11.0
+   port: 80
+   host: whoami       # https://whoami.<domain>, with TLS and DNS
+   ```
 
 ## Docs
 
 - [Getting started](docs/getting-started.md)
+- [Adding an app](docs/adding-an-app.md): one file per app
 - [The cluster config](charts/bootstrap/values.yaml): every key, with defaults
 - [Writing a component](docs/writing-a-component.md), and moving a running
   cluster onto balsa without downtime (`tools/render compare`)

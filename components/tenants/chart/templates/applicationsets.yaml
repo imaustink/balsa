@@ -1,0 +1,59 @@
+{{- /*
+One ApplicationSet per tenant repo. Its git files generator reads every
+*.yaml under the repo's path; each file is one app: an Application named after
+the file's `name`, deploying balsa's charts/app into a namespace of the same
+name, with the file as its values. Argo CD's own template syntax is escaped
+here as {{ "{{" }} ... {{ "}}" }}.
+
+The generated Applications have no resources-finalizer: deleting an app file
+deletes the Application and leaves the app's objects running (orphaned).
+*/ -}}
+{{- $V := .Values.balsa -}}
+{{- $globals := omit $V "components" -}}
+{{- range .Values.repos }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenant-{{ .name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: {{ .repoURL }}
+        revision: {{ .targetRevision | default "main" }}
+        files:
+          - path: {{ printf "%s/*.yaml" (trimSuffix "/" .path) | quote }}
+  template:
+    metadata:
+      name: '{{ "{{" }} .name {{ "}}" }}'
+      labels:
+        balsa/tenant: {{ .name }}
+    spec:
+      project: {{ .project | default $.Values.project.name }}
+      destination:
+        server: {{ $V.argocd.server }}
+        namespace: '{{ "{{" }} .name {{ "}}" }}'
+      sources:
+        - repoURL: {{ $V.balsa.repoURL }}
+          targetRevision: {{ $V.balsa.targetRevision | toString }}
+          path: charts/app
+          helm:
+            releaseName: '{{ "{{" }} .name {{ "}}" }}'
+            valueFiles:
+              - '$tenant/{{ "{{" }} .path.path {{ "}}" }}/{{ "{{" }} .path.filename {{ "}}" }}'
+            valuesObject:
+              balsa:
+                {{- toYaml $globals | nindent 16 }}
+        - repoURL: {{ .repoURL }}
+          targetRevision: {{ .targetRevision | default "main" }}
+          ref: tenant
+      syncPolicy:
+        {{- toYaml $.Values.syncPolicy | nindent 8 }}
+{{- end }}
+{{- range .Values.extraObjects }}
+---
+{{ toYaml . }}
+{{- end }}

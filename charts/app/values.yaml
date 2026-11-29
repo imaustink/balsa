@@ -1,0 +1,102 @@
+# The tenant app interface: one file per app, in your tenant repo's apps/
+# folder. Everything below is optional except `name` and `image`.
+# Guide: docs/adding-an-app.md. Example: examples/apps/.
+
+# Filled in by the tenants component from the cluster config.
+balsa: {}
+
+# The Application's name, and the namespace the app runs in.
+name: ""
+
+# The container. `image` is repository:tag.
+image: ""
+imagePullPolicy: IfNotPresent
+command: []
+args: []
+port: 8080               # the port the app listens on
+replicas: 1
+# RollingUpdate, or Recreate (the default when the app has volumes: a
+# ReadWriteOnce volume can't be mounted by two pods at once).
+strategy: ""
+
+# Environment variables. Values are strings.
+env: {}
+#   LOG_LEVEL: info
+
+# Secrets from the secret store, as environment variables: every property of
+# each key becomes a variable of the same name.
+secretEnv: []
+#   - myapp/config
+
+# HTTP health checks on `port`. Empty path: no probes.
+health:
+  path: ""               # e.g. /healthz
+  initialDelaySeconds: 10
+
+resources: {}
+#   requests: { cpu: 50m, memory: 128Mi }
+#   limits: { memory: 256Mi }
+
+# Where the app is served: https://<host>.<domain>, or `hostname` in full.
+# Neither: no Ingress (a background worker, say).
+host: ""
+hostname: ""
+# public: reachable from the internet (its name CNAMEs to dns.publicTarget).
+# lan: only from network.lanCIDRs (an A record to dns.lanTarget; TLS by DNS-01).
+exposure: public
+# Extra Traefik middlewares, "<namespace>-<name>@kubernetescrd", after balsa's.
+middlewares: []
+# Write the DNS record (external-dns).
+dns: true
+
+# Sign-in:
+#   none   the app handles it, or it's public
+#   proxy  oauth2-proxy in front of the app: only signed-in users get through
+#   oidc   the app signs users in itself: balsa creates a Pocket ID client and
+#          puts its settings in the app's environment (see `oidc`)
+sso: none
+oidc:
+  callbackPaths: [/auth/callback]
+  launchPath: /
+  # Pocket ID groups allowed to sign in (in the pocket-id namespace). Empty:
+  # anyone with an account.
+  groups: []
+  # Environment variable names the app reads its client settings from.
+  env:
+    issuer: OIDC_ISSUER
+    clientID: OIDC_CLIENT_ID
+    clientSecret: OIDC_CLIENT_SECRET
+
+# A Postgres database (CloudNativePG), backed up to backups.s3. The app gets
+# DATABASE_URL (and the usual PG* variables) from it.
+database:
+  enabled: false
+  instances: 1           # 2 or more: a standby on another node
+  size: 5Gi
+  storageClass: ""       # default: the cluster's default class
+  imageName: ""          # default: CloudNativePG's
+  env:
+    url: DATABASE_URL
+  backup:
+    enabled: true
+    schedule: "0 30 2 * * *"   # six fields: seconds first
+    retention: 30d
+    # The secret store key with the S3 credentials (properties
+    # access_key_id, secret_access_key), as for the platform's backups.
+    remoteKey: backups/s3
+
+# Volumes, by name: each is a PersistentVolumeClaim mounted at mountPath.
+# They're never pruned or deleted by Argo CD.
+volumes: {}
+#   data:
+#     size: 1Gi
+#     mountPath: /data
+#     storageClass: ""
+
+podSecurityContext: {}
+securityContext: {}
+nodeSelector: {}
+tolerations: []
+
+# Anything else, rendered as is into the app's namespace.
+extraObjects: []

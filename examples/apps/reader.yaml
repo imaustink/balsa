@@ -1,0 +1,32 @@
+# A full-featured app: Miniflux, an RSS reader, with a Postgres database
+# (backed up to S3) and sign-in through Pocket ID. At https://reader.<domain>.
+name: reader
+image: ghcr.io/miniflux/miniflux:2.2.12
+port: 8080
+host: reader
+health:
+  path: /healthcheck
+env:
+  RUN_MIGRATIONS: "1"
+  BASE_URL: https://reader.example.com
+  OAUTH2_PROVIDER: oidc
+  OAUTH2_OIDC_DISCOVERY_ENDPOINT: https://pocket-id.example.com
+  OAUTH2_REDIRECT_URL: https://reader.example.com/oauth2/oidc/callback
+  OAUTH2_USER_CREATION: "1"
+  DISABLE_LOCAL_AUTH: "1"
+sso: oidc
+oidc:
+  callbackPaths: [/oauth2/oidc/callback]
+  groups: [reader-users]
+  # Miniflux reads its client settings under these names.
+  env:
+    issuer: OAUTH2_OIDC_ISSUER
+    clientID: OAUTH2_CLIENT_ID
+    clientSecret: OAUTH2_CLIENT_SECRET
+# Miniflux reads DATABASE_URL, which balsa sets from the database.
+database:
+  enabled: true
+  size: 2Gi
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
