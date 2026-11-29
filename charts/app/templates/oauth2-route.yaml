@@ -15,6 +15,10 @@ metadata:
     {{- include "app.labels" . | nindent 4 }}
   annotations:
     traefik.ingress.kubernetes.io/router.tls: "true"
+    {{- if eq .Values.exposure "lan" }}
+    # A LAN-only app's sign-in routes are LAN-only too.
+    traefik.ingress.kubernetes.io/router.middlewares: kube-system-lan-only@kubernetescrd
+    {{- end }}
 spec:
   ingressClassName: {{ .Values.balsa.ingress.className }}
   rules:

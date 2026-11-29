@@ -43,6 +43,10 @@ resources:
 # every host you protect, and add its callback to the Pocket ID client. No tls
 # secret: the ingress controller serves the certificate the app's own Ingress
 # already has for that name. Hosts are templated by the chart.
+#
+# These are balsa's LAN-only UIs, so their /oauth2 routes are LAN-only too.
+# If you add a public host here, override the annotation (or give that host
+# its own Ingress, as the app chart's sso: proxy does).
 ingress:
   enabled: true
   className: traefik
@@ -50,10 +54,12 @@ ingress:
   pathType: Prefix
   annotations:
     traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: kube-system-lan-only@kubernetescrd
   hosts:
     - "longhorn.{{ .Values.balsa.domain }}"
     - "prometheus.{{ .Values.balsa.domain }}"
     - "alertmanager.{{ .Values.balsa.domain }}"
+    - "vault.{{ .Values.balsa.domain }}"
 
 extraObjects:
   # Attach to an Ingress to put it behind Pocket ID:
