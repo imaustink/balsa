@@ -38,7 +38,9 @@ adds a gateway Service for apps and an operator for app databases.
 ## Requirements
 
 - Three db hosts and any number of k3s nodes, Ubuntu 22.04+ or Debian 12+,
-  arm64 or amd64, reachable over SSH with sudo.
+  arm64 or amd64, reachable over SSH with sudo, **by key**: `node_base`
+  turns off password and root SSH logins on the k3s nodes
+  (`node_ssh_hardening`, default `true`).
 - Ansible 2.15+ on your machine, plus `ansible-galaxy collection install -r
   requirements.yml`.
 - An S3-compatible bucket for backups.

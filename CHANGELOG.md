@@ -11,6 +11,14 @@
   `grafana-sidecar-configmaps` (ConfigMaps only). The chart's old role and
   binding are pruned. A dashboard or datasource shipped as a Secret stops
   loading: make it a ConfigMap.
+- **modules/k3s-patroni: `node_base` hardens sshd on the k3s nodes**
+  (`node_ssh_hardening`, default `true`): a drop-in
+  `/etc/ssh/sshd_config.d/00-hardening.conf` with `PasswordAuthentication
+  no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no` and
+  `X11Forwarding no`, validated with `sshd -t` and followed by a reload. It
+  sorts before cloud-init's `50-cloud-init.conf`, which turns password logins
+  on in many cloud and Pi images. Make sure your admin user logs in by key
+  first.
 - **modules/k3s-patroni: the k3s and operator role tasks report a change only
   when they make one.** They compare the role's attributes and test the
   password with a login over TCP to localhost before running `ALTER ROLE`,
