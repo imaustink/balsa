@@ -67,18 +67,20 @@ Each app's Helm values come from, lowest precedence first:
    - for balsa charts, `balsa`: the whole cluster config, so templates read
      `.Values.balsa.domain`, `.Values.balsa.ingress.className`, ...
    - the catalog entry's `values` template
-   - the user's inline `components.<c>.apps.<app>.values`
+   - the user's `components.<c>.apps.<app>.values`, from `cluster.yaml` or
+     any file in `config.files`: always last
 
 Upstream charts don't get `balsa`: their values are passed straight to the
 chart, and many charts use the `global` key themselves.
 
 Argo CD always ranks `valuesObject` above value files, so a value the
-catalog derives (step 4) can't be overridden from a file in the config repo,
-only with inline `values` in the cluster config. Derive only what really
+catalog derives (step 4) beats the per-app value files of step 3. The user's
+`values` in the cluster config always win, and the cluster config can be
+split across files (`config.files`, e.g. `cluster.d/<component>.yaml`), so
+anything can still be overridden from a file in git. Derive only what really
 follows from the cluster config (hostnames from `domain`, issuer URLs,
-whether another component is enabled). Leave the rest to `defaults`, where
-files can override it, and say in the component's README which keys are
-derived.
+whether another component is enabled). Leave the rest to `defaults`, and say
+in the component's README which keys are derived.
 
 A catalog `values` template can check other components with the bootstrap
 chart's helpers:

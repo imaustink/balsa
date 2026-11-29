@@ -10,13 +10,17 @@ balsa:
   repoURL: https://github.com/imaustink/balsa
   targetRevision: main
 
-# Your config repo: this file, and per-app value overrides. For an app named
-# <app>, balsa layers <path>/<app>/values.yaml from this repo on top of its own
-# defaults if that file exists (see `components` below to point elsewhere).
+# Your config repo: this file, more cluster config files, and per-app value
+# files.
 config:
   repoURL: ""            # required, e.g. https://github.com/you/homelab
   targetRevision: main
   path: balsa
+  # More cluster config files, relative to `path`, merged over this one in
+  # order. Split a big config up, e.g. one file per component:
+  #   files: [cluster.d/monitoring.yaml, cluster.d/pocket-id.yaml]
+  # Each has the same shape as this file (usually just `components:`).
+  files: []
 
 # The root Application bootstrap.sh applies. extraSources are added to it as
 # is, e.g. a directory of your own Applications in the config repo:
@@ -26,6 +30,9 @@ config:
 root:
   name: balsa
   extraSources: []
+  # The root renders itself too, so changes to it (config.files,
+  # extraSources) come from git. It never prunes itself.
+  selfManage: true
 # Set by bootstrap.sh only.
 renderRoot: false
 
@@ -88,13 +95,21 @@ sso:
 # Per component and per app overrides. Components and their apps are listed in
 # charts/bootstrap/catalog/ and described in components/<name>/README.md.
 #
+# An app's Helm values, lowest precedence first:
+#   1. the chart's defaults
+#   2. balsa's defaults (components/<c>/values/<app>.yaml)
+#   3. value files in your config repo: `valueFiles`, or
+#      <config.path>/<app>/values.yaml if it exists
+#   4. values balsa derives from this config (hostnames from `domain`, ...)
+#   5. `values` here, or in any of config.files: always wins
+#
 #   components:
 #     longhorn:
 #       enabled: false           # skip the component (every app in it)
 #     metallb:
 #       apps:
 #         metallb-config:
-#           values: {...}        # inline values, applied last
+#           values: {...}        # applied last, over everything balsa derives
 #           valueFiles:          # config-repo files instead of <config.path>/<app>/values.yaml
 #             - kubernetes/platform/metallb/values.yaml
 #           targetRevision: v1.2.3   # chart version (or balsa revision for balsa charts)

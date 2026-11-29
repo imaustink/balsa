@@ -1,24 +1,37 @@
 #!/usr/bin/env bash
 # Render each test config through the bootstrap chart, then render every
 # Application it produces the way Argo CD would (charts pulled from their
-# repositories). Fails on any template or chart error.
+# repositories, the root rendering the bootstrap chart again). Fails on any
+# template or chart error.
 #
-# The test configs point config.repoURL at https://github.com/example/homelab,
-# mapped here to tests/config-repo: a config repo with no overrides.
+# The test configs point config.repoURL at https://github.com/example/homelab.
+# For each one, a temporary config repo is built with the config at
+# balsa/cluster.yaml (and its config.files next to it), with no per-app
+# overrides.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-repos=$(mktemp)
-apps=$(mktemp)
-trap 'rm -f "$repos" "$apps"' EXIT
-cat > "$repos" <<EOF
-https://github.com/imaustink/balsa: $PWD
-https://github.com/example/homelab: $PWD/tests/config-repo
-EOF
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
 for cfg in tests/configs/*.yaml; do
   echo "== $cfg"
-  tools/render bootstrap -f "$cfg" > "$apps"
-  echo "   $(grep -c '^kind: Application$' "$apps") Applications"
-  tools/render show --repos "$repos" "$apps" > /dev/null
+  repo="$work/$(basename "$cfg" .yaml)"
+  mkdir -p "$repo/balsa"
+  cp "$cfg" "$repo/balsa/cluster.yaml"
+  cp -R tests/configs/*.d "$repo/balsa/" 2>/dev/null || true
+  cat > "$work/repos.yaml" <<EOF
+https://github.com/imaustink/balsa: $PWD
+https://github.com/example/homelab: $repo
+EOF
+  tools/render bootstrap -f "$repo/balsa/cluster.yaml" > "$work/apps.yaml"
+  echo "   $(grep -c '^kind: Application$' "$work/apps.yaml") Applications"
+  tools/render show --repos "$work/repos.yaml" "$work/apps.yaml" > /dev/null
 done
+
+# A value set in a config.files file beats the one balsa derives from domain,
+# and the root passes config.files to itself.
+tools/render bootstrap -f tests/configs/split.yaml > "$work/apps.yaml"
+grep -q 'domain: cd.example.com' "$work/apps.yaml" || { echo "split.yaml: the config.files override didn't win" >&2; exit 1; }
+grep -q 'config/balsa/split.d/argocd.yaml' "$work/apps.yaml" || { echo "split.yaml: the root doesn't list config.files" >&2; exit 1; }
+echo "== config.files: ok"

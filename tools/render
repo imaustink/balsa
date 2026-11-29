@@ -6,7 +6,8 @@ Used to prove that a change to where an Application gets its manifests from
 that gets deployed.
 
     tools/render bootstrap -f cluster.yaml
-        Print the Applications the bootstrap chart renders for a cluster config.
+        Print the Applications the bootstrap chart renders for a cluster config
+        (cluster.yaml plus the config.files it lists).
 
     tools/render show --repo URL=DIR [...] APPS... [--app NAME]
         Render the objects each Application in APPS (files or directories of
@@ -215,9 +216,26 @@ def app_spec_without_sources(app):
     return a
 
 
+def config_files(values):
+    """The cluster config files, in order: each -f file, then the
+    config.files it lists (relative to its own directory), as the root
+    Application passes them."""
+    out = []
+    for f in values:
+        out.append(f)
+        with open(f) as fh:
+            cfg = yaml.safe_load(fh) or {}
+        for extra in (cfg.get("config") or {}).get("files") or []:
+            path = os.path.join(os.path.dirname(os.path.abspath(f)), extra)
+            if not os.path.isfile(path):
+                raise RenderError(f"{f}: config.files: {extra} not found ({path})")
+            out.append(path)
+    return out
+
+
 def cmd_bootstrap(args):
     cmd = ["helm", "template", "balsa", os.path.join(ROOT, "charts", "bootstrap")]
-    for f in args.values:
+    for f in config_files(args.values):
         cmd += ["-f", f]
     sys.stdout.write(run(cmd))
 

@@ -1,0 +1,12 @@
+# A cluster config split across files with config.files (relative to this
+# file's directory, as they are to config.path in a config repo).
+config:
+  repoURL: https://github.com/example/homelab
+  files:
+    - split.d/metallb.yaml
+    - split.d/argocd.yaml
+domain: example.com
+acme:
+  email: admin@example.com
+network:
+  lanCIDRs: [192.0.2.0/24]

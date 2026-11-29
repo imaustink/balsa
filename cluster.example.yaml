@@ -13,6 +13,7 @@ config:
   repoURL: https://github.com/example/homelab   # change me: this repo
   targetRevision: main
   path: balsa                          # where this file and per-app overrides live
+  files: []                            # more config files merged over this one, e.g. [cluster.d/monitoring.yaml]
 
 domain: example.com                    # change me: apps get <name>.example.com
 timezone: UTC                          # e.g. America/New_York

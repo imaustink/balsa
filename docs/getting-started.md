@@ -25,6 +25,11 @@ components:
   longhorn: { enabled: false }   # e.g. you already have storage
 ```
 
+As it grows, split it: list more files under `config.files` (for example
+`cluster.d/monitoring.yaml`, holding just that component's `components:`
+entry) and they're merged over `cluster.yaml` in order. Values you set there
+override everything balsa derives.
+
 Every key, with its default, is in
 [charts/bootstrap/values.yaml](../charts/bootstrap/values.yaml); each
 component's settings are in its README under [components/](../components/).

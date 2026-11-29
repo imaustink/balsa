@@ -47,6 +47,16 @@ config_dir=$(cd "$(dirname "$config")" && pwd)
 root=$(helm template balsa "$here/charts/bootstrap" -f "$config" \
   --set renderRoot=true --show-only templates/root.yaml) || die "the cluster config doesn't render (above)"
 info() { printf '%s\n' "$root" | sed -n "s/^# $1=//p"; }
+
+# The whole config, with config.files, must render too.
+all=(-f "$config")
+for f in $(info BALSA_CONFIG_FILES); do
+  [ -f "$config_dir/$f" ] || die "config.files: no such file: $config_dir/$f"
+  all+=(-f "$config_dir/$f")
+done
+helm template balsa "$here/charts/bootstrap" "${all[@]}" > /dev/null \
+  || die "the cluster config (with config.files) doesn't render (above)"
+
 ns=$(info BALSA_ARGOCD_NAMESPACE)
 cluster=$("${kube[@]}" config current-context 2>/dev/null || true)
 [ -n "$context" ] && cluster=$context

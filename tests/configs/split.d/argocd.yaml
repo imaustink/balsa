@@ -1,0 +1,8 @@
+# Overrides a value balsa derives from `domain`: user values always win.
+components:
+  argocd:
+    apps:
+      argocd:
+        values:
+          global:
+            domain: cd.example.com

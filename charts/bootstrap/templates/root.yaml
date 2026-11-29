@@ -1,27 +1,37 @@
 {{- /*
-The root Application: Argo CD renders this chart, with the cluster config from
-the config repo, and gets every other Application from it. Rendered only for
-bootstrap.sh (--set renderRoot=true), which applies it once by hand. It is not
-part of its own output, so deleting the root never cascades from git.
+The root Application: Argo CD renders this chart with the cluster config
+(cluster.yaml plus config.files) from the config repo, and gets every other
+Application from it. bootstrap.sh applies it once; after that it's part of
+its own output (root.selfManage), so changes to it, such as a new file in
+config.files, come from git too. It never prunes itself
+(Prune=false,Delete=false): turning selfManage off just stops managing it.
 */ -}}
-{{- if .Values.renderRoot }}
+{{- if or .Values.renderRoot .Values.root.selfManage }}
 {{- include "balsa.validate" (dict "root" $) }}
 {{- $V := .Values }}
+{{- $dir := trimSuffix "/" $V.config.path }}
+{{- $valueFiles := list (printf "$config/%s/cluster.yaml" $dir) }}
+{{- range $V.config.files }}
+{{- $valueFiles = append $valueFiles (printf "$config/%s/%s" $dir .) }}
+{{- end }}
 {{- $sources := list
   (dict "repoURL" $V.balsa.repoURL "targetRevision" ($V.balsa.targetRevision | toString) "path" "charts/bootstrap"
-    "helm" (dict "valueFiles" (list (printf "$config/%s/cluster.yaml" (trimSuffix "/" $V.config.path)))))
+    "helm" (dict "valueFiles" $valueFiles))
   (dict "repoURL" $V.config.repoURL "targetRevision" ($V.config.targetRevision | toString) "ref" "config") }}
 {{- $sources = concat $sources ($V.root.extraSources | default list) }}
 {{- $app := dict
   "apiVersion" "argoproj.io/v1alpha1"
   "kind" "Application"
-  "metadata" (dict "name" $V.root.name "namespace" $V.argocd.namespace)
+  "metadata" (dict "name" $V.root.name "namespace" $V.argocd.namespace
+    "annotations" (dict "argocd.argoproj.io/sync-options" "Prune=false,Delete=false"))
   "spec" (dict
     "project" $V.argocd.project
     "destination" (dict "server" $V.argocd.server "namespace" $V.argocd.namespace)
     "sources" $sources
     "syncPolicy" (dict "automated" (dict "prune" true "selfHeal" true))) }}
+---
 {{ toYaml $app }}
+{{- if .Values.renderRoot }}
 {{- $argocd := (include "balsa.catalog" . | fromYaml).argocd.apps.argocd }}
 # BALSA_ARGOCD_REPO={{ $argocd.chart.repoURL }}
 # BALSA_ARGOCD_CHART={{ $argocd.chart.name }}
@@ -30,5 +40,7 @@ part of its own output, so deleting the root never cascades from git.
 # BALSA_ARGOCD_NAMESPACE={{ $V.argocd.namespace }}
 # BALSA_ARGOCD_DEFAULTS={{ $argocd.defaults }}
 # BALSA_CONFIG_REPO={{ $V.config.repoURL }}
-# BALSA_CONFIG_PATH={{ trimSuffix "/" $V.config.path }}
+# BALSA_CONFIG_PATH={{ $dir }}
+# BALSA_CONFIG_FILES={{ join " " ($V.config.files | default list) }}
+{{- end }}
 {{- end }}
