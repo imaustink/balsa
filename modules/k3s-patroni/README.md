@@ -159,8 +159,11 @@ every member's REST API, it stays primary instead of demoting itself.
 
 A systemd timer on every db host runs nightly (`backup_schedule`); only the
 writable primary dumps, the others log that they skipped. Each run uploads a
-`pg_dump -Fc` of the k3s database and the roles (`pg_dumpall --globals-only`)
-to `<bucket>/<backup_prefix>/`, keeps the newest `backup_keep`, records its
+`pg_dump -Fc` of the k3s database, one of every other database (the app
+databases; `backup_app_databases: false` turns that off) and the roles
+(`pg_dumpall --globals-only`) to `<bucket>/<backup_prefix>/`, as
+`<db>-<timestamp>.pgdump` and `globals-<timestamp>.sql`. It keeps the newest
+`backup_keep` of each, records its
 success for node_exporter (`k3s_datastore_backup_last_success_timestamp_seconds`:
 alert when it's older than a day), and posts to ntfy if it fails.
 
@@ -231,4 +234,6 @@ datastore): keep old tokens when you rotate.
 
 - etcd and the Patroni REST API speak plain HTTP (with passwords): keep the
   db hosts on a trusted network.
-- App databases made through the operator aren't in the nightly dump.
+- App databases get a nightly `pg_dump` only: no WAL archive, no
+  point-in-time recovery. A failover can also lose their last few
+  milliseconds of writes (asynchronous replication).

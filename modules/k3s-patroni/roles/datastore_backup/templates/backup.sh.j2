@@ -1,7 +1,8 @@
 #!/bin/bash
-# Dump the k3s datastore (database {{ k3s_datastore_db }}) and the cluster's
-# roles, upload both, keep the newest $KEEP of each. Managed by balsa
-# (modules/k3s-patroni, role datastore_backup).
+# Dump the k3s datastore (database {{ k3s_datastore_db }}), every other
+# database if APP_DATABASES is true, and the cluster's roles; upload them and
+# keep the newest $KEEP of each. Managed by balsa (modules/k3s-patroni, role
+# datastore_backup).
 set -euo pipefail
 . /etc/k3s-datastore-backup/env
 # Only the writable primary backs up; standbys and a read-only host skip.
@@ -13,31 +14,57 @@ tmp=$(mktemp -d /var/tmp/k3s-datastore-backup.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 chown postgres "$tmp"
 
-runuser -u postgres -- pg_dump -Fc -d "$DB" -f "$tmp/$DB.pgdump"
-# Sanity check: the dump must contain kine's table data (k3s's state).
+# The k3s database first, then the app databases. A name that isn't safe in a
+# file name fails the run instead of being skipped silently.
+dbs=("$DB")
+if [ "${APP_DATABASES:-false}" = true ]; then
+  app_dbs=$(runuser -u postgres -- psql -tAc "select datname from pg_database where not datistemplate and datallowconn and datname not in ('postgres', '$DB') order by 1")
+  for d in $app_dbs; do
+    [[ "$d" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] || { echo "database name not safe for a file name: $d" >&2; exit 1; }
+    dbs+=("$d")
+  done
+fi
+
+for d in "${dbs[@]}"; do
+  runuser -u postgres -- pg_dump -Fc -d "$d" -f "$tmp/$d.pgdump"
+done
+# Sanity check: the k3s dump must contain kine's table data (k3s's state).
 pg_restore -l "$tmp/$DB.pgdump" | grep -q 'TABLE DATA public kine '
 runuser -u postgres -- pg_dumpall --globals-only > "$tmp/globals.sql"
 
-rclone copyto "$tmp/$DB.pgdump" "s3:$BUCKET/$PREFIX/$DB-$ts.pgdump"
+for d in "${dbs[@]}"; do
+  rclone copyto "$tmp/$d.pgdump" "s3:$BUCKET/$PREFIX/$d-$ts.pgdump"
+  echo "uploaded $PREFIX/$d-$ts.pgdump ($(stat -c %s "$tmp/$d.pgdump") bytes)"
+done
 rclone copyto "$tmp/globals.sql" "s3:$BUCKET/$PREFIX/globals-$ts.sql"
-echo "uploaded $PREFIX/$DB-$ts.pgdump ($(stat -c %s "$tmp/$DB.pgdump") bytes) and globals-$ts.sql"
+echo "uploaded $PREFIX/globals-$ts.sql"
 
-for kind in "$DB" globals; do
-  rclone lsf "s3:$BUCKET/$PREFIX/" --files-only | grep "^$kind-" | sort -r | tail -n +$((KEEP + 1)) \
+# Keep the newest $KEEP of each kind. The pattern matches the whole name, so
+# the dumps of a database called "app" never count those of "app-2".
+for kind in "${dbs[@]}" globals; do
+  rclone lsf "s3:$BUCKET/$PREFIX/" --files-only \
+    | { grep -E "^$kind-[0-9]{8}T[0-9]{6}Z\.(pgdump|sql)$" || true; } | sort -r | tail -n +$((KEEP + 1)) \
     | while read -r old; do rclone deletefile "s3:$BUCKET/$PREFIX/$old" && echo "pruned $old"; done
 done
 
 # Time of this success for Prometheus (node_exporter's textfile collector, role
-# db_monitoring). Alert when no host has a recent one.
+# db_monitoring). Alert when no host has a recent one. It stands for every
+# dump: a failure above exits before this point.
 prom=/var/lib/prometheus/node-exporter
 if [ -d "$prom" ]; then
-  printf '%s\n' \
-    '# HELP k3s_datastore_backup_last_success_timestamp_seconds When the last k3s datastore backup was uploaded.' \
-    '# TYPE k3s_datastore_backup_last_success_timestamp_seconds gauge' \
-    "k3s_datastore_backup_last_success_timestamp_seconds $(date +%s)" \
-    '# HELP k3s_datastore_backup_size_bytes Size of the last uploaded dump.' \
-    '# TYPE k3s_datastore_backup_size_bytes gauge' \
-    "k3s_datastore_backup_size_bytes $(stat -c %s "$tmp/$DB.pgdump")" \
-    > "$prom/k3s_datastore_backup.prom.tmp"
+  {
+    printf '%s\n' \
+      '# HELP k3s_datastore_backup_last_success_timestamp_seconds When the last k3s datastore backup was uploaded.' \
+      '# TYPE k3s_datastore_backup_last_success_timestamp_seconds gauge' \
+      "k3s_datastore_backup_last_success_timestamp_seconds $(date +%s)" \
+      '# HELP k3s_datastore_backup_size_bytes Size of the last uploaded dump of the k3s database.' \
+      '# TYPE k3s_datastore_backup_size_bytes gauge' \
+      "k3s_datastore_backup_size_bytes $(stat -c %s "$tmp/$DB.pgdump")" \
+      '# HELP k3s_datastore_backup_database_size_bytes Size of the last uploaded dump of each database.' \
+      '# TYPE k3s_datastore_backup_database_size_bytes gauge'
+    for d in "${dbs[@]}"; do
+      echo "k3s_datastore_backup_database_size_bytes{database=\"$d\"} $(stat -c %s "$tmp/$d.pgdump")"
+    done
+  } > "$prom/k3s_datastore_backup.prom.tmp"
   mv "$prom/k3s_datastore_backup.prom.tmp" "$prom/k3s_datastore_backup.prom"
 fi
