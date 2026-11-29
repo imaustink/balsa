@@ -1,0 +1,94 @@
+# Filled in by the bootstrap chart from the cluster config (domain, sso,
+# ingress, ...). See charts/bootstrap/values.yaml.
+balsa: {}
+
+# Raft members, one per node (podAntiAffinity on this topology key).
+size: 3
+image: hashicorp/vault:2.2.2
+bankVaultsImage: ghcr.io/bank-vaults/bank-vaults:v1.33.2
+podAntiAffinity: kubernetes.io/hostname
+
+# Each pod's Raft volume. Raft already keeps one copy per member, so a
+# single-replica StorageClass avoids storing every byte size x replicas times.
+storage:
+  className: longhorn-single
+  size: 1Gi
+
+resources:
+  requests: { memory: 128Mi, cpu: 50m }
+  limits: { memory: 512Mi, cpu: 500m }
+
+# Auto-unseal: the unseal keys and root token are kept in this Secret in the
+# vault namespace. Anyone who can read Secrets there can unseal Vault and read
+# everything in it. Keep a copy of the keys outside the cluster: snapshots can
+# only be restored with them.
+unseal:
+  secretName: vault-unseal-keys
+  secretShares: 5
+  secretThreshold: 3
+
+# The KV v2 engine External Secrets reads from (external-secrets component).
+kv:
+  path: secret
+  description: Platform secrets (KV v2). Read by External Secrets.
+
+# The External Secrets ServiceAccount allowed to read the KV engine.
+externalSecrets:
+  role: external-secrets
+  serviceAccount: external-secrets
+  namespace: external-secrets
+
+# A role for people and scripts instead of the root token: read and write the
+# KV engine, no deletes, nothing outside it. Get a token for it with
+#   kubectl -n vault create token <name> --audience vault
+# and `vault write auth/kubernetes/login role=<name> jwt=<token>`.
+ops:
+  name: ops
+  ttl: 15m
+  maxTTL: 1h
+
+# Sign in with Pocket ID (UI method "OIDC", or `vault login -method=oidc`).
+# Members of adminGroup get the ops policy. The pocket-id component creates the
+# client and writes its secret to <clientSecretName>; until it exists the
+# configurer applies everything else (restart it once the Secret is there).
+oidc:
+  enabled: true
+  clientId: vault
+  clientSecretName: vault-oidc
+  adminGroup: vault-admins
+
+# Nightly Raft snapshot to the backup bucket (balsa.backups), under
+# <prefix>/, keeping the newest <keep>. Credentials: Secret <secretName> from
+# the external-secrets component's backups.targets, with keys
+# RCLONE_CONFIG_<REMOTE>_ACCESS_KEY_ID, _SECRET_ACCESS_KEY, _ENDPOINT and BUCKET.
+snapshot:
+  enabled: true
+  schedule: "30 4 * * *"
+  timeZone: Etc/UTC
+  secretName: vault-snapshot-s3
+  rcloneRemote: backups
+  # rclone's S3 provider: Cloudflare, AWS, Minio, Other, ...
+  rcloneProvider: Other
+  prefix: vault
+  keep: 30
+  # rclone, not aws-cli: the amazon/aws-cli image needs ARMv8.2, and a
+  # Raspberry Pi 4 is ARMv8.0.
+  rcloneImage: rclone/rclone:1.76.0
+
+# The UI and API at https://<host> (default vault.<domain>), LAN only. Vault
+# serves TLS itself with the operator's CA (Secret vault-tls); the ingress
+# controller verifies it against that CA.
+ui:
+  enabled: true
+  host: ""
+  # DNS-01: the name is LAN-only, so HTTP-01 can't always reach it.
+  clusterIssuer: letsencrypt-dns01
+  middlewares: default-redirect-https@kubernetescrd,kube-system-lan-only@kubernetescrd
+  tlsSecretName: vault-ui-tls
+
+# More policies and Kubernetes auth roles, in Bank-Vaults externalConfig form.
+extraPolicies: []
+extraKubernetesRoles: []
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

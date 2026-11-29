@@ -1,0 +1,73 @@
+# PostgreSQL + Patroni + a 3-member etcd on the db hosts. Shared settings
+# (pg_version, patroni_scope, ports, k3s_datastore_*) are in
+# roles/common/defaults/main.yml.
+#
+# Secrets, passed at run time (-e @secrets.yml), never in git:
+#   etcd_root_password, etcd_patroni_password   etcd users
+#   restapi_password                            Patroni REST API
+#   superuser_password, replication_password,
+#   rewind_password                             PostgreSQL roles Patroni uses
+#   k3s_datastore_password                      the k3s role (k3s_datastore_user)
+#   operator_password                           the ext-postgres-operator admin (optional)
+#   ntfy_token                                  if ntfy_url is set
+
+# This host's address, as the other members and the k3s servers reach it.
+patroni_address: "{{ ansible_host | default(inventory_hostname) }}"
+
+# Who may log in over TCP (SCRAM). The k3s servers and the cluster's nodes
+# (pods reach the datastore through the postgres-gateway) must be inside.
+# Required, e.g. [192.0.2.0/24].
+pg_hba_allowed_cidrs: []
+
+# Start Patroni. Set false to install and configure etcd and Patroni but leave
+# an existing PostgreSQL under its stock postgresql@<version>-main unit, for
+# taking over a running server (see the README, "Taking over an existing
+# PostgreSQL").
+patroni_start: true
+# Register a new cluster paused (no automatic failover until
+# `patronictl resume`). Use it when taking over a running server.
+patroni_bootstrap_pause: false
+
+# Parameters a brand-new cluster starts with (Patroni's bootstrap.dcs). Later
+# changes go through pg_parameters below.
+patroni_bootstrap_parameters:
+  max_connections: 100
+  shared_buffers: 1GB
+  # Enough WAL kept for a standby that was offline a while to catch up.
+  wal_keep_size: 2GB
+  wal_level: replica
+  wal_log_hints: "on"        # pg_rewind needs it
+  hot_standby: "on"
+  max_wal_senders: 10
+  max_replication_slots: 10
+
+# Parameters kept in line on the running cluster (patronictl edit-config).
+# Some need a restart of each member (patronictl restart).
+pg_parameters:
+  # kine (k3s) alone holds ~80 connections; apps get the rest.
+  max_connections: 200
+
+# Don't promote a standby more than this many bytes behind.
+patroni_maximum_lag_on_failover: 1048576
+# Stay primary when etcd is unreachable but every member's REST API answers
+# (keeps the cluster up through storage stalls that starve etcd).
+patroni_failsafe_mode: true
+
+# etcd timing. The defaults (100 ms / 1000 ms) are too tight for hosts on SD
+# cards or other storage that stalls for seconds.
+etcd_heartbeat_interval: 500
+etcd_election_timeout: 5000
+# etcd 3.4 refuses to start on arm64 without this.
+etcd_unsupported_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else '' }}"
+# Written once a host has joined the multi-member cluster. The first run
+# discards the package's default single-node member; this file marks that as
+# done. If you adopt hosts set up some other way, point this at their marker.
+etcd_cluster_marker: /var/lib/etcd/.balsa-cluster
+
+# Self-signed certificate PostgreSQL serves (Ubuntu's ssl-cert package).
+pg_ssl_cert_file: /etc/ssl/certs/ssl-cert-snakeoil.pem
+pg_ssl_key_file: /etc/ssl/private/ssl-cert-snakeoil.key
+
+# The ext-postgres-operator admin role (components/k3s-patroni). Created when
+# operator_password is passed.
+operator_role: k8s_dbadmin

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# helm lint the bootstrap chart (with each test config) and every balsa chart
+# under components/ (with the cluster config handed to it as .Values.balsa).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for cfg in tests/configs/*.yaml; do
+  helm lint --quiet charts/bootstrap -f "$cfg"
+done
+
+# The `balsa` values the bootstrap chart would pass: the full-featured test
+# config, merged over the bootstrap chart's defaults.
+globals=$(mktemp)
+trap 'rm -f "$globals"' EXIT
+python3 - "$globals" <<'EOF'
+import sys, yaml
+def merge(a, b):
+    for k, v in b.items():
+        a[k] = merge(a.get(k, {}), v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
+    return a
+d = merge(yaml.safe_load(open("charts/bootstrap/values.yaml")), yaml.safe_load(open("tests/configs/everything.yaml")))
+d.pop("components", None)
+yaml.safe_dump({"balsa": d}, open(sys.argv[1], "w"))
+EOF
+
+for chart in components/*/*/Chart.yaml; do
+  helm lint --quiet "$(dirname "$chart")" -f "$globals"
+done

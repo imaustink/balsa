@@ -1,0 +1,162 @@
+description: Prometheus, Alertmanager and Grafana (kube-prometheus-stack), tuned for k3s on small nodes, plus scrape targets and alert rules for the other components.
+enabled: true
+apps:
+  kube-prometheus-stack:
+    namespace: monitoring
+    chart:
+      repoURL: https://prometheus-community.github.io/helm-charts
+      name: kube-prometheus-stack
+      version: 94.2.0
+    releaseName: kps
+    defaults: components/monitoring/values/kube-prometheus-stack.yaml
+    # Hostnames, ingress, storage and sign-in follow the cluster config and the
+    # other components: Longhorn's longhorn-single StorageClass when longhorn
+    # is enabled, a Pocket ID sign-in for Grafana when pocket-id is, the
+    # oauth2-proxy sign-in in front of Prometheus and Alertmanager when
+    # oauth2-proxy is, and alerts to ntfy when ntfy is.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $on := dict }}
+      {{- range $n := list "longhorn" "pocket-id" "oauth2-proxy" "ntfy" }}
+      {{- $_ := set $on $n (include "balsa.enabled" (dict "root" $ "name" $n "entry" (index $cat $n | default dict))) }}
+      {{- end }}
+      {{- $d := .Values.domain }}
+      {{- $mw := "default-redirect-https@kubernetescrd,kube-system-lan-only@kubernetescrd" }}
+      {{- if index $on "oauth2-proxy" }}{{ $mw = printf "%s,oauth2-proxy-forward-auth@kubernetescrd" $mw }}{{ end }}
+      {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" $d) }}
+      prometheus:
+        ingress:
+          ingressClassName: {{ .Values.ingress.className }}
+          annotations:
+            traefik.ingress.kubernetes.io/router.middlewares: {{ $mw }}
+          hosts: [prometheus.{{ $d }}]
+          tls:
+            - secretName: prometheus-tls
+              hosts: [prometheus.{{ $d }}]
+        prometheusSpec:
+          externalUrl: https://prometheus.{{ $d }}
+          {{- if $on.longhorn }}
+          storageSpec:
+            volumeClaimTemplate:
+              spec:
+                storageClassName: longhorn-single
+          {{- end }}
+      alertmanager:
+        ingress:
+          ingressClassName: {{ .Values.ingress.className }}
+          annotations:
+            traefik.ingress.kubernetes.io/router.middlewares: {{ $mw }}
+          hosts: [alertmanager.{{ $d }}]
+          tls:
+            - secretName: alertmanager-tls
+              hosts: [alertmanager.{{ $d }}]
+        alertmanagerSpec:
+          externalUrl: https://alertmanager.{{ $d }}
+          {{- if $on.longhorn }}
+          storage:
+            volumeClaimTemplate:
+              spec:
+                storageClassName: longhorn-single
+          {{- end }}
+          {{- if $on.ntfy }}
+          # The ntfy token (ExternalSecret ntfy-alertmanager, monitoring-config),
+          # mounted at /etc/alertmanager/secrets/ntfy-alertmanager/.
+          secrets: [ntfy-alertmanager]
+          {{- end }}
+        {{- if $on.ntfy }}
+        config:
+          route:
+            receiver: ntfy
+            routes:
+              - receiver: "null"
+                matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+              - receiver: "null"
+                matchers: ['severity = "info"']
+              - receiver: ntfy-critical
+                matchers: ['severity = "critical"']
+          receivers:
+            - name: "null"
+            - name: ntfy
+              webhook_configs:
+                - url: http://ntfy-service.ntfy-system.svc.cluster.local/homelab-alerts?template=alertmanager
+                  send_resolved: true
+                  http_config:
+                    authorization:
+                      type: Bearer
+                      credentials_file: /etc/alertmanager/secrets/ntfy-alertmanager/token
+            - name: ntfy-critical
+              webhook_configs:
+                - url: http://ntfy-service.ntfy-system.svc.cluster.local/homelab-alerts?template=alertmanager&priority=high&tags=rotating_light
+                  send_resolved: true
+                  http_config:
+                    authorization:
+                      type: Bearer
+                      credentials_file: /etc/alertmanager/secrets/ntfy-alertmanager/token
+        {{- end }}
+      grafana:
+        ingress:
+          ingressClassName: {{ .Values.ingress.className }}
+          annotations:
+            cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer }}
+          hosts: [grafana.{{ $d }}]
+          tls:
+            - secretName: grafana-tls
+              hosts: [grafana.{{ $d }}]
+        grafana.ini:
+          server:
+            root_url: https://grafana.{{ $d }}
+          {{- if index $on "pocket-id" }}
+          auth:
+            disable_login_form: true
+          auth.generic_oauth:
+            enabled: true
+            auto_login: true
+            name: Pocket ID
+            client_id: grafana
+            scopes: openid email profile groups
+            auth_url: {{ $issuer }}/authorize
+            token_url: {{ $issuer }}/api/oidc/token
+            api_url: {{ $issuer }}/api/oidc/userinfo
+            use_pkce: true
+            login_attribute_path: preferred_username
+            name_attribute_path: name
+            groups_attribute_path: groups
+            allowed_groups: grafana-admins grafana-viewers
+            role_attribute_path: contains(groups[*], 'grafana-admins') && 'Admin' || 'Viewer'
+            allow_sign_up: true
+          {{- end }}
+        {{- if index $on "pocket-id" }}
+        envValueFrom:
+          GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
+            secretKeyRef:
+              name: grafana-oidc
+              key: client-secret
+        {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+  monitoring-config:
+    namespace: monitoring
+    path: components/monitoring/config
+    # Scrape targets and alert rules only for the components that are enabled.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $on := dict }}
+      {{- range $n := list "argocd" "longhorn" "cloudnative-pg" "ntfy" }}
+      {{- $_ := set $on $n (include "balsa.enabled" (dict "root" $ "name" $n "entry" (index $cat $n | default dict))) }}
+      {{- end }}
+      argocd:
+        enabled: {{ ternary true false (not (empty $on.argocd)) }}
+      longhorn:
+        enabled: {{ ternary true false (not (empty $on.longhorn)) }}
+      cloudnativePG:
+        enabled: {{ ternary true false (not (empty (index $on "cloudnative-pg"))) }}
+      ntfy:
+        enabled: {{ ternary true false (not (empty $on.ntfy)) }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }

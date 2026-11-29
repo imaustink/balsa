@@ -1,0 +1,34 @@
+{{- /*
+The root Application: Argo CD renders this chart, with the cluster config from
+the config repo, and gets every other Application from it. Rendered only for
+bootstrap.sh (--set renderRoot=true), which applies it once by hand. It is not
+part of its own output, so deleting the root never cascades from git.
+*/ -}}
+{{- if .Values.renderRoot }}
+{{- include "balsa.validate" (dict "root" $) }}
+{{- $V := .Values }}
+{{- $sources := list
+  (dict "repoURL" $V.balsa.repoURL "targetRevision" ($V.balsa.targetRevision | toString) "path" "charts/bootstrap"
+    "helm" (dict "valueFiles" (list (printf "$config/%s/cluster.yaml" (trimSuffix "/" $V.config.path)))))
+  (dict "repoURL" $V.config.repoURL "targetRevision" ($V.config.targetRevision | toString) "ref" "config") }}
+{{- $sources = concat $sources ($V.root.extraSources | default list) }}
+{{- $app := dict
+  "apiVersion" "argoproj.io/v1alpha1"
+  "kind" "Application"
+  "metadata" (dict "name" $V.root.name "namespace" $V.argocd.namespace)
+  "spec" (dict
+    "project" $V.argocd.project
+    "destination" (dict "server" $V.argocd.server "namespace" $V.argocd.namespace)
+    "sources" $sources
+    "syncPolicy" (dict "automated" (dict "prune" true "selfHeal" true))) }}
+{{ toYaml $app }}
+{{- $argocd := (include "balsa.catalog" . | fromYaml).argocd.apps.argocd }}
+# BALSA_ARGOCD_REPO={{ $argocd.chart.repoURL }}
+# BALSA_ARGOCD_CHART={{ $argocd.chart.name }}
+# BALSA_ARGOCD_VERSION={{ $argocd.chart.version }}
+# BALSA_ARGOCD_RELEASE={{ $argocd.releaseName | default "argocd" }}
+# BALSA_ARGOCD_NAMESPACE={{ $V.argocd.namespace }}
+# BALSA_ARGOCD_DEFAULTS={{ $argocd.defaults }}
+# BALSA_CONFIG_REPO={{ $V.config.repoURL }}
+# BALSA_CONFIG_PATH={{ trimSuffix "/" $V.config.path }}
+{{- end }}

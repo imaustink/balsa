@@ -1,0 +1,87 @@
+# Filled in by the bootstrap chart from the cluster config (secretStore, ...).
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+# Applied to every ExternalSecret below unless it sets its own.
+refreshInterval: 1h
+
+# The ClusterSecretStore every ExternalSecret reads from (named
+# balsa.secretStore.name): Vault's KV v2 engine, logged in to with Vault's
+# Kubernetes auth method as External Secrets' own ServiceAccount. The vault
+# component creates the role and serves TLS with the CA in vault/vault-tls.
+# ExternalSecrets name paths without the mount: remoteRef: { key: app/foo }.
+vault:
+  enabled: true
+  server: https://vault.vault.svc.cluster.local:8200
+  path: secret
+  caSecret: { name: vault-tls, namespace: vault, key: ca.crt }
+  auth:
+    mountPath: kubernetes
+    role: external-secrets
+    serviceAccount: { name: external-secrets, namespace: external-secrets }
+    audience: vault
+
+# The shared secret GitHub signs push webhooks to Argo CD with (the argocd
+# component refers to it as $argocd-github-webhook:secret). Without it, Argo
+# CD falls back to polling git every 3 minutes.
+argocdWebhook:
+  enabled: false
+  secretName: argocd-github-webhook
+  remoteKey: argocd/github-webhook
+
+# Argo CD credentials for private git repos, as a GitHub App. Each entry's
+# secret-store key holds githubAppID, githubAppInstallationID and
+# githubAppPrivateKey.
+#   - name: repo-homelab
+#     url: https://github.com/you/homelab
+#     remoteKey: argocd/repo-homelab
+argocdRepositories: []
+
+# S3 credentials for backups, copied into each namespace that backs up. The
+# secret-store key holds the properties access_key_id, secret_access_key,
+# endpoint and bucket. Each target lists its Secret keys and the property
+# each comes from, in order.
+backups:
+  remoteKey: backups/s3
+  targets:
+    # Longhorn's backup target (the longhorn component's backupTargetCredentialSecret).
+    - name: longhorn-backup-secret
+      namespace: longhorn-system
+      data:
+        - { secretKey: AWS_ACCESS_KEY_ID, property: access_key_id }
+        - { secretKey: AWS_SECRET_ACCESS_KEY, property: secret_access_key }
+        - { secretKey: AWS_ENDPOINTS, property: endpoint }
+    # Vault's nightly Raft snapshots (the vault component's snapshot.secretName).
+    - name: vault-snapshot-s3
+      namespace: vault
+      data:
+        - { secretKey: RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID, property: access_key_id }
+        - { secretKey: RCLONE_CONFIG_BACKUPS_SECRET_ACCESS_KEY, property: secret_access_key }
+        - { secretKey: RCLONE_CONFIG_BACKUPS_ENDPOINT, property: endpoint }
+        - { secretKey: BUCKET, property: bucket }
+    # CloudNativePG clusters' barmanObjectStore credentials: one per app
+    # namespace with a Postgres cluster.
+    #   - name: cnpg-backup-s3-creds
+    #     namespace: myapp
+    #     data:
+    #       - { secretKey: ACCESS_KEY_ID, property: access_key_id }
+    #       - { secretKey: ACCESS_SECRET_KEY, property: secret_access_key }
+
+# Pocket ID's secrets (the pocket-id component):
+#   ENCRYPTION_KEY  encrypts Pocket ID's database. It must never change.
+#   STATIC_API_KEY  the admin API key pocket-id-operator logs in with.
+pocketId:
+  enabled: true
+  secretName: pocket-id-secrets
+  namespace: pocket-id
+  remoteKey: pocket-id
+
+# Whole secret-store keys as Secrets (every property becomes a key), for
+# example AWS credentials files for in-cluster AWS clients:
+#   - name: external-dns-aws-credentials
+#     namespace: external-dns
+#     remoteKey: aws/external-dns
+extractSecrets: []
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

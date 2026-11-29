@@ -1,0 +1,5 @@
+apiVersion: v2
+name: ntfy
+description: ntfy (https://ntfy.sh), a push notification server, for balsa.
+type: application
+version: 0.1.0

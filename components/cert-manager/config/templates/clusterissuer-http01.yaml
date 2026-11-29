@@ -1,0 +1,16 @@
+{{- if .Values.http01.enabled }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.http01.name }}
+spec:
+  acme:
+    email: {{ required "acme.email is required" .Values.balsa.acme.email }}
+    server: {{ .Values.balsa.acme.server }}
+    privateKeySecretRef:
+      name: {{ .Values.http01.name }}
+    solvers:
+      - http01:
+          ingress:
+            class: {{ .Values.balsa.ingress.className }}
+{{- end }}

@@ -1,0 +1,66 @@
+- name: Packages
+  ansible.builtin.apt:
+    name: "{{ node_packages }}"
+    state: present
+    install_recommends: false
+
+- name: iSCSI daemon (socket-activated)
+  ansible.builtin.systemd:
+    name: iscsid.socket
+    enabled: true
+    state: started
+
+- name: Timezone
+  community.general.timezone:
+    name: "{{ node_timezone }}"
+
+- name: unattended-upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "{{ '1' if node_unattended_upgrades else '0' }}";
+      APT::Periodic::Unattended-Upgrade "{{ '1' if node_unattended_upgrades else '0' }}";
+
+- name: Kernel cmdline file
+  ansible.builtin.stat:
+    path: "{{ node_cmdline_file }}"
+  register: cmdline_file
+
+- name: Kernel cmdline flags
+  when: cmdline_file.stat.exists
+  block:
+    - name: Read the kernel cmdline
+      ansible.builtin.slurp:
+        src: "{{ node_cmdline_file }}"
+      register: cmdline_raw
+
+    - name: Add missing flags
+      vars:
+        current: "{{ cmdline_raw.content | b64decode | trim }}"
+        missing: "{{ node_cmdline_flags | reject('in', current.split(' ')) | list }}"
+      ansible.builtin.copy:
+        dest: "{{ node_cmdline_file }}"
+        content: "{{ ([current] + missing) | join(' ') }}\n"
+      when: missing | length > 0
+      register: cmdline
+
+    - name: Is k3s installed?
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s
+      register: k3s_bin
+      when: cmdline is changed
+
+    # Running node: leave the reboot to kured, in its maintenance window.
+    - name: Ask kured for a reboot
+      ansible.builtin.file:
+        path: /var/run/reboot-required
+        state: touch
+        mode: "0644"
+      when: cmdline is changed and k3s_bin.stat.exists
+
+    # New node: k3s won't start without the memory cgroup.
+    - name: Reboot a new node for the new cmdline
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: cmdline is changed and not k3s_bin.stat.exists

@@ -1,0 +1,31 @@
+description: CloudNativePG, the operator for app Postgres clusters, with the Barman Cloud plugin for backups to S3.
+enabled: true
+apps:
+  cloudnative-pg:
+    namespace: cnpg-system
+    chart:
+      repoURL: https://cloudnative-pg.github.io/charts
+      name: cloudnative-pg
+      version: 0.29.2
+    releaseName: cnpg
+    defaults: components/cloudnative-pg/values/cloudnative-pg.yaml
+    application:
+      spec:
+        syncPolicy:
+          # The chart owns the CRDs: never prune them (and every Cluster).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+  barman-cloud-plugin:
+    namespace: cnpg-system
+    chart:
+      repoURL: https://cloudnative-pg.github.io/charts
+      name: plugin-barman-cloud
+      version: 0.9.0
+    releaseName: barman-cloud
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

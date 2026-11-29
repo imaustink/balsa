@@ -1,0 +1,133 @@
+{{- $host := .Values.host | default (printf "ntfy.%s" .Values.balsa.domain) }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+  labels:
+    name: ntfy
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ntfy-data
+  namespace: {{ .Release.Namespace }}
+  {{- with .Values.persistence.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: configuration
+  namespace: {{ .Release.Namespace }}
+data:
+  server.yml: |
+    # Template: https://github.com/binwiederhier/ntfy/blob/main/server/server.yml
+    listen-http: ":80"
+    # log-level: trace
+    base-url: https://{{ $host }}
+    upstream-base-url: {{ .Values.config.upstreamBaseUrl }}
+    behind-proxy: true
+    auth-file: /var/lib/ntfy/user.db
+    auth-default-access: {{ .Values.config.authDefaultAccess }}
+    visitor-subscription-limit: {{ .Values.config.visitorSubscriptionLimit }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  # RWO volume: stop the old pod before starting the new one.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ntfy
+  template:
+    metadata:
+      labels:
+        app: ntfy
+    spec:
+      containers:
+      - name: ntfy
+        image: {{ .Values.image }}
+        args: ["serve"]
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        ports:
+        - containerPort: 80
+          name: http
+        volumeMounts:
+        - name: config
+          mountPath: "/etc/ntfy"
+          readOnly: true
+        - name: persistent-storage
+          mountPath: "/var/lib/ntfy"
+      volumes:
+        - name: config
+          configMap:
+            name: configuration
+        - name: persistent-storage
+          persistentVolumeClaim:
+            claimName: ntfy-data
+---
+# Alertmanager reaches it in-cluster at
+# http://ntfy-service.<namespace>.svc.cluster.local.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntfy-service
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: ntfy
+  type: {{ .Values.service.type }}
+  {{- with .Values.service.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  ports:
+    - name: {{ .Values.service.portName }}
+      protocol: TCP
+      port: 80
+      targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ntfy-ingress
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.balsa.ingress.clusterIssuer }}
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.balsa.ingress.className }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: ntfy-service
+              port:
+                number: 80
+  tls:
+    - secretName: ntfy-tls
+      hosts:
+        - {{ $host }}

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: k3s-config
+description: system-upgrade-controller Plans for k3s and the nodes' OS, and the Secret a new k3s node needs to join.
+type: application
+version: 0.1.0

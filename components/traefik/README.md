@@ -1,0 +1,39 @@
+# traefik
+
+k3s ships [Traefik](https://traefik.io) as its ingress controller. balsa
+keeps it and configures it, rather than installing another one.
+
+| App | What | Settings |
+| --- | --- | --- |
+| `traefik-config` | A `HelmChartConfig` for k3s's Traefik, and the shared middlewares | [`config/values.yaml`](config/values.yaml); yours in `<config.path>/traefik-config/values.yaml` |
+
+## What it sets
+
+- **Two replicas on different nodes**, with a PodDisruptionBudget, so a node
+  restart doesn't take every site down.
+- **`externalTrafficPolicy: Local`**, which keeps clients' real source
+  addresses. The `lan-only` middleware depends on it: with `Cluster`, every
+  request appears to come from a node address inside the LAN.
+- `helmChartConfig.loadBalancerIP` pins Traefik's IP (MetalLB), for example
+  the address your router forwards 80/443 to.
+- `helmChartConfig.valuesContent` replaces the generated values entirely, if
+  you need your own.
+
+## Middlewares
+
+| Reference | What |
+| --- | --- |
+| `default-redirect-https@kubernetescrd` | HTTP to HTTPS, permanent |
+| `kube-system-lan-only@kubernetescrd` | Allows only `network.lanCIDRs`, `network.podCIDR` and `lanOnly.extraSourceRanges` |
+
+**A LAN-only name needs `lan-only`.** Traefik routes by Host header, so if
+your router forwards 80/443 to Traefik, a name that only resolves on the LAN
+is still reachable from the internet by anyone who sends that Host header.
+Attach the middleware to every private Ingress:
+
+```yaml
+traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd,kube-system-lan-only@kubernetescrd
+```
+
+Requests from inside the LAN to your public address (hairpin NAT) arrive from
+the router's LAN address, so they're allowed.

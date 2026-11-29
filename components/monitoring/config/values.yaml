@@ -1,0 +1,73 @@
+# Filled in by the bootstrap chart from the cluster config (domain,
+# secretStore). See charts/bootstrap/values.yaml.
+balsa: {}
+
+# The `enabled` flags below are set by the bootstrap chart from which
+# components are enabled; `rules: false` keeps the scrape targets but drops
+# balsa's alert rules (to replace them with your own, e.g. in extraObjects).
+
+# Grafana's admin login: a secret store entry with properties admin-user and
+# admin-password.
+grafana:
+  adminSecret:
+    remoteKey: grafana/admin
+    refreshInterval: 1h
+
+# Argo CD sync failures and unhealthy apps (metrics from the argocd
+# component's application controller).
+argocd:
+  enabled: true
+  rules: true
+  # Applications to leave out, as a regex on the Application name (e.g.
+  # short-lived preview environments that break routinely): "preview-.*".
+  excludeApps: ""
+
+# Longhorn: longhorn-manager's metrics, a NetworkPolicy letting Prometheus
+# reach them, and volume health alerts (kured checks these before rebooting).
+longhorn:
+  enabled: true
+  rules: true
+
+# Every CloudNativePG instance in the cluster, and alerts for down instances,
+# standbys not streaming, lag, failing WAL archiving, missing backups and
+# filling volumes.
+cloudnativePG:
+  enabled: true
+  rules: true
+
+# Traefik (k3s-bundled): its metrics port isn't on the chart's Service, so a
+# Service exposes it for a ServiceMonitor. Needs the traefik component's
+# HelmChartConfig, which turns the metrics port on.
+traefik:
+  metrics: true
+
+# Alertmanager's token for ntfy (the ntfy component): a secret store entry
+# with property `token`, for an ntfy user that may write to the
+# homelab-alerts topic.
+ntfy:
+  enabled: false
+  remoteKey: ntfy/alertmanager
+  refreshInterval: 1h
+
+# The k3s datastore: a Patroni cluster with etcd, on hosts outside the cluster
+# (the optional k3s + Patroni setup). Prometheus scrapes Patroni's REST API,
+# etcd and node_exporter on each host by address; each target gets
+# instance=<name>.
+datastore:
+  enabled: false
+  rules: true
+  # - name: pg1
+  #   address: 192.0.2.11
+  hosts: []
+  ports:
+    patroni: 8008
+    etcd: 2379
+    nodeExporter: 9100
+  scrapeInterval: 30s
+  # Patroni cluster name (patronictl ... <scope>), used in alert text.
+  scope: k3s-datastore
+  # Alert when the nightly datastore backup is older than this many hours.
+  backupMaxAgeHours: 26
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

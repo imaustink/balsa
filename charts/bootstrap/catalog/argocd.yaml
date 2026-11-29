@@ -1,0 +1,37 @@
+description: Argo CD, managing itself. Sign-in with Pocket ID; no local admin.
+enabled: true
+apps:
+  argocd:
+    namespace: argocd
+    chart:
+      repoURL: https://argoproj.github.io/argo-helm
+      name: argo-cd
+      version: 10.20.0 # Argo CD v3.6.3
+    releaseName: argocd
+    defaults: components/argocd/values/argocd.yaml
+    values: |
+      {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" .Values.domain) }}
+      global:
+        domain: argocd.{{ .Values.domain }}
+      configs:
+        cm:
+          url: https://argocd.{{ .Values.domain }}
+          oidc.config: |
+            name: Pocket ID
+            issuer: {{ $issuer }}
+            clientID: argocd
+            clientSecret: $argocd-oidc:clientSecret
+            cliClientID: argocd-cli
+            requestedScopes: [openid, profile, email, groups]
+      server:
+        ingress:
+          ingressClassName: {{ .Values.ingress.className }}
+          annotations:
+            cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer }}
+    application:
+      spec:
+        # No resources-finalizer: deleting this Application must never
+        # uninstall Argo CD.
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [ServerSideApply=true]

@@ -1,0 +1,60 @@
+{{- if and .Values.dns01.enabled .Values.dns01.route53.iam.create }}
+{{- $iam := .Values.dns01.route53.iam }}
+# The policy cert-manager documents for Route 53:
+#   route53:GetChange               poll until the TXT record has propagated
+#   Change/ListResourceRecordSets   write and clean up _acme-challenge TXTs
+#   ListHostedZonesByName           find the zone
+apiVersion: iam.services.k8s.aws/v1alpha1
+kind: Policy
+metadata:
+  name: {{ $iam.policyName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: cert-manager
+    {{- with $iam.extraLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  name: {{ $iam.policyName }}
+  description: cert-manager Route53 DNS-01 challenges (Let's Encrypt wildcard certificates).
+  policyDocument: |
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": "route53:GetChange",
+          "Resource": "arn:aws:route53:::change/*"
+        },
+        {
+          "Effect": "Allow",
+          "Action": [
+            "route53:ChangeResourceRecordSets",
+            "route53:ListResourceRecordSets"
+          ],
+          "Resource": "arn:aws:route53:::hostedzone/*"
+        },
+        {
+          "Effect": "Allow",
+          "Action": "route53:ListHostedZonesByName",
+          "Resource": "*"
+        }
+      ]
+    }
+---
+apiVersion: iam.services.k8s.aws/v1alpha1
+kind: User
+metadata:
+  name: {{ $iam.userName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: cert-manager
+    {{- with $iam.extraLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  name: {{ $iam.userName }}
+  policyRefs:
+    - from:
+        name: {{ $iam.policyName }}
+{{- end }}

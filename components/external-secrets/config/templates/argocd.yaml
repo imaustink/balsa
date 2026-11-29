@@ -1,0 +1,55 @@
+{{- $ns := .Values.balsa.argocd.namespace }}
+{{- with .Values.argocdWebhook }}
+{{- if .enabled }}
+# The part-of label lets Argo CD resolve "$argocd-github-webhook:secret". If
+# this Secret is missing, Argo CD uses the reference string itself as the key.
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ .secretName }}
+  namespace: {{ $ns }}
+spec:
+  refreshInterval: {{ $.Values.refreshInterval }}
+  {{- include "esc.storeRef" $ | nindent 2 }}
+  target:
+    name: {{ .secretName }}
+    creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          app.kubernetes.io/part-of: argocd
+  data:
+    - secretKey: secret
+      remoteRef: { key: {{ .remoteKey }}, property: secret }
+{{- end }}
+{{- end }}
+{{- range .Values.argocdRepositories }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ .name }}
+  namespace: {{ $ns }}
+spec:
+  refreshInterval: {{ .refreshInterval | default $.Values.refreshInterval }}
+  {{- include "esc.storeRef" $ | nindent 2 }}
+  target:
+    name: {{ .name }}
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      metadata:
+        labels:
+          argocd.argoproj.io/secret-type: repository
+      data:
+        type: git
+        url: {{ .url }}
+        project: {{ .project | default $.Values.balsa.argocd.project }}
+        githubAppID: "{{ "{{" }} .githubAppID {{ "}}" }}"
+        githubAppInstallationID: "{{ "{{" }} .githubAppInstallationID {{ "}}" }}"
+        githubAppPrivateKey: "{{ "{{" }} .githubAppPrivateKey {{ "}}" }}"
+  dataFrom:
+    - extract:
+        key: {{ .remoteKey }}
+{{- end }}

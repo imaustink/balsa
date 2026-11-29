@@ -1,0 +1,45 @@
+# balsa's defaults for the zot chart (https://zotregistry.dev).
+# Your overrides: <config.path>/zot/values.yaml. You must set ingress.hosts,
+# ingress.tls and configFiles."config.json" there: see
+# components/zot/example-values.yaml.
+
+image:
+  tag: v2.1.23
+
+# The image store: a StatefulSet with a volume claim template.
+persistence: true
+pvc:
+  create: true
+  storage: 20Gi
+  storageClassName: longhorn
+
+service:
+  type: ClusterIP
+  port: 5000
+
+ingress:
+  enabled: true
+  className: traefik
+  pathtype: Prefix
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+
+# Secret files from the ExternalSecret zot-auth, mounted at /secret: htpasswd,
+# oidc-credentials.json, session-keys.json. See the README.
+externalSecrets:
+  - secretName: zot-auth
+    mountPath: /secret
+
+mountConfig: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 1Gi
+
+# The chart's helm-test pod isn't wanted under Argo CD.
+test:
+  enabled: false

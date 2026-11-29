@@ -1,0 +1,14 @@
+# balsa's defaults for the pocket-id-operator chart
+# (https://github.com/aclerici38/pocket-id-operator).
+# Your overrides: <config.path>/pocket-id-operator/values.yaml.
+
+# The PocketIDInstance is not created by the chart: the pocket-id-config app
+# creates one pointing at the Pocket ID the pocket-id app runs. The chart's
+# default instance would deploy a second Pocket ID.
+instance:
+  enabled: false
+
+operator:
+  # Otherwise the operator sets every client's logo to an icon URL guessed
+  # from the resource name, changing clients you only meant to adopt.
+  autoGenerateLogos: false

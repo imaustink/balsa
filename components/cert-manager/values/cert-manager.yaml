@@ -1,0 +1,9 @@
+# balsa's defaults for the cert-manager chart (https://cert-manager.io).
+# Your overrides: <config.path>/cert-manager/values.yaml in your config repo.
+#
+# cert-manager doesn't support skipping minor versions: upgrade one at a time.
+crds:
+  enabled: true
+  # Never delete the CRDs (and with them every Certificate) if the release is
+  # removed.
+  keep: true

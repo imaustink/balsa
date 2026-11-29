@@ -1,0 +1,12 @@
+description: A floating IP for the Kubernetes API across several k3s servers (ARP, control plane only).
+enabled: false
+apps:
+  kube-vip:
+    namespace: kube-system
+    path: components/kube-vip/chart
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+          retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

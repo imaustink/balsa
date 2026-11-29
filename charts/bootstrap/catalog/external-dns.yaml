@@ -1,0 +1,26 @@
+description: DNS records from DNSEndpoint resources, written to Route 53. Only records it owns are touched.
+enabled: true
+apps:
+  external-dns:
+    namespace: external-dns
+    chart:
+      repoURL: https://kubernetes-sigs.github.io/external-dns/
+      name: external-dns
+      version: 1.24.0
+    releaseName: external-dns
+    defaults: components/external-dns/values/external-dns.yaml
+    values: |
+      provider:
+        name: {{ .Values.dns.provider }}
+      domainFilters:
+        {{- toYaml (.Values.dns.zones | default (list .Values.domain)) | nindent 2 }}
+      env:
+        - name: AWS_DEFAULT_REGION
+          value: {{ .Values.dns.aws.region }}
+        - name: AWS_SHARED_CREDENTIALS_FILE
+          value: /.aws/credentials
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]

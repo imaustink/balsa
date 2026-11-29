@@ -1,0 +1,5 @@
+apiVersion: v2
+name: vault
+description: balsa's Vault, a Bank-Vaults Vault resource with its RBAC, UI Ingress and nightly Raft snapshots.
+type: application
+version: 0.1.0

@@ -1,0 +1,30 @@
+# Filled in by the bootstrap chart from the cluster config.
+balsa: {}
+
+# The Patroni members (the db hosts): a name for HAProxy's stats and the
+# address pods reach them on. Required.
+#   members:
+#     - { name: db-a, address: 192.0.2.11 }
+#     - { name: db-b, address: 192.0.2.12 }
+#     - { name: db-c, address: 192.0.2.13 }
+members: []
+postgresPort: 5432
+# Patroni's REST API; HAProxy asks it who is primary.
+patroniPort: 8008
+
+# The Service apps connect to: <service>.<namespace>.svc, port 5432 read-write
+# (the primary), 5433 read-only (the standbys, round robin).
+service: postgres
+createNamespace: true
+
+image: haproxy:3.2.26-alpine
+replicas: 2
+maxconn: 400
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }
+# Extra annotations on the pods. Change one to roll them.
+podAnnotations: {}
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

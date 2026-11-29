@@ -1,0 +1,10 @@
+description: ntfy push notifications at ntfy.<domain>. With it enabled, Alertmanager sends alerts to its homelab-alerts topic.
+enabled: false
+apps:
+  ntfy:
+    namespace: ntfy-system
+    path: components/ntfy/chart
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }

@@ -1,0 +1,29 @@
+# Longhorn volume health. kured also checks these before rebooting a node: a
+# degraded volume means a replica is missing or rebuilding, and rebooting
+# another node then could take the last healthy copy offline.
+#
+# longhorn_volume_robustness has one series per state (healthy, degraded,
+# faulted, unknown) and the current one is 1. "unknown" is a detached volume,
+# so it doesn't alert.
+groups:
+  - name: longhorn
+    rules:
+      - alert: LonghornVolumeDegraded
+        expr: max by (pvc_namespace, pvc, volume) (longhorn_volume_robustness{state="degraded"}) == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Longhorn: {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is degraded"
+          description: >-
+            Volume {{ $labels.volume }} is missing a replica (or rebuilding one)
+            for 10 minutes. kured won't reboot nodes until it's healthy. See
+            __LONGHORN_URL__.
+      - alert: LonghornVolumeFaulted
+        expr: max by (pvc_namespace, pvc, volume) (longhorn_volume_robustness{state="faulted"}) == 1
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Longhorn: {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is faulted"
+          description: >-
+            Volume {{ $labels.volume }} has no healthy replica: its workload
+            can't use it.

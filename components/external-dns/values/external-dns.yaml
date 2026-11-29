@@ -1,0 +1,50 @@
+# balsa's defaults for the external-dns chart
+# (https://kubernetes-sigs.github.io/external-dns/). Your overrides:
+# <config.path>/external-dns/values.yaml.
+#
+# The provider, zones (domainFilters) and region come from the cluster
+# config's `dns` (charts/bootstrap/catalog/external-dns.yaml).
+
+# ---- Sources -----------------------------------------------------------
+# Only DNSEndpoint resources. Records are declared, not inferred from
+# Ingresses: inferring them lets cert-manager's HTTP-01 solver Ingress produce
+# an A record that fights a wanted CNAME. external-dns.alpha.kubernetes.io/*
+# annotations on Ingresses do nothing.
+sources:
+  - crd
+
+# ---- Sync policy -------------------------------------------------------
+# sync: the zone follows the DNSEndpoints, including deletes. A record removed
+# from them is deleted from the zone. It only ever touches records it owns (a
+# matching <txtPrefix><type>-<name> TXT with its txtOwnerId); everything else
+# in the zone is left alone. To adopt a record made by hand, create its
+# ownership TXT first.
+policy: sync
+
+# ---- Registry (ownership tracking) ------------------------------------
+# Changing txtOwnerId on a running cluster orphans every record it owns.
+registry: txt
+txtOwnerId: balsa
+txtPrefix: _externaldns.
+
+# ---- AWS credentials ---------------------------------------------------
+# A shared credentials file in Secret external-dns-aws-credentials (key
+# `credentials`), for an IAM user that may change the zone's records. Create
+# it with an ExternalSecret from your secret store.
+extraVolumeMounts:
+  - name: aws-credentials
+    mountPath: /.aws
+    readOnly: true
+
+extraVolumes:
+  - name: aws-credentials
+    secret:
+      secretName: external-dns-aws-credentials
+
+# ---- Interval ----------------------------------------------------------
+interval: 1m
+triggerLoopOnEvent: true
+
+# ---- Logging -----------------------------------------------------------
+logLevel: info
+logFormat: text

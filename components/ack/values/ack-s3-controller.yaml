@@ -1,0 +1,31 @@
+# balsa's defaults for the ACK S3 controller chart
+# (https://aws-controllers-k8s.github.io/community/).
+# Your overrides: <config.path>/ack-s3-controller/values.yaml.
+
+aws:
+  region: us-east-1
+  # Static credentials (k3s, not EKS: no IRSA): the `credentials` key of this
+  # Secret, an AWS shared-credentials file. See the README.
+  credentials:
+    secretName: ack-aws-credentials
+    secretKey: credentials
+    profile: default
+
+serviceAccount:
+  create: true
+  name: ack-s3-controller
+  annotations: {}
+
+# Empty: watch every namespace, so apps declare buckets where they run.
+watchNamespace: ""
+
+log:
+  level: info
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi

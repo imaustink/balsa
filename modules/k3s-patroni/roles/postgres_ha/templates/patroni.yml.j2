@@ -1,0 +1,76 @@
+# Managed by balsa (modules/k3s-patroni, role postgres_ha).
+{% set members = groups[db_group] | map('extract', hostvars) | list %}
+scope: {{ patroni_scope }}
+namespace: /service/
+name: {{ inventory_hostname }}
+
+restapi:
+  listen: 0.0.0.0:{{ patroni_restapi_port }}
+  connect_address: {{ patroni_address }}:{{ patroni_restapi_port }}
+  authentication:
+    username: patroni
+    password: "{{ restapi_password }}"
+
+etcd3:
+  hosts: {% for m in members %}{{ m.patroni_address | default(m.ansible_host | default(m.inventory_hostname)) }}:{{ etcd_client_port }}{{ "," if not loop.last }}{% endfor %}
+
+  username: patroni
+  password: "{{ etcd_patroni_password }}"
+
+bootstrap:
+  # Applied only when the cluster is first registered in etcd; later changes
+  # go through `patronictl edit-config` (pg_parameters).
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: {{ patroni_maximum_lag_on_failover }}
+    failsafe_mode: {{ patroni_failsafe_mode | lower }}
+    pause: {{ patroni_bootstrap_pause | lower }}
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+{% for k, v in patroni_bootstrap_parameters.items() %}
+        {{ k }}: {{ v | to_json }}
+{% endfor %}
+
+postgresql:
+  listen: 0.0.0.0:{{ pg_port }}
+  connect_address: {{ patroni_address }}:{{ pg_port }}
+  # Patroni's own connections go over the socket (peer auth), not TCP.
+  use_unix_socket: true
+  data_dir: /var/lib/postgresql/{{ pg_version }}/main
+  config_dir: /etc/postgresql/{{ pg_version }}/main
+  bin_dir: /usr/lib/postgresql/{{ pg_version }}/bin
+  pgpass: /var/lib/postgresql/.pgpass_patroni
+  authentication:
+    superuser:
+      username: postgres
+      password: "{{ superuser_password }}"
+    replication:
+      username: replication
+      password: "{{ replication_password }}"
+    rewind:
+      username: rewind
+      password: "{{ rewind_password }}"
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+    ssl: "on"
+    ssl_cert_file: {{ pg_ssl_cert_file }}
+    ssl_key_file: {{ pg_ssl_key_file }}
+  pg_hba:
+    - local all postgres peer
+    - local all all peer
+{% for cidr in pg_hba_allowed_cidrs %}
+    - host all all {{ cidr }} scram-sha-256
+{% endfor %}
+    - host all all 127.0.0.1/32 scram-sha-256
+    - host all all ::1/128 scram-sha-256
+{% for m in members %}
+    - host replication replication {{ m.patroni_address | default(m.ansible_host | default(m.inventory_hostname)) }}/32 scram-sha-256
+{% endfor %}
+{% if ntfy_url %}
+  callbacks:
+    on_role_change: /usr/local/bin/patroni-notify
+{% endif %}

@@ -1,0 +1,21 @@
+description: k3s and OS upgrades as Kubernetes Plans, run by system-upgrade-controller, one node at a time. k3s-specific.
+enabled: false
+requires: [external-secrets]
+apps:
+  system-upgrade-controller:
+    namespace: system-upgrade
+    path: components/system-upgrade-controller/manifests
+    helm: false
+    application:
+      spec:
+        syncPolicy:
+          # Owns the Plan CRD: never prune it (and every Plan).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+  k3s-config:
+    namespace: kube-system
+    path: components/system-upgrade-controller/plans
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }

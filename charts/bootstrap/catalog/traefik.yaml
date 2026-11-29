@@ -1,0 +1,10 @@
+description: Configures k3s's bundled Traefik (replicas, source IPs, a LAN-only allowlist and an HTTPS redirect).
+enabled: true
+apps:
+  traefik-config:
+    namespace: kube-system
+    path: components/traefik/config
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }

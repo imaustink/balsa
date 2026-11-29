@@ -1,0 +1,28 @@
+# balsa's defaults for ext-postgres-operator (movetokube): databases and
+# credentials on the Patroni cluster from Postgres/PostgresUser resources.
+# Your overrides: <config.path>/ext-postgres-operator/values.yaml.
+postgres:
+  # The gateway's read-write port: always the current primary.
+  host: "postgres.postgres.svc.cluster.local:5432"
+  # TLS to PostgreSQL (Patroni's self-signed certificate, not verified).
+  uri_args: "sslmode=require"
+  # Plain mode, not "AWS". The admin role is not a superuser (CREATEDB
+  # CREATEROLE) and gets the privileges of every role it creates through its
+  # createrole_self_grant setting (modules/k3s-patroni). The AWS mode grants
+  # roles to the admin by hand and, on deletion, grants the admin to itself,
+  # which PostgreSQL 16+ refuses: a Postgres resource could never be deleted.
+  cloud_provider: ""
+  default_database: "postgres"
+
+# Admin credentials (properties username, password) from the secret store.
+# The store itself comes from the cluster config's secretStore.
+externalSecret:
+  remoteKey: postgres/operator
+  refreshInterval: 1h
+
+# Watch every namespace: apps declare their databases where they run.
+watchNamespace: ""
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }

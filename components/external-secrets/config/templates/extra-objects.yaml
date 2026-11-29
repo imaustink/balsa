@@ -1,0 +1,5 @@
+{{- /* Rendered as is (not as templates: ExternalSecret templates contain {{ }}). */ -}}
+{{- range .Values.extraObjects }}
+---
+{{ toYaml . }}
+{{- end }}

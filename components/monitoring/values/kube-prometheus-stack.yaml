@@ -1,0 +1,201 @@
+# balsa's defaults for the kube-prometheus-stack chart: Prometheus Operator,
+# Prometheus, Alertmanager, Grafana, node-exporter, kube-state-metrics, and the
+# standard Kubernetes alert rules and dashboards.
+# Your overrides: <config.path>/kube-prometheus-stack/values.yaml.
+#
+# Hostnames, ingress classes, storage class, Grafana's sign-in and alert
+# routing are derived from the cluster config (charts/bootstrap/catalog/
+# monitoring.yaml). The rest is tuned for k3s on small nodes with slow disks:
+# the settings that differ from the chart defaults keep write load down.
+
+crds:
+  enabled: true
+
+# --- k3s -------------------------------------------------------------------
+# k3s runs the controller-manager, scheduler, proxy and etcd inside the k3s
+# binary, with their metrics bound to localhost. The chart can't scrape them,
+# so they'd only produce permanent TargetDown alerts.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    windows: false
+
+# --- Prometheus --------------------------------------------------------------
+# https://prometheus.<domain>: LAN only (traefik's lan-only middleware), behind
+# an oauth2-proxy sign-in when that component is enabled. Prometheus has no
+# login of its own. The certificate comes over DNS-01: a LAN-only name can't
+# answer an HTTP-01 challenge from the internet.
+prometheus:
+  ingress:
+    enabled: true
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-dns01
+    paths: [/]
+    pathType: Prefix
+  prometheusSpec:
+    # Pick up every ServiceMonitor/PodMonitor/PrometheusRule/Probe in the
+    # cluster, not only ones labelled for this Helm release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    # 60s instead of 30s halves the TSDB write rate.
+    scrapeInterval: 60s
+    evaluationInterval: 60s
+    retention: 15d
+    retentionSize: 8GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 10Gi
+    resources:
+      requests: { cpu: 200m, memory: 1Gi }
+      limits: { memory: 2Gi }
+
+# --- Alertmanager ------------------------------------------------------------
+# https://alertmanager.<domain>: same access as Prometheus.
+alertmanager:
+  ingress:
+    enabled: true
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-dns01
+    paths: [/]
+    pathType: Prefix
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+  # Alerts go nowhere until a receiver is configured. With the ntfy component
+  # enabled they go to its homelab-alerts topic (critical as high priority,
+  # warning as normal, info nowhere). For anything else, set route.receiver,
+  # route.routes and receivers in your overrides.
+  #
+  # Setting `config` replaces the chart's whole default config, so its inhibit
+  # rules are copied here.
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace]
+      group_wait: 1m
+      group_interval: 10m
+      repeat_interval: 12h
+      routes:
+        # Watchdog always fires (it proves the pipeline works); InfoInhibitor
+        # only exists to suppress info alerts.
+        - receiver: "null"
+          matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+        - receiver: "null"
+          matchers: ['severity = "info"']
+    inhibit_rules:
+      - source_matchers: ['severity = "critical"']
+        target_matchers: ['severity =~ "warning|info"']
+        equal: [namespace, alertname]
+      - source_matchers: ['severity = "warning"']
+        target_matchers: ['severity = "info"']
+        equal: [namespace, alertname]
+      - source_matchers: ['alertname = "InfoInhibitor"']
+        target_matchers: ['severity = "info"']
+        equal: [namespace]
+      - target_matchers: ['alertname = "InfoInhibitor"']
+    receivers:
+      - name: "null"
+
+# --- Grafana -----------------------------------------------------------------
+grafana:
+  # Admin login from the secret store (ExternalSecret grafana-admin,
+  # monitoring-config). With the pocket-id component enabled, the UI only
+  # signs in through Pocket ID (groups grafana-admins / grafana-viewers); the
+  # admin password still works on the API.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # Stateless: datasources and dashboards are provisioned, so nothing needs a
+  # volume. Anything edited in the UI is lost on restart: export it instead.
+  persistence:
+    enabled: false
+  ingress:
+    enabled: true
+    annotations:
+      traefik.ingress.kubernetes.io/router.tls: "true"
+  grafana.ini:
+    analytics:
+      check_for_updates: false
+      reporting_enabled: false
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  # Dashboards from grafana.com, pinned by revision. The chart's own
+  # Kubernetes dashboards come in through the sidecar.
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: homelab
+          folder: Homelab
+          type: file
+          disableDeletion: true
+          editable: false
+          options:
+            path: /var/lib/grafana/dashboards/homelab
+  dashboards:
+    homelab:
+      node-exporter-full:
+        gnetId: 1860
+        revision: 46
+        datasource: Prometheus
+      longhorn:
+        gnetId: 13032
+        revision: 6
+        datasource:
+          - { name: DS_PROMETHEUS, value: Prometheus }
+      traefik:
+        gnetId: 17346
+        revision: 9
+        datasource:
+          - { name: DS_PROMETHEUS, value: Prometheus }
+      cloudnative-pg:
+        gnetId: 20417
+        revision: 4
+        datasource:
+          - { name: DS_PROMETHEUS, value: Prometheus }
+          - { name: DS_EXPRESSION, value: __expr__ }
+
+# --- Exporters ---------------------------------------------------------------
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 24Mi }
+    limits: { memory: 64Mi }
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+prometheusOperator:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }

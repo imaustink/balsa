@@ -1,0 +1,22 @@
+{{- include "balsa.validate" (dict "root" $) -}}
+{{- $catalog := include "balsa.catalog" . | fromYaml -}}
+{{- range $cname, $entry := $catalog }}
+{{- if include "balsa.enabled" (dict "root" $ "name" $cname "entry" $entry) }}
+{{- range $req := $entry.requires | default list }}
+{{- if not (hasKey $catalog $req) }}
+{{- fail (printf "catalog %s requires %s, which isn't in the catalog" $cname $req) }}
+{{- end }}
+{{- if not (include "balsa.enabled" (dict "root" $ "name" $req "entry" (index $catalog $req))) }}
+{{- fail (printf "component %s requires %s, which is disabled" $cname $req) }}
+{{- end }}
+{{- end }}
+{{- $user := index ($.Values.components | default dict) $cname | default dict }}
+{{- range $aname, $app := $entry.apps }}
+{{- $u := index ($user.apps | default dict) $aname | default dict }}
+{{- if or (not (hasKey $u "enabled")) $u.enabled }}
+---
+{{ include "balsa.application" (dict "root" $ "component" $cname "name" $aname "entry" $app "user" $u) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

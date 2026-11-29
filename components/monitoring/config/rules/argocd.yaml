@@ -1,0 +1,23 @@
+# Argo CD: a sync that failed, or an app that went unhealthy (warning).
+# The excluded apps and the Argo CD URL are filled in by templates/rules.yaml.
+groups:
+  - name: argocd
+    rules:
+      - alert: ArgoCDSyncFailed
+        expr: increase(argocd_app_sync_total{phase=~"Error|Failed"__EXCLUDE__}[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Argo CD: sync of {{ $labels.name }} failed"
+          description: >-
+            The last sync of {{ $labels.name }} ended {{ $labels.phase }}.
+            Argo CD won't retry the same revision on its own. See
+            __ARGOCD_URL__/applications/argocd/{{ $labels.name }}.
+      - alert: ArgoCDAppUnhealthy
+        expr: argocd_app_info{health_status=~"Degraded|Missing"__EXCLUDE__} == 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Argo CD: {{ $labels.name }} is {{ $labels.health_status }}"
+          description: >-
+            {{ $labels.name }} has been {{ $labels.health_status }} for 15
+            minutes. See __ARGOCD_URL__/applications/argocd/{{ $labels.name }}.

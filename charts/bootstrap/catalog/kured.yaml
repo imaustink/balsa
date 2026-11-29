@@ -1,0 +1,25 @@
+description: Reboots nodes that need it after OS updates, one at a time, in a night window, and only while no storage or database alert is firing.
+enabled: true
+apps:
+  kured:
+    namespace: kube-system
+    chart:
+      repoURL: https://kubereboot.github.io/charts
+      name: kured
+      version: 6.1.0
+    releaseName: kured
+    defaults: components/kured/values/kured.yaml
+    # The reboot window's time zone, and the alerts check when monitoring is
+    # enabled (without Prometheus, kured doesn't check alerts).
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      configuration:
+        timeZone: {{ .Values.timezone }}
+        {{- if include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+        prometheusUrl: http://kps-kube-prometheus-stack-prometheus.monitoring.svc:9090
+        {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [ServerSideApply=true]

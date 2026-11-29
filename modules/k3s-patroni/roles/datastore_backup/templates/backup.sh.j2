@@ -1,0 +1,43 @@
+#!/bin/bash
+# Dump the k3s datastore (database {{ k3s_datastore_db }}) and the cluster's
+# roles, upload both, keep the newest $KEEP of each. Managed by balsa
+# (modules/k3s-patroni, role datastore_backup).
+set -euo pipefail
+. /etc/k3s-datastore-backup/env
+# Only the writable primary backs up; standbys and a read-only host skip.
+role=$(runuser -u postgres -- psql -tAc "select case when pg_is_in_recovery() then 'standby' when current_setting('default_transaction_read_only') = 'on' then 'read-only' else 'primary' end" 2>/dev/null || echo unreachable)
+if [ "$role" != primary ]; then echo "$(hostname) is $role; the primary takes the backup"; exit 0; fi
+export RCLONE_CONFIG=/etc/k3s-datastore-backup/rclone.conf
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+tmp=$(mktemp -d /var/tmp/k3s-datastore-backup.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+chown postgres "$tmp"
+
+runuser -u postgres -- pg_dump -Fc -d "$DB" -f "$tmp/$DB.pgdump"
+# Sanity check: the dump must contain kine's table data (k3s's state).
+pg_restore -l "$tmp/$DB.pgdump" | grep -q 'TABLE DATA public kine '
+runuser -u postgres -- pg_dumpall --globals-only > "$tmp/globals.sql"
+
+rclone copyto "$tmp/$DB.pgdump" "s3:$BUCKET/$PREFIX/$DB-$ts.pgdump"
+rclone copyto "$tmp/globals.sql" "s3:$BUCKET/$PREFIX/globals-$ts.sql"
+echo "uploaded $PREFIX/$DB-$ts.pgdump ($(stat -c %s "$tmp/$DB.pgdump") bytes) and globals-$ts.sql"
+
+for kind in "$DB" globals; do
+  rclone lsf "s3:$BUCKET/$PREFIX/" --files-only | grep "^$kind-" | sort -r | tail -n +$((KEEP + 1)) \
+    | while read -r old; do rclone deletefile "s3:$BUCKET/$PREFIX/$old" && echo "pruned $old"; done
+done
+
+# Time of this success for Prometheus (node_exporter's textfile collector, role
+# db_monitoring). Alert when no host has a recent one.
+prom=/var/lib/prometheus/node-exporter
+if [ -d "$prom" ]; then
+  printf '%s\n' \
+    '# HELP k3s_datastore_backup_last_success_timestamp_seconds When the last k3s datastore backup was uploaded.' \
+    '# TYPE k3s_datastore_backup_last_success_timestamp_seconds gauge' \
+    "k3s_datastore_backup_last_success_timestamp_seconds $(date +%s)" \
+    '# HELP k3s_datastore_backup_size_bytes Size of the last uploaded dump.' \
+    '# TYPE k3s_datastore_backup_size_bytes gauge' \
+    "k3s_datastore_backup_size_bytes $(stat -c %s "$tmp/$DB.pgdump")" \
+    > "$prom/k3s_datastore_backup.prom.tmp"
+  mv "$prom/k3s_datastore_backup.prom.tmp" "$prom/k3s_datastore_backup.prom"
+fi

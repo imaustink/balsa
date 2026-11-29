@@ -1,0 +1,49 @@
+# Filled in by the bootstrap chart from the cluster config (secretStore).
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+# Never change a Plan (or let Argo CD sync a change to one) while its Job is
+# running: system-upgrade-controller re-renders the Job and kills the pod,
+# possibly in the middle of dpkg.
+
+# k3s-bootstrap (kube-system): what a new node needs to join, synced from the
+# secret store so node provisioning can read it with kubectl.
+bootstrapSecret:
+  enabled: true
+  name: k3s-bootstrap
+  refreshInterval: 1h
+  data:
+    - { secretKey: token, remoteKey: k3s/join-token, property: token }
+    # With an external datastore (the k3s-patroni module), add:
+    # - { secretKey: datastore-endpoint, remoteKey: k3s/datastore, property: endpoint }
+
+# k3s upgrades: server-plan (control-plane nodes, one at a time), then
+# agent-plan (everyone else, after the servers). Off by default: many people
+# prefer to apply these by hand, as an upgrade is a deliberate act.
+k3sUpgrade:
+  enabled: false
+  version: ""            # e.g. v1.34.2+k3s1, required when enabled
+  image: rancher/k3s-upgrade
+  # Extra tolerations for agent-plan, for tainted nodes that should still be
+  # upgraded.
+  agentTolerations: []
+
+# OS package upgrades (apt dist-upgrade) for Ubuntu/Debian nodes, one node at a
+# time, cordoned while apt runs. Never reboots: a node that needs one gets
+# /run/reboot-required and kured reboots it in its maintenance window.
+# Change `run` to roll an upgrade across the nodes (the Plan's Secret changes,
+# so the Plan runs again).
+nodesOs:
+  enabled: true
+  run: "1"
+  # The ubuntu image tag the Job runs (it chroots into the host).
+  version: noble
+  # The controller's default Job deadline is 15 minutes; a dist-upgrade on a
+  # slow node can take longer.
+  jobActiveDeadlineSecs: 3600
+  nodeSelector:
+    matchExpressions:
+      - { key: kubernetes.io/os, operator: In, values: [linux] }
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

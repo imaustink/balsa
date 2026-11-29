@@ -1,0 +1,9 @@
+# balsa's defaults for the CloudNativePG operator chart
+# (https://cloudnative-pg.io). Your overrides:
+# <config.path>/cloudnative-pg/values.yaml in your config repo.
+config:
+  data:
+    # Upgrade the instance manager inside running Postgres pods instead of
+    # restarting every pod on each operator upgrade. Each restart remounts the
+    # instance's volume, which is when slow disks are most likely to fail.
+    ENABLE_INSTANCE_MANAGER_INPLACE_UPDATES: "true"

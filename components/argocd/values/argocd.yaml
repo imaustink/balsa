@@ -1,0 +1,73 @@
+# balsa's defaults for the argo-cd chart (https://argoproj.github.io/argo-helm).
+# Your overrides: <config.path>/argocd/values.yaml in your config repo.
+#
+# Set from the cluster config by the catalog (charts/bootstrap/catalog/argocd.yaml):
+# the hostname argocd.<domain>, the OIDC issuer (sso.issuer, default
+# https://pocket-id.<domain>), the ingress class and ClusterIssuer.
+
+global:
+  # Chart 10.0 turned NetworkPolicies on by default. Off until they've been
+  # checked against k3s's network policy controller and the ingress path.
+  networkPolicy:
+    create: false
+
+configs:
+  cm:
+    # Pocket ID only (the pocket-id component creates the argocd and
+    # argocd-cli clients and writes the client secret to argocd/argocd-oidc).
+    # Break-glass when Pocket ID is down: kubectl, or set this to true for the
+    # duration.
+    admin.enabled: false
+    # Track owned objects by annotation, not the app.kubernetes.io/instance
+    # label that Helm charts also set.
+    application.resourceTrackingMethod: annotation
+    exec.enabled: false
+    statusbadge.enabled: false
+  params:
+    # TLS ends at the ingress controller; argocd-server speaks plain HTTP behind it.
+    server.insecure: true
+    # Lets ApplicationSets create AND delete the Applications they generate.
+    applicationsetcontroller.policy: sync
+  rbac:
+    # Roles come from the Pocket ID groups claim. Only members of these groups
+    # can sign in at all (the client is restricted to them).
+    policy.default: role:readonly
+    scopes: "[groups]"
+    policy.csv: |
+      g, argocd-admins, role:admin
+      g, argocd-viewers, role:readonly
+
+dex:
+  enabled: false
+
+# Application controller metrics, scraped through the ServiceMonitor (needs the
+# monitoring component's CRDs).
+controller:
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+server:
+  ingress:
+    enabled: true
+    # Certificate from cert-manager's ingress-shim (cluster issuer set from the
+    # cluster config), in Secret argocd-server-tls.
+    tls: true
+    annotations:
+      traefik.ingress.kubernetes.io/router.tls: "true"
+      traefik.ingress.kubernetes.io/router.middlewares: argocd-argocd-server-headers@kubernetescrd
+
+# X-Forwarded-Proto so argocd-server builds https:// URLs, plus HSTS.
+extraObjects:
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: argocd-server-headers
+      namespace: argocd
+    spec:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+        customResponseHeaders:
+          Strict-Transport-Security: max-age=31536000

@@ -1,0 +1,35 @@
+balsa: {}
+
+# Address pools LoadBalancer Services get IPs from. Pick a range outside your
+# router's DHCP range.
+pools:
+  - name: default-pool
+    addresses: []        # required, e.g. [192.0.2.200-192.0.2.249]
+    autoAssign: true
+    avoidBuggyIPs: false
+
+# L2: answer ARP for the pool's IPs from one node. Works on any flat LAN; the
+# IPs must be inside the LAN's subnet.
+l2:
+  enabled: true
+  name: default
+  pools: [default-pool]
+
+# BGP: every speaker peers with your router and advertises a /32 per IP it can
+# serve. The router's side is configured on the router (keep ASNs and the hold
+# time in step with it). L2 and BGP can run side by side during a move.
+bgp:
+  enabled: false
+  # Each peer: name plus a BGPPeer spec, e.g.
+  #   - name: router
+  #     myASN: 64513
+  #     peerASN: 64512
+  #     peerAddress: 192.0.2.1
+  #     holdTime: 30s
+  peers: []
+  advertisement:
+    name: default
+    pools: [default-pool]
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

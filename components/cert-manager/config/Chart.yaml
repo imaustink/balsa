@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cert-manager-config
+description: balsa's ClusterIssuers for cert-manager, and the Route 53 credentials DNS-01 needs.
+type: application
+version: 0.1.0

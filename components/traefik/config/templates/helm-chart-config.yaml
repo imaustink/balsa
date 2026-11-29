@@ -1,0 +1,20 @@
+{{- with .Values.helmChartConfig }}
+{{- if .enabled }}
+{{- $values := deepCopy .values }}
+{{- if .loadBalancerIP }}
+{{- $values = mustMergeOverwrite $values (dict "service" (dict "annotations" (dict "metallb.io/loadBalancerIPs" .loadBalancerIP))) }}
+{{- end }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    {{- if .valuesContent }}
+    {{- .valuesContent | nindent 4 }}
+    {{- else }}
+    {{- toYaml $values | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}

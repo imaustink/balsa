@@ -1,0 +1,157 @@
+# Installed on every db host; at run time only the writable primary dumps, so a
+# failover needs no change here.
+- name: Check required settings and secrets were passed
+  ansible.builtin.assert:
+    that:
+      - backup_s3_endpoint | length > 0
+      - backup_bucket | length > 0
+      - backup_s3_access_key_id is defined
+      - backup_s3_secret_access_key is defined
+      - not ntfy_url or ntfy_token is defined
+    fail_msg: "Set backup_s3_endpoint and backup_bucket; pass the S3 keys (and ntfy_token if ntfy_url is set)."
+  no_log: true
+
+- name: Install unzip and curl
+  ansible.builtin.apt:
+    name: [unzip, curl]
+    state: present
+
+- name: Check installed rclone version
+  ansible.builtin.command: /usr/local/bin/rclone version
+  register: rclone_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install rclone {{ rclone_version }} (official release, checksum-verified)
+  when: ("v" + rclone_version) not in (rclone_installed.stdout | default(""))
+  vars:
+    rclone_zip: "rclone-v{{ rclone_version }}-linux-{{ rclone_arch }}.zip"
+    rclone_dir: "rclone-v{{ rclone_version }}-linux-{{ rclone_arch }}"
+  block:
+    - name: Download rclone and its checksums
+      ansible.builtin.get_url:
+        url: "https://downloads.rclone.org/v{{ rclone_version }}/{{ item }}"
+        dest: "/tmp/{{ item }}"
+        mode: "0644"
+      loop: ["{{ rclone_zip }}", SHA256SUMS]
+    - name: Verify checksum
+      ansible.builtin.shell: cd /tmp && grep " {{ rclone_zip }}$" SHA256SUMS | sha256sum -c -
+      changed_when: false
+    - name: Unpack and install
+      ansible.builtin.shell: |
+        set -e
+        cd /tmp && rm -rf {{ rclone_dir }}
+        unzip -q -o {{ rclone_zip }}
+        install -m 0755 {{ rclone_dir }}/rclone /usr/local/bin/rclone
+        rm -rf {{ rclone_dir }} {{ rclone_zip }} SHA256SUMS
+      args:
+        executable: /bin/bash
+
+- name: Config directory (root only)
+  ansible.builtin.file:
+    path: /etc/k3s-datastore-backup
+    state: directory
+    mode: "0700"
+    owner: root
+    group: root
+
+- name: rclone config
+  ansible.builtin.copy:
+    dest: /etc/k3s-datastore-backup/rclone.conf
+    mode: "0600"
+    content: |
+      [s3]
+      type = s3
+      provider = {{ backup_s3_provider }}
+      access_key_id = {{ backup_s3_access_key_id }}
+      secret_access_key = {{ backup_s3_secret_access_key }}
+      endpoint = {{ backup_s3_endpoint }}
+      {% if backup_s3_region %}region = {{ backup_s3_region }}{% endif %}
+
+      no_check_bucket = true
+  no_log: true
+
+- name: Environment for the backup and failure-notification units
+  ansible.builtin.copy:
+    dest: /etc/k3s-datastore-backup/env
+    mode: "0600"
+    content: |
+      DB={{ k3s_datastore_db }}
+      BUCKET={{ backup_bucket }}
+      PREFIX={{ backup_prefix }}
+      KEEP={{ backup_keep }}
+      NTFY_URL={{ ntfy_url }}
+      NTFY_RESOLVE={{ ntfy_resolve }}
+      NTFY_TOKEN={{ ntfy_token | default('') }}
+  no_log: true
+
+- name: Backup script
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: /usr/local/sbin/k3s-datastore-backup
+    mode: "0750"
+
+- name: Failure notification script
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/k3s-datastore-backup-failed
+    mode: "0750"
+    content: |
+      #!/bin/bash
+      . /etc/k3s-datastore-backup/env
+      [ -n "$NTFY_URL" ] || exit 0
+      curl -fsS --max-time 20 ${NTFY_RESOLVE:+--resolve "$NTFY_RESOLVE"} \
+        -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: k3s datastore backup FAILED on $(hostname)" \
+        -H "Priority: high" -H "Tags: rotating_light" \
+        -d "The nightly pg_dump of the k3s datastore did not complete. Check: journalctl -u k3s-datastore-backup" \
+        "$NTFY_URL" >/dev/null
+
+- name: systemd units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: k3s-datastore-backup.service
+      content: |
+        [Unit]
+        Description=Back up the k3s datastore (PostgreSQL database {{ k3s_datastore_db }})
+        After=patroni.service network-online.target
+        Wants=network-online.target
+        OnFailure=k3s-datastore-backup-failed.service
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/k3s-datastore-backup
+        Nice=10
+        IOSchedulingClass=idle
+    - name: k3s-datastore-backup-failed.service
+      content: |
+        [Unit]
+        Description=Notify that the k3s datastore backup failed
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/k3s-datastore-backup-failed
+    - name: k3s-datastore-backup.timer
+      content: |
+        [Unit]
+        Description=Nightly k3s datastore backup
+
+        [Timer]
+        OnCalendar={{ backup_schedule }}
+        Persistent=true
+        RandomizedDelaySec=5m
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: units
+
+- name: Reload systemd and enable the timer
+  ansible.builtin.systemd:
+    name: k3s-datastore-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ units.changed }}"

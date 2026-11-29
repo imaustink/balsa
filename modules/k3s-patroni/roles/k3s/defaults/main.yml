@@ -1,0 +1,38 @@
+# k3s servers on the external datastore, and agents. Installs k3s only where
+# /usr/local/bin/k3s is missing; on existing servers it checks their flags
+# against k3s_server_flags. Upgrades belong to system-upgrade-controller, not
+# this role.
+#
+# Secrets (never in git), first match wins:
+#   1. k3s_token / k3s_datastore_endpoint passed with -e, or K3S_TOKEN /
+#      K3S_DATASTORE_ENDPOINT in the environment;
+#   2. the Secret k3s_bootstrap_secret in the running cluster (keys `token`,
+#      `datastore-endpoint`), read with kubectl: the normal path for adding a
+#      node to a running cluster.
+# For a new cluster, make a token (openssl rand -hex 32) and build the endpoint
+# (see the README).
+
+k3s_version: v1.37.2+k3s1    # keep in step with your upgrade Plans
+
+# The server that starts the cluster; the others fetch the CA from it on first
+# start. With an external datastore they all read the same state.
+k3s_first_server: "{{ groups[k3s_server_group][0] }}"
+k3s_first_server_url: "https://{{ hostvars[k3s_first_server].ansible_host | default(k3s_first_server) }}:6443"
+# What agents join through: a load-balanced API address (kube-vip) if you have
+# one, else the first server.
+k3s_api_url: "{{ k3s_first_server_url }}"
+
+# Extra names/addresses in the API certificate (an API VIP, a DNS name).
+k3s_tls_sans: []
+# Every server's flags. Secrets never go here (they're passed through the
+# environment and land in k3s.service.env).
+k3s_server_flags:
+  - --write-kubeconfig-mode 644
+  # MetalLB replaces ServiceLB; Longhorn replaces local-path storage.
+  - --disable servicelb
+  - --disable local-storage
+  - --disable-cloud-controller
+
+# Where to find the secrets in a running cluster.
+k3s_bootstrap_secret: kube-system/k3s-bootstrap
+k3s_kubectl_context: ""      # kubectl --context; empty: the current one

@@ -1,0 +1,19 @@
+description: zot, a small OCI container registry with a web UI and Pocket ID sign-in. Optional.
+enabled: false
+requires: [cert-manager]
+apps:
+  zot:
+    namespace: zot
+    chart:
+      repoURL: https://zotregistry.dev/helm-charts
+      name: zot
+      version: 0.1.135
+    releaseName: zot
+    defaults: components/zot/values/zot.yaml
+    application:
+      spec:
+        syncPolicy:
+          # Holds the image store volume.
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

@@ -1,0 +1,57 @@
+# What the Vault pods (the bank-vaults unsealer and configurer sidecars) need:
+# read/write Secrets here (the unseal keys), update their own Pod (the
+# active/standby labels the Service selects), and token review, so Vault's
+# Kubernetes auth method can verify clients' ServiceAccount tokens.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["*"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vault
+subjects:
+  - kind: ServiceAccount
+    name: vault
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vault-auth-delegator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: vault
+    namespace: {{ .Release.Namespace }}
+---
+# Identity for people and scripts (the ops role). No Kubernetes permissions;
+# its only use is a short-lived token for Vault's Kubernetes auth.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.ops.name }}
+  namespace: {{ .Release.Namespace }}

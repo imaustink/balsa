@@ -1,0 +1,29 @@
+# Settings shared by every role in the module. Override them in your
+# inventory's group_vars/all.yml (or with -e).
+
+# ---- Datastore ---------------------------------------------------------
+# The inventory group of db hosts, and the address each is reached on.
+db_group: dbs
+pg_version: 17
+pg_port: 5432
+# Patroni's cluster name (and the etcd cluster token).
+patroni_scope: k3s-datastore
+patroni_restapi_port: 8008
+etcd_client_port: 2379
+
+# The database k3s keeps all cluster state in (through kine), and its owner.
+k3s_datastore_db: kubernetes
+k3s_datastore_user: k3s
+
+# ---- k3s ---------------------------------------------------------------
+k3s_server_group: k3s_servers
+k3s_agent_group: k3s_agents
+k3s_cluster_group: k3s_cluster
+
+# ---- Notifications -----------------------------------------------------
+# Patroni role changes and failed backups post to an ntfy topic. Empty: off.
+ntfy_url: ""                 # e.g. https://ntfy.example.com/cluster-alerts
+# Optional curl --resolve (host:port:address), to reach ntfy directly on the
+# LAN when its name resolves to a public address (no NAT hairpinning needed).
+ntfy_resolve: ""
+# ntfy_token: pass at run time (-e), never in git.

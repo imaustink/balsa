@@ -1,0 +1,6 @@
+# Everything, in order: the datastore, then k3s.
+- name: Datastore
+  ansible.builtin.import_playbook: datastore.yml
+
+- name: k3s
+  ansible.builtin.import_playbook: k3s.yml

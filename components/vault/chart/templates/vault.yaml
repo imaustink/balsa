@@ -1,0 +1,184 @@
+{{- $ns := .Release.Namespace }}
+{{- $issuer := .Values.balsa.sso.issuer | default (printf "https://pocket-id.%s" .Values.balsa.domain) }}
+{{- $host := .Values.ui.host | default (printf "vault.%s" .Values.balsa.domain) }}
+# Everything under externalConfig (policies, auth, secret engines) is applied
+# by the bank-vaults configurer and kept in sync. Secret values are not here:
+# write them with `vault kv put`.
+apiVersion: vault.banzaicloud.com/v1alpha1
+kind: Vault
+metadata:
+  name: vault
+  namespace: {{ $ns }}
+spec:
+  size: {{ .Values.size }}
+  image: {{ .Values.image }}
+  bankVaultsImage: {{ .Values.bankVaultsImage }}
+  serviceAccount: vault
+  serviceType: ClusterIP
+  podAntiAffinity: {{ .Values.podAntiAffinity }}
+  serviceRegistrationEnabled: true
+  statsdDisabled: true
+  veleroEnabled: false
+
+  volumeClaimTemplates:
+    - metadata:
+        name: vault-raft
+      spec:
+        storageClassName: {{ .Values.storage.className }}
+        accessModes: [ReadWriteOnce]
+        volumeMode: Filesystem
+        resources:
+          requests:
+            storage: {{ .Values.storage.size }}
+  volumeMounts:
+    - name: vault-raft
+      mountPath: /vault/file
+
+  # The operator's default liveness probe treats "not initialized" (501) and
+  # "sealed" (503) as dead, with a 1s timeout and no startup grace. On slow
+  # hardware that can kill Vault in the middle of `vault operator init`, after
+  # it generated the keys but before the unsealer stored them. These codes make
+  # liveness mean "the process answers"; readiness still keeps a sealed pod out
+  # of the Service.
+  vaultContainerSpec:
+    name: vault
+    livenessProbe:
+      httpGet:
+        path: /v1/sys/health?standbyok=true&uninitcode=204&sealedcode=204
+        port: api-port
+        scheme: HTTPS
+      initialDelaySeconds: 30
+      periodSeconds: 15
+      timeoutSeconds: 5
+      failureThreshold: 6
+  {{- if .Values.oidc.enabled }}
+
+  # The OIDC client secret, substituted into externalConfig by the configurer.
+  # Optional, so the configurer starts before it exists.
+  envsConfig:
+    - name: OIDC_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: {{ .Values.oidc.clientSecretName }}
+          key: client-secret
+          optional: true
+  {{- end }}
+
+  resources:
+    vault:
+      {{- toYaml .Values.resources | nindent 6 }}
+
+  unsealConfig:
+    options:
+      preFlightChecks: true
+      storeRootToken: true
+      secretShares: {{ .Values.unseal.secretShares }}
+      secretThreshold: {{ .Values.unseal.secretThreshold }}
+    kubernetes:
+      secretNamespace: {{ $ns }}
+      secretName: {{ .Values.unseal.secretName }}
+
+  config:
+    disable_mlock: true
+    ui: true
+    storage:
+      raft:
+        path: /vault/file
+    listener:
+      tcp:
+        address: "0.0.0.0:8200"
+        tls_cert_file: /vault/tls/server.crt
+        tls_key_file: /vault/tls/server.key
+    api_addr: https://vault.{{ $ns }}:8200
+    cluster_addr: "https://${.Env.POD_NAME}:8201"
+
+  externalConfig:
+    secrets:
+      - path: {{ .Values.kv.path }}
+        type: kv
+        description: {{ .Values.kv.description }}
+        options:
+          version: 2
+    policies:
+      - name: {{ .Values.externalSecrets.role }}
+        rules: |
+          path "{{ .Values.kv.path }}/data/*" {
+            capabilities = ["read"]
+          }
+          path "{{ .Values.kv.path }}/metadata/*" {
+            capabilities = ["read", "list"]
+          }
+      - name: {{ .Values.ops.name }}
+        rules: |
+          path "{{ .Values.kv.path }}/data/*" {
+            capabilities = ["create", "read", "update", "patch"]
+          }
+          path "{{ .Values.kv.path }}/metadata/*" {
+            capabilities = ["read", "list"]
+          }
+      {{- if .Values.snapshot.enabled }}
+      - name: vault-snapshot
+        rules: |
+          path "sys/storage/raft/snapshot" {
+            capabilities = ["read"]
+          }
+      {{- end }}
+      {{- with .Values.extraPolicies }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+    auth:
+      - type: kubernetes
+        roles:
+          - name: {{ .Values.externalSecrets.role }}
+            bound_service_account_names: [{{ .Values.externalSecrets.serviceAccount | quote }}]
+            bound_service_account_namespaces: [{{ .Values.externalSecrets.namespace | quote }}]
+            audience: vault
+            policies: [{{ .Values.externalSecrets.role | quote }}]
+            ttl: 1h
+          - name: {{ .Values.ops.name }}
+            bound_service_account_names: [{{ .Values.ops.name | quote }}]
+            bound_service_account_namespaces: [{{ $ns | quote }}]
+            audience: vault
+            policies: [{{ .Values.ops.name | quote }}]
+            ttl: {{ .Values.ops.ttl }}
+            max_ttl: {{ .Values.ops.maxTTL }}
+          {{- if .Values.snapshot.enabled }}
+          - name: vault-snapshot
+            bound_service_account_names: ["vault-snapshot"]
+            bound_service_account_namespaces: [{{ $ns | quote }}]
+            audience: vault
+            policies: ["vault-snapshot"]
+            ttl: 15m
+          {{- end }}
+          {{- with .Values.extraKubernetesRoles }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+      {{- if .Values.oidc.enabled }}
+      - type: oidc
+        path: oidc
+        description: Pocket ID ({{ $issuer }})
+        options:
+          listing_visibility: unauth
+        config:
+          oidc_discovery_url: {{ $issuer }}
+          oidc_client_id: {{ .Values.oidc.clientId }}
+          # Backticks, not double quotes: the operator hands externalConfig to
+          # the configurer as JSON, which escapes quotes and breaks the template.
+          oidc_client_secret: '${env `OIDC_CLIENT_SECRET`}'
+          default_role: pocket-id
+        roles:
+          - name: pocket-id
+            role_type: oidc
+            user_claim: preferred_username
+            groups_claim: groups
+            oidc_scopes: [openid, profile, email, groups]
+            bound_audiences: [{{ .Values.oidc.clientId }}]
+            bound_claims:
+              groups: [{{ .Values.oidc.adminGroup }}]
+            allowed_redirect_uris:
+              - https://{{ $host }}/ui/vault/auth/oidc/oidc/callback
+              - http://localhost:8250/oidc/callback
+            policies: [{{ .Values.ops.name }}]
+            token_ttl: 1h
+            token_max_ttl: 8h
+      {{- end }}

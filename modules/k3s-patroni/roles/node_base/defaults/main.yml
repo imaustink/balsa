@@ -1,0 +1,20 @@
+# Base OS config for k3s nodes (Ubuntu/Debian): what k3s and Longhorn need
+# from the host. Safe to run repeatedly (for example hourly, to catch drift).
+# Never reboots a node that already runs k3s: a kernel cmdline change leaves
+# /var/run/reboot-required for kured.
+
+# Longhorn needs iSCSI and the NFS client; cryptsetup for encrypted volumes.
+node_packages: [nfs-common, open-iscsi, cryptsetup]
+
+# tz database name.
+node_timezone: Etc/UTC
+
+# Nightly security updates through unattended-upgrades (kured handles the
+# reboots they ask for).
+node_unattended_upgrades: true
+
+# Raspberry Pi: the kernel cmdline is one line in this file. k3s needs the
+# memory cgroup; multipath=off keeps multipathd away from Longhorn's iSCSI
+# disks. Skipped when the file doesn't exist (not a Pi).
+node_cmdline_file: /boot/firmware/cmdline.txt
+node_cmdline_flags: [multipath=off, cgroup_enable=cpuset, cgroup_memory=1, cgroup_enable=memory]

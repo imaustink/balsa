@@ -1,0 +1,51 @@
+# kured
+
+[kured](https://kured.dev) (Kubernetes Reboot Daemon) reboots nodes that need
+it after OS updates, safely. One app, `kured`: the upstream chart in
+`kube-system`, with balsa's defaults in [`values/kured.yaml`](values/kured.yaml).
+
+## How it decides
+
+A node needs a reboot when `/var/run/reboot-required` exists (apt writes it
+after a kernel or libc update). kured then:
+
+1. waits for the window: 03:00-05:00 in the cluster config's `timezone`,
+   checked every 10 minutes;
+2. takes a cluster-wide lock, so only one node reboots at a time;
+3. checks Prometheus (with the monitoring component) and holds off while any
+   of these alerts is firing: `LonghornVolumeDegraded`,
+   `LonghornVolumeFaulted`, `CNPGInstanceDown`, `CNPGReplicaNotStreaming`,
+   `CNPGReplicationLag`, `KubeNodeNotReady`, `KubeNodeUnreachable`,
+   `KubeNodeReadinessFlapping`, `KubeStatefulSetReplicasMismatch`. Only these:
+   an unrelated alert shouldn't hold back patching;
+4. cordons and drains the node, for at most 10 minutes. Longhorn's
+   last-replica PodDisruptionBudgets and Postgres primaries' PDBs allow no
+   disruptions and would block a drain forever, so after 10 minutes it reboots
+   anyway: CloudNativePG fails the primary over, Longhorn reattaches the
+   volume when the node is back;
+5. reboots, uncordons when the node is back, and keeps the lock 20 more
+   minutes so replicas resync and alerts clear before the next node.
+
+A lock left by a node that died mid-reboot is released after 2 hours.
+
+kured only reboots; it doesn't install updates. Nodes get updates from
+unattended-upgrades or the system-upgrade-controller component.
+
+## Settings
+
+Override in `<config.path>/kured/values.yaml`, under `configuration`:
+
+| Key | Default |
+|---|---|
+| `startTime` / `endTime` | `3:00` / `5:00` |
+| `timeZone` | the cluster config's `timezone` |
+| `alertFilterRegexp` | the alerts above. With the k3s + Patroni datastore, add `K3sDatastore...` alerts (`MemberDown`, `NoPrimary`, `PostgresDown`, `ReplicaNotStreaming`, `ReplicationLag`, `TooFewReplicas`, `FailsafeActive`, `Paused`) |
+| `drainTimeout` | `10m` |
+| `lockReleaseDelay` | `20m` |
+
+## Operating it
+
+- Which nodes are waiting: `kubectl get nodes -o custom-columns=NAME:.metadata.name,REBOOT:.metadata.annotations.weave\.works/kured-reboot-in-progress`,
+  or the `kured_reboot_required` metric.
+- Hold all reboots: `kubectl -n kube-system annotate ds kured weave.works/kured-node-lock='{"nodeID":"manual"}'`;
+  remove the annotation to release.

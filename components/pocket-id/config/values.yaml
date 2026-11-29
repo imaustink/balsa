@@ -1,0 +1,199 @@
+# Filled in by the bootstrap chart from the cluster config (domain, sso).
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+# The Pocket ID the operator manages: the one the pocket-id app runs. Default:
+# balsa.sso.issuer, else https://pocket-id.<domain>. The operator calls the
+# API through this URL and writes it as the issuer into credentials Secrets.
+url: ""
+# The admin API key (pocket-id's STATIC_API_KEY), sent as X-API-Key.
+apiKeySecret:
+  name: pocket-id-secrets
+  key: STATIC_API_KEY
+
+# User groups, by resource name (adopted by name in Pocket ID). The operator
+# owns their friendly name and custom claims.
+#
+#   <name>:
+#     enabled: true
+#     friendlyName: Shown in Pocket ID
+#     customClaims: [{ key: roles, value: '["admin"]' }]   # optional
+#     users: [alice, bob]   # Pocket ID usernames. Leave out to manage
+#                           # membership in Pocket ID's admin UI instead.
+#
+# Members are usernames, not PocketIDUser resources: a PocketIDUser writes a
+# one-time sign-in link into its status, so anyone who can read it could sign
+# in as that person. People register their own passkeys. The operator only
+# removes members it added.
+#
+# The groups below are the ones balsa's own clients use.
+groups:
+  argocd-admins:
+    friendlyName: Argo CD admins
+  argocd-viewers:
+    friendlyName: Argo CD viewers
+  grafana-admins:
+    friendlyName: Grafana admins
+  grafana-viewers:
+    friendlyName: Grafana viewers
+  vault-admins:
+    friendlyName: Vault admins
+  # Admin UIs behind oauth2-proxy (Longhorn, Prometheus, Alertmanager).
+  homelab-admins:
+    friendlyName: Homelab admins
+  # The zot component's registry (enable with it).
+  registry-admins:
+    enabled: false
+    friendlyName: Registry admins
+  registry-users:
+    enabled: false
+    friendlyName: Registry users
+
+# OIDC clients, by resource name. `spec` is the PocketIDOIDCClient spec,
+# rendered as a template (so it can use {{ .Values.balsa.domain }}); `namespace`
+# is where the operator writes the client's Secret (default: this app's).
+#
+# Set the token lifetimes explicitly: the operator sends 0 for an unset field.
+# Clients adopted from an existing Pocket ID keep their secrets with
+# `secret: { enabled: false, storeClientSecret: false }`; otherwise the
+# operator mints a new secret and the app breaks until it picks it up.
+#
+# The clients below are for balsa's own components. Each writes its secret
+# where that component reads it.
+clients:
+  argocd:
+    namespace: argocd
+    spec:
+      clientID: argocd
+      name: Argo CD
+      isPublic: false
+      pkceEnabled: false
+      skipConsent: true
+      launchUrl: https://argocd.{{ .Values.balsa.domain }}
+      callbackUrls:
+        - https://argocd.{{ .Values.balsa.domain }}/auth/callback
+      allowedUserGroups:
+        - { name: argocd-admins, namespace: pocket-id }
+        - { name: argocd-viewers, namespace: pocket-id }
+      accessTokenDurationMinutes: 60
+      refreshTokenDurationMinutes: 43200
+      # Argo CD resolves $argocd-oidc:clientSecret only from Secrets labeled
+      # part-of=argocd.
+      secret:
+        name: argocd-oidc
+        keys:
+          clientSecret: clientSecret
+        additionalLabels:
+          app.kubernetes.io/part-of: argocd
+  # `argocd login <host> --sso --grpc-web`: a public client with PKCE,
+  # redirecting to the CLI's local listener.
+  argocd-cli:
+    spec:
+      clientID: argocd-cli
+      name: Argo CD CLI
+      isPublic: true
+      pkceEnabled: true
+      skipConsent: true
+      callbackUrls:
+        - http://localhost:8085/auth/callback
+      allowedUserGroups:
+        - name: argocd-admins
+        - name: argocd-viewers
+      accessTokenDurationMinutes: 60
+      refreshTokenDurationMinutes: 43200
+      secret:
+        enabled: false
+        storeClientSecret: false
+  # One client for every UI behind oauth2-proxy: each protected host needs its
+  # /oauth2/callback here and in oauth2-proxy's Ingress.
+  oauth2-proxy:
+    namespace: oauth2-proxy
+    spec:
+      clientID: oauth2-proxy
+      name: Longhorn
+      isPublic: false
+      pkceEnabled: true
+      skipConsent: true
+      launchUrl: https://longhorn.{{ .Values.balsa.domain }}
+      callbackUrls:
+        - https://longhorn.{{ .Values.balsa.domain }}/oauth2/callback
+        - https://prometheus.{{ .Values.balsa.domain }}/oauth2/callback
+        - https://alertmanager.{{ .Values.balsa.domain }}/oauth2/callback
+      allowedUserGroups:
+        - { name: homelab-admins, namespace: pocket-id }
+      accessTokenDurationMinutes: 60
+      refreshTokenDurationMinutes: 43200
+      secret:
+        name: oauth2-proxy-oidc
+        keys:
+          clientID: client-id
+          clientSecret: client-secret
+  grafana:
+    namespace: monitoring
+    spec:
+      clientID: grafana
+      name: Grafana
+      isPublic: false
+      pkceEnabled: true
+      skipConsent: true
+      launchUrl: https://grafana.{{ .Values.balsa.domain }}
+      callbackUrls:
+        - https://grafana.{{ .Values.balsa.domain }}/login/generic_oauth
+      allowedUserGroups:
+        - { name: grafana-admins, namespace: pocket-id }
+        - { name: grafana-viewers, namespace: pocket-id }
+      accessTokenDurationMinutes: 60
+      refreshTokenDurationMinutes: 43200
+      secret:
+        name: grafana-oidc
+        keys:
+          clientSecret: client-secret
+  # The UI's callback and the CLI's local listener (`vault login -method=oidc`).
+  vault:
+    namespace: vault
+    spec:
+      clientID: vault
+      name: Vault
+      isPublic: false
+      pkceEnabled: false
+      skipConsent: true
+      launchUrl: https://vault.{{ .Values.balsa.domain }}
+      callbackUrls:
+        - https://vault.{{ .Values.balsa.domain }}/ui/vault/auth/oidc/oidc/callback
+        - http://localhost:8250/oidc/callback
+      allowedUserGroups:
+        - { name: vault-admins, namespace: pocket-id }
+      accessTokenDurationMinutes: 60
+      refreshTokenDurationMinutes: 43200
+      secret:
+        name: vault-oidc
+        keys:
+          clientSecret: client-secret
+  # The zot registry's web UI (enable with the zot component). zot sends PKCE
+  # only when it has no client secret, so requiring PKCE breaks sign-in.
+  zot:
+    enabled: false
+    spec:
+      clientID: zot
+      name: Container registry
+      isPublic: false
+      pkceEnabled: false
+      skipConsent: true
+      launchUrl: https://registry.{{ .Values.balsa.domain }}
+      callbackUrls:
+        - https://registry.{{ .Values.balsa.domain }}/zot/auth/callback/oidc
+      allowedUserGroups:
+        - name: registry-admins
+        - name: registry-users
+      accessTokenDurationMinutes: 60
+      refreshTokenDurationMinutes: 43200
+      secret:
+        enabled: false
+        storeClientSecret: false
+
+# Custom APIs (audiences for client_credentials tokens), by resource name.
+# `spec` is the PocketIDAPI spec.
+apis: {}
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

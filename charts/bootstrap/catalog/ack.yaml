@@ -1,0 +1,35 @@
+description: AWS Controllers for Kubernetes (S3 and IAM), so S3 buckets and IAM users/policies are declared in git next to the app that uses them. Optional.
+enabled: false
+apps:
+  ack-s3-controller:
+    namespace: ack-system
+    chart:
+      repoURL: public.ecr.aws/aws-controllers-k8s
+      name: s3-chart
+      version: 1.16.0
+      oci:
+        secretName: repo-ack-oci
+        name: aws-controllers-k8s
+    releaseName: ack-s3-controller
+    defaults: components/ack/values/ack-s3-controller.yaml
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+  ack-iam-controller:
+    namespace: ack-system
+    chart:
+      repoURL: public.ecr.aws/aws-controllers-k8s
+      name: iam-chart
+      version: 1.12.0
+      oci:
+        secretName: repo-ack-oci
+        name: aws-controllers-k8s
+    releaseName: ack-iam-controller
+    defaults: components/ack/values/ack-iam-controller.yaml
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]

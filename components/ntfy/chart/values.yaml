@@ -1,0 +1,41 @@
+# Filled in by the bootstrap chart from the cluster config (domain, ingress).
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+image: binwiederhier/ntfy
+
+# Defaults to ntfy.<balsa.domain>.
+host: ""
+
+# ntfy's server.yml. base-url is set from the host.
+config:
+  upstreamBaseUrl: https://ntfy.sh
+  # Nobody can read or write a topic without an account: create users and
+  # grant topics with `ntfy user add` / `ntfy access` in the pod.
+  authDefaultAccess: deny-all
+  visitorSubscriptionLimit: 120
+
+# The user database and message cache. One pod mounts it (Recreate on
+# rollout).
+persistence:
+  size: 256Mi
+  storageClassName: ""        # the cluster default
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+
+resources:
+  limits:
+    memory: "128Mi"
+    cpu: "500m"
+
+service:
+  type: ClusterIP
+  loadBalancerIP: ""
+  portName: http
+
+ingress:
+  # Added to the cert-manager and redirect-https annotations.
+  annotations: {}
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

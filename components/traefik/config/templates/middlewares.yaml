@@ -1,0 +1,29 @@
+{{- if .Values.redirectHttps.enabled }}
+# Ingresses reference it as default-redirect-https@kubernetescrd, so it lives
+# in `default`.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: default
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+{{- end }}
+{{- if .Values.lanOnly.enabled }}
+{{- $ranges := concat (.Values.balsa.network.lanCIDRs | default list) (list .Values.balsa.network.podCIDR) (.Values.lanOnly.extraSourceRanges | default list) | compact }}
+{{- if not .Values.balsa.network.lanCIDRs }}
+{{- fail "network.lanCIDRs is required for the lan-only middleware (or set traefik-config lanOnly.enabled: false)" }}
+{{- end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: lan-only
+  namespace: kube-system
+spec:
+  ipAllowList:
+    sourceRange:
+      {{- toYaml $ranges | nindent 6 }}
+{{- end }}

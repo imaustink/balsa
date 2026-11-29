@@ -1,0 +1,46 @@
+{{- if .Values.dns01.enabled }}
+{{- $zones := .Values.balsa.dns.zones | default (list .Values.balsa.domain) }}
+{{- $creds := .Values.dns01.route53.credentials }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.dns01.name }}
+spec:
+  acme:
+    email: {{ required "acme.email is required" .Values.balsa.acme.email }}
+    server: {{ .Values.balsa.acme.server }}
+    privateKeySecretRef:
+      name: {{ .Values.dns01.name }}
+    solvers:
+      - selector:
+          dnsZones:
+            {{- toYaml $zones | nindent 12 }}
+        dns01:
+          route53:
+            region: {{ .Values.balsa.dns.aws.region }}
+            accessKeyIDSecretRef:
+              name: {{ $creds.secretName }}
+              key: access-key-id
+            secretAccessKeySecretRef:
+              name: {{ $creds.secretName }}
+              key: secret-access-key
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $creds.secretName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: {{ $creds.refreshInterval }}
+  secretStoreRef:
+    kind: {{ .Values.balsa.secretStore.kind }}
+    name: {{ .Values.balsa.secretStore.name }}
+  target:
+    name: {{ $creds.secretName }}
+    creationPolicy: Owner
+  data:
+    - secretKey: access-key-id
+      remoteRef: { key: {{ $creds.remoteKey }}, property: access-key-id }
+    - secretKey: secret-access-key
+      remoteRef: { key: {{ $creds.remoteKey }}, property: secret-access-key }
+{{- end }}

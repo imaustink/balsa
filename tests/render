@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Render each test config through the bootstrap chart, then render every
+# Application it produces the way Argo CD would (charts pulled from their
+# repositories). Fails on any template or chart error.
+#
+# The test configs point config.repoURL at https://github.com/example/homelab,
+# mapped here to tests/config-repo: a config repo with no overrides.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+repos=$(mktemp)
+apps=$(mktemp)
+trap 'rm -f "$repos" "$apps"' EXIT
+cat > "$repos" <<EOF
+https://github.com/imaustink/balsa: $PWD
+https://github.com/example/homelab: $PWD/tests/config-repo
+EOF
+
+for cfg in tests/configs/*.yaml; do
+  echo "== $cfg"
+  tools/render bootstrap -f "$cfg" > "$apps"
+  echo "   $(grep -c '^kind: Application$' "$apps") Applications"
+  tools/render show --repos "$repos" "$apps" > /dev/null
+done

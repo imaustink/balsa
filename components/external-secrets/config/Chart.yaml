@@ -1,0 +1,5 @@
+apiVersion: v2
+name: external-secrets-config
+description: balsa's ClusterSecretStore and the ExternalSecrets platform components need.
+type: application
+version: 0.1.0

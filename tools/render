@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Render Argo CD Applications locally, the way Argo CD would, and compare them.
+
+Used to prove that a change to where an Application gets its manifests from
+(for example, moving a cluster from its own repo onto balsa) changes nothing
+that gets deployed.
+
+    tools/render bootstrap -f cluster.yaml
+        Print the Applications the bootstrap chart renders for a cluster config.
+
+    tools/render show --repo URL=DIR [...] APPS... [--app NAME]
+        Render the objects each Application in APPS (files or directories of
+        Application manifests, or "-" for stdin) would deploy.
+
+    tools/render compare --old APPS --new APPS --repo URL=DIR [...] [--app NAME]
+        Render both sets and diff them object by object, per Application name.
+        Exits 1 if anything differs.
+
+--repo URL=DIR (or --repos FILE, a YAML map of URL: DIR) maps a git repoURL (as written in the Applications) to a local
+checkout; the targetRevision is ignored and the checkout is used as is.
+Helm charts from chart repositories (and OCI registries) are pulled with helm
+and cached in $BALSA_RENDER_CACHE (default ~/.cache/balsa-render).
+
+Requires helm, kustomize (or kubectl) and PyYAML (pip install -r tools/requirements.txt).
+"""
+import argparse
+import copy
+import difflib
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Argo CD passes the cluster's version to helm; charts with a kubeVersion
+# constraint need one. Override with $BALSA_KUBE_VERSION.
+KUBE_VERSION = os.environ.get("BALSA_KUBE_VERSION", "1.37.0")
+CACHE = os.environ.get("BALSA_RENDER_CACHE", os.path.expanduser("~/.cache/balsa-render"))
+
+
+class RenderError(Exception):
+    pass
+
+
+def run(cmd, cwd=None):
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RenderError(f"{' '.join(cmd)}\n{p.stderr.strip()}")
+    return p.stdout
+
+
+def norm_url(url):
+    url = url.strip().rstrip("/")
+    if url.endswith(".git"):
+        url = url[:-4]
+    return url
+
+
+class Loader(yaml.SafeLoader):
+    pass
+
+
+# A bare "=" in a YAML sequence is the obscure "value" tag to PyYAML; to
+# Kubernetes (and Go YAML) it's the string "=". CRDs contain it.
+Loader.add_constructor("tag:yaml.org,2002:value", lambda loader, node: loader.construct_scalar(node))
+
+
+def load_docs(text):
+    return [d for d in yaml.load_all(text, Loader=Loader) if isinstance(d, dict)]
+
+
+def load_apps(paths):
+    """Application (and other) manifests from files, directories or stdin."""
+    docs = []
+    for p in paths:
+        if p == "-":
+            docs += load_docs(sys.stdin.read())
+        elif os.path.isdir(p):
+            for f in sorted(glob.glob(os.path.join(p, "*.y*ml"))):
+                with open(f) as fh:
+                    docs += load_docs(fh.read())
+        else:
+            with open(p) as fh:
+                docs += load_docs(fh.read())
+    apps = {}
+    for d in docs:
+        if d.get("kind") == "Application":
+            apps[d["metadata"]["name"]] = d
+    return apps
+
+
+def pull_chart(repo, chart, version):
+    """helm pull into the cache; returns the chart directory."""
+    key = norm_url(repo).replace("://", "_").replace("/", "_")
+    dest = os.path.join(CACHE, key, chart, str(version))
+    chart_dir = os.path.join(dest, chart)
+    if os.path.isfile(os.path.join(chart_dir, "Chart.yaml")):
+        return chart_dir
+    os.makedirs(dest, exist_ok=True)
+    if "://" in repo and not repo.startswith("oci://"):
+        cmd = ["helm", "pull", chart, "--repo", repo, "--version", str(version)]
+    else:
+        ref = repo if repo.startswith("oci://") else "oci://" + repo
+        cmd = ["helm", "pull", f"{norm_url(ref)}/{chart}", "--version", str(version)]
+    run(cmd + ["--untar", "--untardir", dest])
+    if not os.path.isfile(os.path.join(chart_dir, "Chart.yaml")):
+        raise RenderError(f"pulled {chart} {version} from {repo} but found no chart at {chart_dir}")
+    return chart_dir
+
+
+def resolve_repo(url, repos):
+    d = repos.get(norm_url(url))
+    if d is None:
+        raise RenderError(f"no --repo mapping for {url}")
+    return d
+
+
+def helm_template(app, src, chart_dir, refs, ns):
+    helm = src.get("helm") or {}
+    release = helm.get("releaseName") or app["metadata"]["name"]
+    cmd = ["helm", "template", release, chart_dir, "--namespace", ns, "--include-crds", "--kube-version", KUBE_VERSION]
+    ignore_missing = helm.get("ignoreMissingValueFiles", False)
+    for vf in helm.get("valueFiles") or []:
+        if vf.startswith("$"):
+            ref, _, rel = vf[1:].partition("/")
+            if ref not in refs:
+                raise RenderError(f"valueFile {vf}: no source with ref '{ref}'")
+            path = os.path.join(refs[ref], rel)
+        else:
+            path = os.path.join(chart_dir, vf)
+        if not os.path.exists(path):
+            if ignore_missing:
+                continue
+            raise RenderError(f"valueFile {vf} not found ({path})")
+        cmd += ["-f", path]
+    tmp = []
+    for key in ("values", "valuesObject"):
+        v = helm.get(key)
+        if not v:
+            continue
+        f = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+        f.write(v if isinstance(v, str) else yaml.safe_dump(v))
+        f.close()
+        tmp.append(f.name)
+        cmd += ["-f", f.name]
+    for p in helm.get("parameters") or []:
+        flag = "--set-string" if p.get("forceString") else "--set"
+        cmd += [flag, f"{p['name']}={p['value']}"]
+    try:
+        return run(cmd)
+    finally:
+        for f in tmp:
+            os.unlink(f)
+
+
+def render_source(app, src, refs, repos, ns):
+    if "chart" in src:
+        return helm_template(app, src, pull_chart(src["repoURL"], src["chart"], src["targetRevision"]), refs, ns)
+    base = resolve_repo(src["repoURL"], repos)
+    path = os.path.join(base, src.get("path", ""))
+    if not os.path.isdir(path):
+        raise RenderError(f"path {src.get('path')} not found in {base}")
+    if os.path.isfile(os.path.join(path, "Chart.yaml")):
+        return helm_template(app, src, path, refs, ns)
+    if any(os.path.isfile(os.path.join(path, k)) for k in ("kustomization.yaml", "kustomization.yml", "Kustomization")):
+        if shutil.which("kustomize"):
+            return run(["kustomize", "build", path])
+        return run(["kubectl", "kustomize", path])
+    directory = src.get("directory") or {}
+    pattern = "**/*" if directory.get("recurse") else "*"
+    out = []
+    for f in sorted(glob.glob(os.path.join(path, pattern), recursive=bool(directory.get("recurse")))):
+        if os.path.basename(f).startswith(".") or not f.endswith((".yaml", ".yml", ".json")):
+            continue
+        with open(f) as fh:
+            out.append(fh.read())
+    return "\n---\n".join(out)
+
+
+def render_app(app, repos):
+    spec = app["spec"]
+    sources = spec.get("sources") or [spec["source"]]
+    ns = spec["destination"].get("namespace", "default")
+    refs = {s["ref"]: resolve_repo(s["repoURL"], repos) for s in sources if s.get("ref")}
+    objs = {}
+    for src in sources:
+        if src.get("ref") and not (src.get("path") or src.get("chart")):
+            continue
+        for d in load_docs(render_source(app, src, refs, repos, ns)):
+            if d.get("kind") in (None, "List"):
+                continue
+            md = d.setdefault("metadata", {})
+            md.setdefault("namespace", ns)
+            group = d.get("apiVersion", "").split("/")[0] if "/" in d.get("apiVersion", "") else ""
+            key = (group, d["kind"], md["namespace"], md.get("name"))
+            if key in objs:
+                raise RenderError(f"duplicate object {key}")
+            objs[key] = d
+    return objs
+
+
+def dump(o):
+    return yaml.safe_dump(o, sort_keys=True, default_flow_style=False, width=1000)
+
+
+def app_spec_without_sources(app):
+    a = copy.deepcopy(app)
+    a["spec"].pop("source", None)
+    a["spec"].pop("sources", None)
+    a.pop("status", None)
+    return a
+
+
+def cmd_bootstrap(args):
+    cmd = ["helm", "template", "balsa", os.path.join(ROOT, "charts", "bootstrap")]
+    for f in args.values:
+        cmd += ["-f", f]
+    sys.stdout.write(run(cmd))
+
+
+def parse_repos(items, files=None):
+    repos = {}
+    for f in files or []:
+        with open(f) as fh:
+            for url, d in (yaml.safe_load(fh) or {}).items():
+                repos[norm_url(url)] = os.path.abspath(os.path.expanduser(str(d)))
+    for item in items or []:
+        url, _, d = item.partition("=")
+        repos[norm_url(url)] = os.path.abspath(os.path.expanduser(d))
+    return repos
+
+
+def cmd_show(args):
+    repos = parse_repos(args.repo, args.repos)
+    apps = load_apps(args.apps)
+    for name, app in sorted(apps.items()):
+        if args.app and name not in args.app:
+            continue
+        print(f"# ===== Application {name}")
+        for key, o in sorted(render_app(app, repos).items(), key=lambda kv: tuple(str(x) for x in kv[0])):
+            print("---")
+            sys.stdout.write(dump(o))
+
+
+def cmd_compare(args):
+    repos = parse_repos(args.repo, args.repos)
+    old, new = load_apps(args.old), load_apps(args.new)
+    names = sorted(set(old) | set(new))
+    if args.app:
+        names = [n for n in names if n in args.app]
+    failed = False
+    for name in names:
+        if name not in new:
+            print(f"ONLY-OLD  {name}")
+            failed = True
+            continue
+        if name not in old:
+            print(f"ONLY-NEW  {name}")
+            failed = True
+            continue
+        problems = []
+        a, b = dump(app_spec_without_sources(old[name])), dump(app_spec_without_sources(new[name]))
+        if a != b:
+            problems.append("Application (excluding sources):\n" + "".join(
+                difflib.unified_diff(a.splitlines(True), b.splitlines(True), "old", "new")))
+        try:
+            ro, rn = render_app(old[name], repos), render_app(new[name], repos)
+        except RenderError as e:
+            print(f"ERROR     {name}: {e}")
+            failed = True
+            continue
+        for key in sorted(set(ro) | set(rn), key=lambda k: tuple(str(x) for x in k)):
+            label = "/".join(str(x) for x in key if x)
+            if key not in rn:
+                problems.append(f"only in old: {label}")
+            elif key not in ro:
+                problems.append(f"only in new: {label}")
+            else:
+                x, y = dump(ro[key]), dump(rn[key])
+                if x != y:
+                    problems.append(f"differs: {label}\n" + "".join(
+                        difflib.unified_diff(x.splitlines(True), y.splitlines(True), "old", "new")))
+        if problems:
+            failed = True
+            print(f"DIFFERS   {name} ({len(ro)} old objects, {len(rn)} new)")
+            for p in problems:
+                print("    " + p.replace("\n", "\n    "))
+        else:
+            print(f"SAME      {name} ({len(ro)} objects)")
+        sys.stdout.flush()
+    return 1 if failed else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("bootstrap", help="render the bootstrap chart for a cluster config")
+    b.add_argument("-f", "--values", action="append", default=[], help="cluster config file(s)")
+    s = sub.add_parser("show", help="render Applications' objects")
+    s.add_argument("apps", nargs="+")
+    s.add_argument("--repo", action="append")
+    s.add_argument("--repos", action="append", help="YAML file mapping repoURL: local dir")
+    s.add_argument("--app", action="append")
+    c = sub.add_parser("compare", help="diff what two sets of Applications deploy")
+    c.add_argument("--old", nargs="+", required=True)
+    c.add_argument("--new", nargs="+", required=True)
+    c.add_argument("--repo", action="append")
+    c.add_argument("--repos", action="append", help="YAML file mapping repoURL: local dir")
+    c.add_argument("--app", action="append")
+    args = ap.parse_args()
+    try:
+        if args.cmd == "bootstrap":
+            cmd_bootstrap(args)
+        elif args.cmd == "show":
+            cmd_show(args)
+        else:
+            sys.exit(cmd_compare(args))
+    except RenderError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
