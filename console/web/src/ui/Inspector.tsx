@@ -15,6 +15,9 @@ interface Props {
 export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Props) {
   const argo = snap.cluster.argocdURL
   const fw = forwards(u.services)
+  // Forwards the router really has (kept in git), to this app's addresses.
+  const addrs = new Set(u.services.flatMap(s => s.type === 'LoadBalancer' ? s.addresses ?? [] : []))
+  const routed = (snap.router?.forwards ?? []).filter(f => addrs.has(f.forwardIP))
   const lbs = u.services.filter(s => s.type === 'LoadBalancer')
   const tenant = u.kind === 'tenant'
   const byo = !!u.file && fileShape(u.file).byo
@@ -97,9 +100,20 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
               </span>
             </div>
           ))}
-          {fw.length > 0 && (
+          {routed.length > 0 && (
+            <div className="callout routed">
+              <div className="callout-head">Router port forwards <span>on {snap.router!.name}, kept in git</span></div>
+              {routed.map(f => (
+                <div key={f.name + f.wanPort} className="fwd">
+                  <span className="mono">WAN :{f.wanPort}/{f.protocol}</span><span className="arrow">⟶</span><span className="mono">{f.forwardIP}:{f.forwardPort || f.wanPort}</span>
+                  <span className="dim small">{f.name}{!f.enabled ? ' · off' : f.ready ? '' : ' · not applied'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {routed.length === 0 && fw.length > 0 && (
             <div className="callout">
-              <div className="callout-head">Router port forwards <span>to reach it from the internet</span></div>
+              <div className="callout-head">Router port forwards <span>{snap.router ? 'none yet: these would reach it from the internet' : 'to reach it from the internet'}</span></div>
               {fw.map((f, i) => (
                 <div key={i} className="fwd">
                   <span className="mono">WAN :{f.port}/{f.proto}</span><span className="arrow">⟶</span><span className="mono">{f.to}:{f.port}</span>
@@ -122,6 +136,17 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
                 <div className="dim small">{p.node || 'unscheduled'} · {p.ready}{p.restarts ? ` · ${p.restarts}↻` : ''} · {ago(p.created)}{p.reason ? ` · ${p.reason}` : ''}</div>
               </div>
               <div className="pod-use mono">{fmtCPU(p.cpu)}<br />{fmtBytes(p.memory)}</div>
+              {(p.containers?.length ?? 0) > 1 && (
+                <div className="pod-cs">
+                  {p.containers!.map(c => (
+                    <div key={c.name} className="pod-c">
+                      <i className={`seg st-bg-${c.ready ? 'running' : c.state === 'waiting' && c.reason && c.reason !== 'ContainerCreating' ? 'crash' : 'starting'}`} />
+                      <span className="mono">{c.name}{c.sidecar ? <em> sidecar</em> : null}</span>
+                      <span className="mono dim">{fmtCPU(c.cpu)} · {fmtBytes(c.memory)}{c.memoryLimit ? ` / ${fmtBytes(c.memoryLimit)}` : ''}{c.restarts ? ` · ${c.restarts}↻` : ''}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
           {u.pods.length === 0 && <div className="dim small">No pods.</div>}

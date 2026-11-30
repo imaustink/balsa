@@ -5,10 +5,16 @@ that stays GitOps. Optional (`enabled: false` by default).
 
 ![The grid](screenshots/grid.png)
 
-- **Grid**: every node is a platform, every pod a tower (its height is its
-  memory), colored by app. Beams run from the ingress and the LoadBalancer
-  addresses to the apps they serve. Failing pods flash red; open pull requests
-  float above the cluster as holograms.
+- **Grid**: the nodes stand in a ring around the ingress; every pod is a
+  tower, colored by app. A tower's height is its memory, banded by container;
+  a dashed cage above it reaches its memory limit, and a strip on its side
+  fills up to its CPU limit (or requests). Per-node agents (DaemonSets) are
+  low gray tiles, so a drained node reads as empty. Beams run from the ingress
+  and LoadBalancer addresses to the pods behind them, with dots flowing at
+  the rate requests come in (Traefik's metrics). The router sits at the back,
+  with its port forwards if an operator keeps them in the cluster (see
+  [the router](#the-router)). Failing pods flash red; open pull requests
+  float beside the cluster as holograms.
 - **Apps**: every namespace, with its Argo CD sync and health, endpoints,
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
@@ -111,6 +117,32 @@ By default it opens pull requests on the tenants component's first repo
 | `GITHUB_APP_INSTALLATION_ID` | found from the repo | |
 | `GITHUB_TOKEN` | from `console/github` | a token instead of an App. Neither: read-only |
 | `GITHUB_API_URL` | from the repo URL | GitHub Enterprise Server's API |
+| `BALSA_ROUTER_FORWARDS` | none | the router's port forwards, as `group/version/resource` (see [the router](#the-router)) |
+| `BALSA_ROUTER` | none | the router itself, the same way |
+| `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
+
+## The router
+
+If an operator manages your router through the cluster, the grid shows the
+router's port forwards and beams each to where it lands: the ingress, a
+LoadBalancer, a node. Point the console at the resource and let it read it
+(get and list; the console's ClusterRole doesn't cover it):
+
+```yaml
+components:
+  console:
+    apps:
+      console:
+        values:
+          env:
+            BALSA_ROUTER_FORWARDS: example.com/v1alpha1/portforwards
+            BALSA_ROUTER: example.com/v1alpha1/routers    # optional
+```
+
+Each forward should have `spec.name`, `spec.protocol`, `spec.wanPort`,
+`spec.forwardIP`, `spec.forwardPort` (if it differs) and `spec.enabled`, and a
+`Ready` condition. The router's `spec.url` and `status.version` are shown when
+it has them.
 
 ## Notes
 
@@ -118,5 +150,8 @@ By default it opens pull requests on the tenants component's first repo
   Enterprise Server.
 - Its branches are named `balsa-console/...`; that's how it knows which open
   pull requests are its own.
+- Request rates come from Traefik's Prometheus endpoint (`:9100/metrics`,
+  on by default in k3s), read straight from the Traefik pods. A NetworkPolicy
+  in front of Traefik must let the console in for traffic to show.
 - The source is in [console/](../../console/). `go run . --demo` there runs it
   against a pretend cluster and repo.

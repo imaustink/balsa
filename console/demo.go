@@ -370,11 +370,27 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 
 	addPod := func(p Pod, node int) {
 		p.Node = demoNodes[node].name
+		if p.Containers == nil {
+			p.Containers = demoContainers(p)
+		}
+		p.CPU, p.Memory = 0, 0
+		for i := range p.Containers {
+			c := &p.Containers[i]
+			if p.Status == "running" {
+				c.CPU = int64(float64(c.CPU) * wobble(p.Name+c.Name+"c", now))
+				c.Memory = int64(float64(c.Memory) * (0.5 + 0.5*wobble(p.Name+c.Name+"m", now)))
+			} else {
+				c.CPU, c.Memory = 0, 0
+			}
+			c.Ready = p.Status == "running"
+			c.State = map[bool]string{true: "running", false: "waiting"}[p.Status == "running" || p.Status == "crash"]
+			c.Reason = p.Reason
+			c.Restarts = p.Restarts
+			p.CPU += c.CPU
+			p.Memory += c.Memory
+		}
 		if p.Status == "running" {
-			p.CPU = int64(float64(p.CPU) * wobble(p.Name+"c", now))
-			p.Memory = int64(float64(p.Memory) * (0.5 + 0.5*wobble(p.Name+"m", now)))
-		} else {
-			p.CPU, p.Memory = 0, 0
+			p.Ready = fmt.Sprintf("%d/%d", len(p.Containers), len(p.Containers))
 		}
 		s.Pods = append(s.Pods, p)
 		s.Nodes[node].CPU.Used += p.CPU
@@ -455,9 +471,79 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 		d.tenant(s, d.apps[name], now, addPod)
 	}
 
+	demoEndpoints(s)
+	s.Router = &Router{
+		Name: "gateway", Address: "https://192.0.2.1", Version: "9.4.19", Ready: true,
+		Forwards: []Forward{
+			{Name: "SSH to the bastion", Protocol: "tcp", WANPort: "2222", ForwardIP: "192.0.2.11", ForwardPort: "22", Enabled: true, Ready: true},
+			{Name: "Cluster HTTP", Protocol: "tcp", WANPort: "80", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
+			{Name: "Cluster HTTPS", Protocol: "tcp", WANPort: "443", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
+			{Name: "Minecraft", Protocol: "tcp_udp", WANPort: "25565", ForwardIP: "192.0.2.210", Enabled: true, Ready: true},
+		},
+	}
+	s.Traffic = &Traffic{Services: []Flow{}}
+	for _, in := range s.Ingresses {
+		for _, b := range in.Backends {
+			rps := float64(hash(in.Namespace+b)%40) / 4 * wobble(b+"rps", now)
+			if in.LAN {
+				rps /= 6
+			}
+			rps = round(rps)
+			s.Traffic.Services = append(s.Traffic.Services, Flow{Namespace: in.Namespace, Service: b, RPS: rps})
+			s.Traffic.RPS += rps
+		}
+	}
+	s.Traffic.RPS = round(s.Traffic.RPS)
+
 	s.Events = d.events(now)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
+}
+
+// demoContainers gives a pod its containers: the app's, with requests and
+// limits, and the sidecars some charts add.
+func demoContainers(p Pod) []Container {
+	main := Container{
+		Name: p.App, Image: p.Image, CPU: p.CPU, Memory: p.Memory,
+		CPURequest: p.CPU * 3 / 2, MemoryRequest: p.Memory, MemoryLimit: p.Memory * 2,
+	}
+	if p.PerNode {
+		main.MemoryLimit = 0 // agents often run without one
+	}
+	out := []Container{main}
+	side := func(name, image string, cpu, mem int64) {
+		out = append(out, Container{Name: name, Image: image, Sidecar: true, CPU: cpu, Memory: mem, CPURequest: cpu * 2, MemoryRequest: mem, MemoryLimit: mem * 3})
+	}
+	switch p.App {
+	case "prometheus", "alertmanager":
+		out[0].Memory = p.Memory * 9 / 10
+		side("config-reloader", "quay.io/prometheus-operator/prometheus-config-reloader:v0.86.1", 1, p.Memory/10)
+	case "grafana":
+		out[0].Memory = p.Memory * 3 / 4
+		side("grafana-sc-dashboard", "quay.io/kiwigrid/k8s-sidecar:1.30.10", 2, p.Memory/8)
+		side("grafana-sc-datasources", "quay.io/kiwigrid/k8s-sidecar:1.30.10", 1, p.Memory/8)
+	case "argocd-repo-server":
+		out[0].Memory = p.Memory * 4 / 5
+		side("copyutil", "quay.io/argoproj/argocd:v3.2.0", 1, p.Memory/5)
+	}
+	return out
+}
+
+// demoEndpoints points each Service at its pods, as a selector would.
+func demoEndpoints(s *Snapshot) {
+	app := map[string]string{"kps-grafana": "grafana"}
+	for i := range s.Services {
+		sv := &s.Services[i]
+		want := strings.TrimSuffix(sv.Name, "-lb")
+		if a, ok := app[sv.Name]; ok {
+			want = a
+		}
+		for _, p := range s.Pods {
+			if p.Namespace == sv.Namespace && p.App == want {
+				sv.Pods = append(sv.Pods, p.Name)
+			}
+		}
+	}
 }
 
 func getStr(m map[string]any, k, def string) string {
@@ -523,11 +609,26 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 			mem = n * mi
 		}
 	}
+	var memLimit int64
+	if v := getStr(getMap(getMap(spec, "resources"), "limits"), "memory", ""); v != "" {
+		var n int64
+		if _, err := fmt.Sscanf(v, "%dGi", &n); err == nil {
+			memLimit = n * gi
+		} else if _, err := fmt.Sscanf(v, "%dMi", &n); err == nil {
+			memLimit = n * mi
+		}
+	}
 	for r := int64(0); r < replicas; r++ {
 		p := Pod{
 			Namespace: ns, App: name, Status: status, Image: image, CPU: cpu, Memory: mem, Created: a.deployed,
 			Name: fmt.Sprintf("%s-%s-%s", name, suffix(name+a.file.SHA, 9), suffix(name+fmt.Sprint(r), 5)),
 		}
+		// Running near its requests; the limit (if any) is the app file's.
+		used := mem * 3 / 4
+		if name == "minecraft" {
+			used = mem * 13 / 10 // a hungry one, close to its limit
+		}
+		p.Containers = []Container{{Name: name, Image: image, CPU: cpu * 2 / 3, Memory: used, CPURequest: cpu, MemoryRequest: mem, MemoryLimit: memLimit}}
 		p.Ready = map[bool]string{true: "1/1", false: "0/1"}[ready]
 		switch status {
 		case "crash":

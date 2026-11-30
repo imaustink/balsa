@@ -46,6 +46,8 @@ export interface Unit {
   hue: number
   cpu: number
   memory: number
+  /** Requests per second through the ingress to its Services (0: none, or unknown). */
+  rps: number
 }
 
 const TENANT_HUES = [318, 36, 152, 268, 8, 52, 288, 172, 340, 92]
@@ -80,7 +82,7 @@ export function buildUnits(snap: Snapshot, files: AppFile[]): Unit[] {
   const get = (ns: string) => {
     let u = byNs.get(ns)
     if (!u) {
-      u = { id: ns, label: ns, kind: SYSTEM.has(ns) ? 'system' : 'platform', apps: [], pods: [], services: [], ingresses: [], volumes: [], health: 'unknown', hue: 0, cpu: 0, memory: 0 }
+      u = { id: ns, label: ns, kind: SYSTEM.has(ns) ? 'system' : 'platform', apps: [], pods: [], services: [], ingresses: [], volumes: [], health: 'unknown', hue: 0, cpu: 0, memory: 0, rps: 0 }
       byNs.set(ns, u)
     }
     return u
@@ -100,6 +102,7 @@ export function buildUnits(snap: Snapshot, files: AppFile[]): Unit[] {
     u.memory += Math.max(0, p.memory)
   }
   for (const s of snap.services ?? []) get(s.namespace).services.push(s)
+  for (const f of snap.traffic?.services ?? []) { const u = byNs.get(f.namespace); if (u) u.rps += f.rps }
   for (const i of snap.ingresses ?? []) get(i.namespace).ingresses.push(i)
   for (const v of snap.volumes ?? []) get(v.namespace).volumes.push(v)
   for (const f of files) {
@@ -125,6 +128,54 @@ export function buildUnits(snap: Snapshot, files: AppFile[]): Unit[] {
   return [...byNs.values()]
     .filter(u => u.pods.length || u.apps.length || u.file)
     .sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label))
+}
+
+/** Something worth a person's attention: failing, not merely busy. A
+ *  rollout, a sync, a pod starting are progress, not problems, until they've
+ *  gone on too long. */
+export interface Issue { unit: Unit; level: 'bad' | 'stuck'; what: string }
+
+const STUCK_MS = 10 * 60 * 1000
+
+export function issues(units: Unit[], now = Date.now()): { list: Issue[]; busy: Unit[] } {
+  const list: Issue[] = []
+  const busy: Unit[] = []
+  for (const u of units) {
+    const apps = u.apps.filter(a => a.kind !== 'root' && a.name !== 'tenants')
+    const failing = u.pods.filter(p => p.status === 'crash' || p.status === 'error')
+    const degraded = apps.find(a => a.health === 'Degraded' || a.operation === 'Failed' || a.operation === 'Error')
+    const stuck = u.pods.filter(p => (p.status === 'pending' || p.status === 'starting') && now - Date.parse(p.created) > STUCK_MS)
+    if (failing.length) {
+      const why = failing[0].reason ?? failing[0].status
+      list.push({ unit: u, level: 'bad', what: failing.length === 1 ? `${failing[0].name}: ${why}` : `${failing.length} pods failing: ${why}` })
+    } else if (degraded) {
+      list.push({ unit: u, level: 'bad', what: degraded.message || `${degraded.name}: ${degraded.operation === 'Failed' || degraded.operation === 'Error' ? 'sync failed' : degraded.health}` })
+    } else if (stuck.length) {
+      const p = stuck[0]
+      list.push({ unit: u, level: 'stuck', what: `${stuck.length === 1 ? p.name : `${stuck.length} pods`} ${p.status} for ${ago(p.created, now)}${p.reason ? `: ${p.reason}` : ''}` })
+    } else if (u.health === 'progressing') busy.push(u)
+  }
+  return { list, busy }
+}
+
+/** A pod's memory limit and CPU ceiling: the sums over its containers, if
+ *  every container sets one (otherwise there's no ceiling). CPU falls back to
+ *  requests, which is what the scheduler counts. */
+export function podLimits(p: Pod) {
+  const cs = p.containers ?? []
+  const all = (k: 'memoryLimit' | 'cpuLimit' | 'cpuRequest') => cs.length > 0 && cs.every(c => (c[k] ?? 0) > 0) ? cs.reduce((a, c) => a + (c[k] ?? 0), 0) : 0
+  const cpuLimit = all('cpuLimit')
+  return { memLimit: all('memoryLimit'), cpuCap: cpuLimit || all('cpuRequest'), cpuIsLimit: cpuLimit > 0 }
+}
+
+/** The pods (by name) an ingress or Service reaches in a unit; the unit's
+ *  workloads if the Services can't be matched. */
+export function servedPods(u: Unit, serviceNames?: string[]): Set<string> {
+  const names = new Set<string>()
+  const svcs = serviceNames ? u.services.filter(s => serviceNames.includes(s.name)) : u.services
+  for (const s of svcs) for (const p of s.pods ?? []) names.add(p)
+  if (!names.size) for (const p of u.pods) if (!p.perNode) names.add(p.name)
+  return names
 }
 
 /** What a staged app file will look like, for drawing its hologram. */

@@ -103,6 +103,13 @@ func main() {
 			log.Error("kubernetes", "err", err)
 			os.Exit(1)
 		}
+		if k.forwards, err = parseGVR(os.Getenv("BALSA_ROUTER_FORWARDS")); err == nil {
+			k.controller, err = parseGVR(os.Getenv("BALSA_ROUTER"))
+		}
+		if err != nil {
+			log.Error("router", "err", err)
+			os.Exit(1)
+		}
 		s.src = k
 		if s.repo.URL != "" {
 			auth, err := githubAuth()

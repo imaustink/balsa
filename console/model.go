@@ -15,6 +15,12 @@ type Snapshot struct {
 	Volumes   []Volume  `json:"volumes"`
 	Pools     []Pool    `json:"pools"`
 	Events    []Event   `json:"events"`
+	// The router in front of the cluster, when an operator keeps its port
+	// forwards in the cluster (BALSA_ROUTER_FORWARDS). Nil: unknown.
+	Router *Router `json:"router,omitempty"`
+	// Requests per second through the ingress controller (Traefik's
+	// metrics), between the last two reads. Nil: unknown.
+	Traffic *Traffic `json:"traffic,omitempty"`
 	// Parts of the snapshot that couldn't be read (no metrics-server, no
 	// Argo CD, ...), by name. The rest is still good.
 	Warnings []string `json:"warnings,omitempty"`
@@ -89,8 +95,29 @@ type Pod struct {
 	CPU      int64     `json:"cpu"`    // millicores, -1 unknown
 	Memory   int64     `json:"memory"` // bytes, -1 unknown
 	Created  time.Time `json:"created"`
-	// One per node (a DaemonSet's, or a static pod): what a drain leaves.
-	PerNode bool `json:"perNode,omitempty"`
+	// One per node (a DaemonSet's, a static pod, Longhorn's instance
+	// manager): what a drain leaves.
+	PerNode    bool        `json:"perNode,omitempty"`
+	Containers []Container `json:"containers"`
+}
+
+// Container is one of a pod's containers: its app containers, and init
+// containers that keep running alongside them (sidecars).
+type Container struct {
+	Name     string `json:"name"`
+	Image    string `json:"image"`
+	Sidecar  bool   `json:"sidecar,omitempty"`
+	Ready    bool   `json:"ready"`
+	Restarts int32  `json:"restarts"`
+	State    string `json:"state"` // running, waiting, terminated
+	Reason   string `json:"reason,omitempty"`
+	CPU      int64  `json:"cpu"`    // millicores used, -1 unknown
+	Memory   int64  `json:"memory"` // bytes used, -1 unknown
+	// Requests and limits; 0: not set.
+	CPURequest    int64 `json:"cpuRequest,omitempty"`
+	CPULimit      int64 `json:"cpuLimit,omitempty"`
+	MemoryRequest int64 `json:"memoryRequest,omitempty"`
+	MemoryLimit   int64 `json:"memoryLimit,omitempty"`
 }
 
 type Port struct {
@@ -110,6 +137,8 @@ type Service struct {
 	Requested string   `json:"requested,omitempty"` // metallb.io/loadBalancerIPs
 	Pool      string   `json:"pool,omitempty"`
 	Ports     []Port   `json:"ports"`
+	// The pods its selector picks (names, in its namespace).
+	Pods []string `json:"pods,omitempty"`
 }
 
 type Ingress struct {
@@ -144,6 +173,38 @@ type Event struct {
 	Reason    string    `json:"reason"`
 	Message   string    `json:"message"`
 	Count     int32     `json:"count"`
+}
+
+// Router is the router in front of the cluster.
+type Router struct {
+	Name     string    `json:"name"`
+	Address  string    `json:"address,omitempty"`
+	Version  string    `json:"version,omitempty"`
+	Ready    bool      `json:"ready"`
+	Forwards []Forward `json:"forwards"`
+}
+
+// Forward is a port forward from the internet to the LAN.
+type Forward struct {
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"` // tcp, udp, tcp_udp
+	WANPort     string `json:"wanPort"`
+	ForwardIP   string `json:"forwardIP"`
+	ForwardPort string `json:"forwardPort,omitempty"` // empty: the WAN port
+	Enabled     bool   `json:"enabled"`
+	Ready       bool   `json:"ready"`
+	Message     string `json:"message,omitempty"`
+}
+
+type Traffic struct {
+	RPS      float64 `json:"rps"` // everything through the entrypoints
+	Services []Flow  `json:"services"`
+}
+
+type Flow struct {
+	Namespace string  `json:"namespace"`
+	Service   string  `json:"service"`
+	RPS       float64 `json:"rps"`
 }
 
 // --- the config repo ---

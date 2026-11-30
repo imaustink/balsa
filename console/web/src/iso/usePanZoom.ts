@@ -5,13 +5,16 @@ export interface Bounds { minX: number; minY: number; maxX: number; maxY: number
 
 export interface Insets { left: number; right: number; top: number; bottom: number }
 
-/** Drag to pan, wheel to zoom around the cursor, fit to bounds on demand.
+/** Drag to pan, wheel or pinch to zoom around the cursor (or between the
+ *  fingers), fit to bounds on demand.
  * insets: screen space the HUD covers, kept clear when fitting. */
 export function usePanZoom(bounds: Bounds, pad = 40, insets?: (w: number) => Insets) {
   const ref = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 })
   const userMoved = useRef(false)
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null)
+  const touches = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ d: number; mx: number; my: number; v: View } | null>(null)
 
   const fit = useCallback(() => {
     const el = ref.current
@@ -51,11 +54,36 @@ export function usePanZoom(bounds: Bounds, pad = 40, insets?: (w: number) => Ins
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
+  const local = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect()
+    return { x: e.clientX - r.left, y: e.clientY - r.top }
+  }
+  const startPinch = () => {
+    const [a, b] = [...touches.current.values()]
+    pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: view }
+    if (drag.current) drag.current.moved = true // not a tap
+  }
   const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, local(e))
+      if (touches.current.size === 2) { startPinch(); return }
+    }
     if (e.button !== 0) return
     drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }
   }
   const onPointerMove = (e: React.PointerEvent) => {
+    if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, local(e))
+    const pc = pinch.current
+    if (pc && touches.current.size >= 2) {
+      const [a, b] = [...touches.current.values()]
+      const f = Math.hypot(a.x - b.x, a.y - b.y) / pc.d
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
+      userMoved.current = true
+      const k = Math.min(3, Math.max(0.25, pc.v.k * f))
+      // Zoom around where the pinch started, and follow the fingers' midpoint.
+      setView({ k, x: mx - (pc.mx - pc.v.x) * (k / pc.v.k), y: my - (pc.my - pc.v.y) * (k / pc.v.k) })
+      return
+    }
     const d = drag.current
     if (!d) return
     const dx = e.clientX - d.x, dy = e.clientY - d.y
@@ -64,7 +92,20 @@ export function usePanZoom(bounds: Bounds, pad = 40, insets?: (w: number) => Ins
     userMoved.current = true
     setView(v => ({ ...v, x: d.vx + dx, y: d.vy + dy }))
   }
-  const onPointerUp = () => { setTimeout(() => { drag.current = null }, 0) }
+  const onPointerUp = (e?: React.PointerEvent) => {
+    if (e) touches.current.delete(e.pointerId)
+    if (touches.current.size < 2 && pinch.current) {
+      pinch.current = null
+      // The finger left behind pans from here.
+      const rest = [...touches.current.values()][0]
+      if (rest && drag.current) {
+        const r = ref.current!.getBoundingClientRect()
+        drag.current = { x: rest.x + r.left, y: rest.y + r.top, vx: view.x, vy: view.y, moved: true }
+        return
+      }
+    }
+    setTimeout(() => { drag.current = null }, 0)
+  }
   const wasDrag = () => !!drag.current?.moved
 
   const reset = () => { userMoved.current = false; fit() }
@@ -79,5 +120,5 @@ export function usePanZoom(bounds: Bounds, pad = 40, insets?: (w: number) => Ins
     })
   }
 
-  return { ref, view, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerLeave: onPointerUp }, wasDrag, reset, zoom }
+  return { ref, view, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onPointerLeave: onPointerUp }, wasDrag, reset, zoom }
 }

@@ -21,12 +21,27 @@ export type PodStatus = 'running' | 'starting' | 'pending' | 'crash' | 'error' |
 export interface Pod {
   namespace: string; name: string; app: string; node: string; status: PodStatus; reason?: string
   ready: string; restarts: number; image: string; cpu: number; memory: number; created: string
-  perNode?: boolean // a DaemonSet's or a static pod: one per node, left behind by a drain
+  perNode?: boolean // a DaemonSet's, a static pod, Longhorn's instance manager: left behind by a drain
+  containers: Container[] | null
 }
+export interface Container {
+  name: string; image: string; sidecar?: boolean; ready: boolean; restarts: number
+  state: 'running' | 'waiting' | 'terminated'; reason?: string
+  cpu: number; memory: number // used; -1 unknown
+  cpuRequest?: number; cpuLimit?: number; memoryRequest?: number; memoryLimit?: number // unset: none
+}
+export interface Forward {
+  name: string; protocol: string; wanPort: string; forwardIP: string; forwardPort?: string
+  enabled: boolean; ready: boolean; message?: string
+}
+export interface Router { name: string; address?: string; version?: string; ready: boolean; forwards: Forward[] }
+export interface Flow { namespace: string; service: string; rps: number }
+export interface Traffic { rps: number; services: Flow[] }
 export interface Port { name?: string; port: number; target?: string; protocol: string; nodePort?: number }
 export interface Service {
   namespace: string; name: string; type: string; clusterIP?: string
   addresses?: string[]; requested?: string; pool?: string; ports: Port[] | null
+  pods?: string[] // what its selector picks
 }
 export interface Ingress {
   namespace: string; name: string; hosts: string[] | null; tls: boolean; lan: boolean; sso: boolean; backends: string[] | null
@@ -41,6 +56,7 @@ export interface Snapshot {
   nodes: Node[] | null; apps: App[] | null; pods: Pod[] | null; services: Service[] | null
   ingresses: Ingress[] | null; volumes: Volume[] | null; pools: Pool[] | null; events: KEvent[] | null
   warnings?: string[]
+  router?: Router; traffic?: Traffic
 }
 export interface AppFile { name: string; path: string; sha: string; content: string }
 export interface FileChange { path: string; delete?: boolean; content?: string }

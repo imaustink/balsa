@@ -135,18 +135,28 @@ export function IsoLabel({ x, y, z = 0, children, className, dx = 0, dy = 0, anc
   return <text x={sx + dx} y={sy + dy} textAnchor={anchor} className={className}>{children}</text>
 }
 
-/** An animated beam of light between two world points, arcing upward. */
-export function Beam({ from, to, hue = 188, lift = 2.5, active, id }: { from: [number, number, number]; to: [number, number, number]; hue?: number; lift?: number; active?: boolean; id?: string }) {
+/** A beam of light between two world points, arcing upward. Active beams
+ *  flow; `rps` (requests per second) sends dots along it, more and faster
+ *  with more traffic. Idle beams are still, which keeps a big scene cheap. */
+export function Beam({ from, to, hue = 188, lift = 2.5, active, rps = 0, id }: {
+  from: [number, number, number]; to: [number, number, number]; hue?: number; lift?: number; active?: boolean; rps?: number; id?: string
+}) {
   const a = P(...from), b = P(...to)
   const mid = P((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + lift)
-  const d = `M${a[0]},${a[1]} Q${mid[0]},${mid[1]} ${b[0]},${b[1]}`
+  const d = `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`
   return (
     <g className={active ? 'beam active' : 'beam'} data-id={id}>
-      <path d={d} fill="none" stroke={`hsl(${hue} 100% 65%)`} strokeWidth={active ? 5 : 3} opacity={active ? 0.18 : 0.05} />
-      <path d={d} fill="none" stroke={`hsl(${hue} 100% 75%)`} strokeWidth={active ? 1.6 : 1} className="beam-flow" opacity={active ? 1 : 0.35} />
-      <circle cx={b[0]} cy={b[1]} r={active ? 3 : 2} fill={`hsl(${hue} 100% 80%)`} opacity={active ? 1 : 0.5} />
+      {active && <path d={d} fill="none" stroke={`hsl(${hue} 100% 65%)`} strokeWidth={5} opacity={0.18} />}
+      <path d={d} fill="none" stroke={`hsl(${hue} 100% 75%)`} strokeWidth={active ? 1.6 : 1} className={active ? 'beam-flow' : undefined} opacity={active ? 1 : 0.22} />
+      {rps > 0 && <path d={d} fill="none" stroke={`hsl(${hue} 100% 82%)`} className={`beam-dots ${trafficClass(rps)}`} />}
+      <circle cx={b[0]} cy={b[1]} r={active ? 3 : 2} fill={`hsl(${hue} 100% 80%)`} opacity={active ? 1 : 0.45} />
     </g>
   )
+}
+
+/** Three steps of traffic: a trickle, steady, busy. */
+export function trafficClass(rps: number) {
+  return rps < 0.5 ? 'rps-1' : rps < 5 ? 'rps-2' : 'rps-3'
 }
 
 /** A floor of faint isometric grid lines. */

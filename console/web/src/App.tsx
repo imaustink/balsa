@@ -106,7 +106,7 @@ export default function App() {
         {!snap?.cluster.repo.writable && snap && <span className="ro-chip" title="No GitHub credentials: the console can't stage changes">READ-ONLY</span>}
         <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'SIGNAL LOST' : 'LIVE'}</span>
         <button className="kbar" onClick={() => setPalette(true)}><IconSearch width={15} /> Search <kbd>⌘K</kbd></button>
-        <button className="primary" onClick={() => go('#/forge')} disabled={!snap?.cluster.repo.writable}><IconPlus width={15} /> New app</button>
+        <button className="primary" onClick={() => go('#/forge')} disabled={!snap?.cluster.repo.writable}><IconPlus width={15} /> <span className="label">New app</span></button>
         {snap?.cluster.user && <span className="user" title={snap.cluster.user}>{snap.cluster.user.slice(0, 2).toUpperCase()}</span>}
       </header>
 
@@ -127,6 +127,22 @@ export default function App() {
             onDecommission={() => setDecom(unit.id)} />
         )}
       </main>
+
+      {/* phones: the rail, as a tab bar */}
+      <nav className="tabbar">
+        {([
+          ['grid', IconGrid, 'Grid'],
+          ['apps', IconApps, 'Apps'],
+          ['forge', IconForge, 'Forge'],
+          ['staged', IconStaged, 'Staged'],
+        ] as const).map(([v, Icon, label]) => (
+          <a key={v} href={`#/${v}`} className={route.view === v ? 'on' : ''}>
+            <Icon width={20} />
+            <span>{label}</span>
+            {v === 'staged' && prCount > 0 && <em className="badge">{prCount}</em>}
+          </a>
+        ))}
+      </nav>
 
       {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
       {decom && snap && (() => {

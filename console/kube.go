@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -32,6 +34,25 @@ type Kube struct {
 	dyn     dynamic.Interface
 	argoNS  string
 	version string
+	traffic trafficMeter
+	// Where the router's port forwards are kept, if they are: a resource
+	// (group/version/resource) of an operator that manages the router.
+	forwards, controller *schema.GroupVersionResource
+}
+
+// parseGVR reads "group/version/resource" ("v1/resource" for the core group).
+func parseGVR(s string) (*schema.GroupVersionResource, error) {
+	if s == "" {
+		return nil, nil
+	}
+	parts := strings.Split(s, "/")
+	switch len(parts) {
+	case 2:
+		return &schema.GroupVersionResource{Version: parts[0], Resource: parts[1]}, nil
+	case 3:
+		return &schema.GroupVersionResource{Group: parts[0], Version: parts[1], Resource: parts[2]}, nil
+	}
+	return nil, fmt.Errorf("%q: want group/version/resource", s)
 }
 
 func newKube(kubeconfig, argoNS string) (*Kube, error) {
@@ -83,8 +104,9 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		ings    []Ingress
 		apps    []App
 		pools   []Pool
+		router  *Router
 		nodeUse map[string][2]int64
-		podUse  map[string][2]int64
+		podUse  map[string]map[string][2]int64
 	)
 	run := func(name string, required bool, f func() error) {
 		wg.Add(1)
@@ -114,6 +136,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	run("argocd", false, func() (err error) { apps, err = k.applications(ctx); return })
 	run("metallb", false, func() (err error) { pools, err = k.pools(ctx); return })
 	run("metrics", false, func() (err error) { nodeUse, podUse, err = k.metrics(ctx); return })
+	run("router", false, func() (err error) { router, err = k.router(ctx); return })
 	wg.Wait()
 	if fatal != nil {
 		return nil, fatal
@@ -125,6 +148,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		Apps:      apps,
 		Ingresses: ings,
 		Pools:     pools,
+		Router:    router,
 		Warnings:  warnings,
 	}
 	for _, n := range nodes.Items {
@@ -134,7 +158,12 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		s.Pods = append(s.Pods, toPod(&p, podUse))
 	}
 	for _, sv := range svcs.Items {
-		s.Services = append(s.Services, toService(&sv))
+		s.Services = append(s.Services, toService(&sv, pods.Items))
+	}
+	if t, err := k.traffic.read(ctx, pods.Items, s.Services); err != nil {
+		s.Warnings = append(s.Warnings, "traffic: "+err.Error())
+	} else {
+		s.Traffic = t
 	}
 	if pvcs != nil {
 		for _, c := range pvcs.Items {
@@ -211,7 +240,7 @@ func podApp(p *corev1.Pod) string {
 	return p.Name
 }
 
-func toPod(p *corev1.Pod, use map[string][2]int64) Pod {
+func toPod(p *corev1.Pod, use map[string]map[string][2]int64) Pod {
 	out := Pod{
 		Namespace: p.Namespace,
 		Name:      p.Name,
@@ -225,11 +254,13 @@ func toPod(p *corev1.Pod, use map[string][2]int64) Pod {
 		out.Image = p.Spec.Containers[0].Image
 	}
 	for _, o := range p.OwnerReferences {
-		// A DaemonSet's pod, or a static pod's mirror (owned by its Node).
-		if o.Controller != nil && *o.Controller && (o.Kind == "DaemonSet" || o.Kind == "Node") {
+		// A DaemonSet's pod, a static pod's mirror (owned by its Node), or
+		// Longhorn's instance manager (one per node, placed by Longhorn).
+		if o.Controller != nil && *o.Controller && (o.Kind == "DaemonSet" || o.Kind == "Node" || o.Kind == "InstanceManager") {
 			out.PerNode = true
 		}
 	}
+	out.Containers = containers(p, use[p.Namespace+"/"+p.Name])
 	ready, total := 0, len(p.Spec.Containers)
 	var waiting string
 	for _, c := range p.Status.ContainerStatuses {
@@ -269,12 +300,60 @@ func toPod(p *corev1.Pod, use map[string][2]int64) Pod {
 		out.Status = "running"
 	}
 	if u, ok := use[p.Namespace+"/"+p.Name]; ok {
-		out.CPU, out.Memory = u[0], u[1]
+		out.CPU, out.Memory = 0, 0
+		for _, c := range u {
+			out.CPU += c[0]
+			out.Memory += c[1]
+		}
 	}
 	return out
 }
 
-func toService(s *corev1.Service) Service {
+// containers lists a pod's app containers and its sidecars (init
+// containers with restartPolicy Always), with their usage, requests and
+// limits.
+func containers(p *corev1.Pod, use map[string][2]int64) []Container {
+	status := map[string]corev1.ContainerStatus{}
+	for _, c := range append(append([]corev1.ContainerStatus{}, p.Status.InitContainerStatuses...), p.Status.ContainerStatuses...) {
+		status[c.Name] = c
+	}
+	var out []Container
+	add := func(c corev1.Container, sidecar bool) {
+		ct := Container{
+			Name: c.Name, Image: c.Image, Sidecar: sidecar, CPU: -1, Memory: -1, State: "waiting",
+			CPURequest:    c.Resources.Requests.Cpu().MilliValue(),
+			CPULimit:      c.Resources.Limits.Cpu().MilliValue(),
+			MemoryRequest: c.Resources.Requests.Memory().Value(),
+			MemoryLimit:   c.Resources.Limits.Memory().Value(),
+		}
+		if st, ok := status[c.Name]; ok {
+			ct.Ready, ct.Restarts = st.Ready, st.RestartCount
+			switch {
+			case st.State.Running != nil:
+				ct.State = "running"
+			case st.State.Terminated != nil:
+				ct.State, ct.Reason = "terminated", st.State.Terminated.Reason
+			case st.State.Waiting != nil:
+				ct.Reason = st.State.Waiting.Reason
+			}
+		}
+		if u, ok := use[c.Name]; ok {
+			ct.CPU, ct.Memory = u[0], u[1]
+		}
+		out = append(out, ct)
+	}
+	for _, c := range p.Spec.InitContainers {
+		if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+			add(c, true)
+		}
+	}
+	for _, c := range p.Spec.Containers {
+		add(c, false)
+	}
+	return out
+}
+
+func toService(s *corev1.Service, pods []corev1.Pod) Service {
 	out := Service{
 		Namespace: s.Namespace,
 		Name:      s.Name,
@@ -288,6 +367,14 @@ func toService(s *corev1.Service) Service {
 			out.Addresses = append(out.Addresses, i.IP)
 		} else if i.Hostname != "" {
 			out.Addresses = append(out.Addresses, i.Hostname)
+		}
+	}
+	if len(s.Spec.Selector) > 0 {
+		sel := labels.SelectorFromSet(s.Spec.Selector)
+		for _, p := range pods {
+			if p.Namespace == s.Namespace && p.Status.Phase != corev1.PodSucceeded && sel.Matches(labels.Set(p.Labels)) {
+				out.Pods = append(out.Pods, p.Name)
+			}
 		}
 	}
 	for _, p := range s.Spec.Ports {
@@ -412,7 +499,7 @@ func (k *Kube) pools(ctx context.Context) ([]Pool, error) {
 
 // metrics reads metrics-server (bundled with k3s) through the raw API, to
 // avoid a dependency for two small lists.
-func (k *Kube) metrics(ctx context.Context) (nodes, pods map[string][2]int64, err error) {
+func (k *Kube) metrics(ctx context.Context) (nodes map[string][2]int64, pods map[string]map[string][2]int64, err error) {
 	type usage struct {
 		CPU    string `json:"cpu"`
 		Memory string `json:"memory"`
@@ -427,7 +514,8 @@ func (k *Kube) metrics(ctx context.Context) (nodes, pods map[string][2]int64, er
 		Items []struct {
 			Metadata   metav1.ObjectMeta `json:"metadata"`
 			Containers []struct {
-				Usage usage `json:"usage"`
+				Name  string `json:"name"`
+				Usage usage  `json:"usage"`
 			} `json:"containers"`
 		} `json:"items"`
 	}
@@ -455,19 +543,99 @@ func (k *Kube) metrics(ctx context.Context) (nodes, pods map[string][2]int64, er
 		}
 		return v.Value()
 	}
-	nodes, pods = map[string][2]int64{}, map[string][2]int64{}
+	nodes, pods = map[string][2]int64{}, map[string]map[string][2]int64{}
 	for _, n := range nl.Items {
 		nodes[n.Metadata.Name] = [2]int64{q(n.Usage.CPU, true), q(n.Usage.Memory, false)}
 	}
 	for _, p := range pl.Items {
-		var c, m int64
+		cs := map[string][2]int64{}
 		for _, ct := range p.Containers {
-			c += q(ct.Usage.CPU, true)
-			m += q(ct.Usage.Memory, false)
+			cs[ct.Name] = [2]int64{q(ct.Usage.CPU, true), q(ct.Usage.Memory, false)}
 		}
-		pods[p.Metadata.Namespace+"/"+p.Metadata.Name] = [2]int64{c, m}
+		pods[p.Metadata.Namespace+"/"+p.Metadata.Name] = cs
 	}
 	return nodes, pods, nil
+}
+
+// router reads the router's port forwards, when an operator keeps them in
+// the cluster (BALSA_ROUTER_FORWARDS), and the router they're applied to
+// (BALSA_ROUTER). Each forward has spec.name, protocol, wanPort, forwardIP,
+// forwardPort and enabled, and a Ready condition; the router has spec.url
+// and status.version.
+func (k *Kube) router(ctx context.Context) (*Router, error) {
+	if k.forwards == nil {
+		return nil, nil
+	}
+	list, err := k.dyn.Resource(*k.forwards).Namespace("").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	r := &Router{Name: "router", Forwards: []Forward{}}
+	if k.controller == nil {
+		// nothing more to know
+	} else if cl, err := k.dyn.Resource(*k.controller).Namespace("").List(ctx, metav1.ListOptions{}); err == nil && len(cl.Items) > 0 {
+		c := cl.Items[0].Object
+		r.Name = cl.Items[0].GetName()
+		r.Address = str(c, "spec", "url")
+		r.Version = str(c, "status", "version")
+		r.Ready = ready(c)
+	}
+	for _, u := range list.Items {
+		o := u.Object
+		f := Forward{
+			Name:        firstNonEmpty(str(o, "spec", "name"), u.GetName()),
+			Protocol:    firstNonEmpty(str(o, "spec", "protocol"), "tcp_udp"),
+			WANPort:     fmt.Sprint(firstNonNil(o, "spec", "wanPort")),
+			ForwardIP:   str(o, "spec", "forwardIP"),
+			ForwardPort: fmt.Sprint(firstNonNil(o, "spec", "forwardPort")),
+			Ready:       ready(o),
+		}
+		if f.ForwardPort == "" || f.ForwardPort == f.WANPort {
+			f.ForwardPort = ""
+		}
+		enabled, found, _ := unstructured.NestedBool(o, "spec", "enabled")
+		f.Enabled = enabled || !found
+		if !f.Ready {
+			f.Message = condition(o, "Ready")
+		}
+		r.Forwards = append(r.Forwards, f)
+	}
+	port := func(f Forward) int { n, _ := strconv.Atoi(strings.SplitN(f.WANPort, "-", 2)[0]); return n }
+	sort.Slice(r.Forwards, func(i, j int) bool { return port(r.Forwards[i]) < port(r.Forwards[j]) })
+	return r, nil
+}
+
+// firstNonNil is a field that may be a string or a number, or "".
+func firstNonNil(o map[string]any, path ...string) any {
+	v, ok, _ := unstructured.NestedFieldNoCopy(o, path...)
+	if !ok || v == nil {
+		return ""
+	}
+	if f, ok := v.(float64); ok {
+		return int64(f)
+	}
+	return v
+}
+
+func ready(o map[string]any) bool {
+	conds, _, _ := unstructured.NestedSlice(o, "status", "conditions")
+	for _, c := range conds {
+		if m, ok := c.(map[string]any); ok && m["type"] == "Ready" {
+			return m["status"] == "True"
+		}
+	}
+	return false
+}
+
+func condition(o map[string]any, t string) string {
+	conds, _, _ := unstructured.NestedSlice(o, "status", "conditions")
+	for _, c := range conds {
+		if m, ok := c.(map[string]any); ok && m["type"] == t {
+			msg, _ := m["message"].(string)
+			return msg
+		}
+	}
+	return ""
 }
 
 func str(o map[string]any, path ...string) string {

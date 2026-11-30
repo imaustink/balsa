@@ -6,8 +6,10 @@
   that provisions and reconfigures tenant apps (ports, MetalLB
   LoadBalancers, ingress, sign-in, databases, volumes) by opening pull
   requests against the tenant repo, as a GitHub App or with a token.
-  Deployed through the app interface; read-only RBAC without Secrets. See
-  `components/console/`.
+  Deployed through the app interface; read-only RBAC without Secrets. The
+  grid shows each pod's containers, memory and CPU against their limits,
+  live request rates through the ingress, and the router's port forwards
+  when an operator keeps them in the cluster. See `components/console/`.
 - **app chart: `ports` and `loadBalancer`**: more container ports on the
   Service, and a MetalLB LoadBalancer Service for non-HTTP traffic, with a
   fixed address and pool if you like.
