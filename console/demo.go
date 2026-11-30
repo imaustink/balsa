@@ -52,8 +52,8 @@ const (
 var (
 	demoStaticForwards = []Forward{
 		{ID: "bastion-ssh", Namespace: "router", Name: "SSH to the bastion", Protocol: "tcp", WANPort: "2222", ForwardIP: "192.0.2.11", ForwardPort: "22", Enabled: true, Ready: true},
-		{ID: "cluster-http", Namespace: "router", Name: "Cluster HTTP", Protocol: "tcp", WANPort: "80", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
-		{ID: "cluster-https", Namespace: "router", Name: "Cluster HTTPS", Protocol: "tcp", WANPort: "443", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
+		{ID: "cluster-http", Namespace: "router", Name: "Cluster HTTP", Protocol: "tcp", WANPort: "80", ForwardIP: "192.0.2.4", Enabled: true, Ready: true},
+		{ID: "cluster-https", Namespace: "router", Name: "Cluster HTTPS", Protocol: "tcp", WANPort: "443", ForwardIP: "192.0.2.4", Enabled: true, Ready: true},
 	}
 	demoTemplate = &ForwardTemplate{
 		APIVersion: "router.example.com/v1alpha1", Kind: "PortForward", Namespace: "router",
@@ -517,6 +517,9 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	s.Services = append(s.Services,
 		Service{Namespace: "kube-system", Name: "traefik", Type: "LoadBalancer", ClusterIP: "10.43.12.88", Addresses: []string{"192.0.2.200"},
 			Ports: []Port{{Name: "web", Port: 80, Protocol: "TCP", NodePort: 31080}, {Name: "websecure", Port: 443, Protocol: "TCP", NodePort: 31443}}},
+		// The same Traefik on a second address, the one the router forwards to.
+		Service{Namespace: "kube-system", Name: "traefik-wan", Type: "LoadBalancer", ClusterIP: "10.43.12.89", Addresses: []string{"192.0.2.4"},
+			Ports: []Port{{Name: "web", Port: 80, Protocol: "TCP", NodePort: 32080}, {Name: "websecure", Port: 443, Protocol: "TCP", NodePort: 32443}}},
 		Service{Namespace: "argocd", Name: "argocd-server", Type: "ClusterIP", ClusterIP: "10.43.7.20", Ports: []Port{{Name: "https", Port: 443, Protocol: "TCP"}}},
 		Service{Namespace: "monitoring", Name: "kps-grafana", Type: "ClusterIP", ClusterIP: "10.43.90.4", Ports: []Port{{Name: "http-web", Port: 80, Protocol: "TCP"}}},
 		Service{Namespace: "vault", Name: "vault", Type: "ClusterIP", ClusterIP: "10.43.55.1", Ports: []Port{{Name: "api-port", Port: 8200, Protocol: "TCP"}}},

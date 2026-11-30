@@ -9,9 +9,12 @@ that stays GitOps. Optional (`enabled: false` by default).
   tower, colored by app. A tower's height is its memory, banded by container;
   a dashed cage above it reaches its memory limit, and a strip on its side
   fills up to its CPU limit (or requests). Per-node agents (DaemonSets) are
-  low gray tiles, so a drained node reads as empty. Beams run from the ingress
-  and LoadBalancer addresses to the pods behind them, with dots flowing at
-  the rate requests come in (Traefik's metrics). The router sits at the back,
+  low gray tiles, so a drained node reads as empty. Every address traffic
+  comes in by is a gate: the ingress's on the hub in the middle (the one the
+  router forwards to faces it), other LoadBalancers' around it. Beams run
+  from each gate to the pods behind it, public sites from the internet's
+  gate and LAN-only ones from the LAN's, with dots flowing at the rate
+  requests come in (Traefik's metrics). The router sits at the back,
   with its port forwards if an operator keeps them in the cluster (see
   [the router](#the-router)). Failing pods flash red; open pull requests
   float beside the cluster as holograms.
@@ -125,8 +128,8 @@ By default it opens pull requests on the tenants component's first repo
 ## The router
 
 If an operator manages your router through the cluster, the grid shows the
-router's port forwards and beams each to where it lands: the ingress, a
-LoadBalancer, a node. Point the console at the resource and let it read it
+router's port forwards and beams each to where it lands: an ingress gate, a
+LoadBalancer's gate, a node. Point the console at the resource and let it read it
 (get and list; the console's ClusterRole doesn't cover it):
 
 ```yaml
