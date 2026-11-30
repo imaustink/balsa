@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.10.0
+
+The console opens router port forwards.
 
 - **console: port forwards.** With `BALSA_ROUTER_FORWARDS_PATH`, the console
   opens and removes router port forwards through pull requests: from the
