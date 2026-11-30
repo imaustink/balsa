@@ -41,8 +41,10 @@ Agents get the same managed k3s settings as servers.
   k3s-agent on one agent at a time and waits for the node to be Ready. Empty
   (the default), the file is removed. Settings every node should share, such
   as kubelet image garbage collection, go in both:
-  `kubelet-arg: [image-maximum-gc-age=168h]` deletes images no container
-  has used for a week, instead of waiting for the disk to pass 85%.
+  `kubelet-arg: [image-gc-high-threshold=70, image-gc-low-threshold=60]`
+  starts deleting unused images at 70% disk instead of 85%. (This entry first
+  suggested `image-maximum-gc-age=168h`, which isn't a kubelet flag: k3s
+  won't start with it. Only real kubelet flags go in `kubelet-arg`.)
 
 ## v0.8.2
 

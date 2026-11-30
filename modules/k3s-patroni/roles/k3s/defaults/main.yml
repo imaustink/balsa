@@ -39,7 +39,9 @@ k3s_server_config_file: 50-balsa.yaml
 # on one agent at a time when it changes. For example, kubelet settings that
 # every node should share go in both:
 #   k3s_agent_config:
-#     kubelet-arg: [image-maximum-gc-age=168h]
+#     kubelet-arg: [image-gc-high-threshold=70, image-gc-low-threshold=60]
+# Only real kubelet flags: k3s won't start with an unknown one (some kubelet
+# settings, such as imageMaximumGCAge, exist only in its config file).
 k3s_agent_config: {}
 k3s_agent_config_file: 50-balsa.yaml
 # Every server's flags. Secrets never go here (they're passed through the
