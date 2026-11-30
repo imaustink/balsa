@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.1
+
+The grid draws addresses as gates.
+
+- **console: ingress gates.** Each ingress address is a gate on the hub, and
+  beams start at the gate the traffic comes in by: the router's forwards land
+  on the internet's gate, which feeds the public sites; the LAN gate feeds
+  the LAN-only ones. Other LoadBalancers are gates too. Console image 0.2.1.
+
 ## v0.10.0
 
 The console opens router port forwards.

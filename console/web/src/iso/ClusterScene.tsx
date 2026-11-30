@@ -10,6 +10,9 @@ const CUBE = 0.64
 const H_MAX = 2.3
 // Up the screen: where the router sits, in the ring's gap.
 const BACK = (5 * Math.PI) / 4
+// Gates: an address traffic comes in by. Ingress ones stand on the hub.
+const GATE_H = 1.4
+const LB_GATE_H = 1.5
 
 export type Filter = 'all' | 'tenant' | 'platform'
 
@@ -25,6 +28,7 @@ interface Props {
 }
 
 interface Seg { z: number; h: number; light: number }
+interface GatePlace { s: Service; wan: boolean; x: number; y: number; z: number; top: [number, number, number] }
 interface PodPlace {
   key: string; pod: Pod; unit: Unit; x: number; y: number; h: number; order: number
   segs: Seg[] | null // stacked containers, bottom up
@@ -266,7 +270,7 @@ function Cage({ x, y, z0, z1, hue, hot }: { x: number; y: number; z0: number; z1
 }
 
 export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter }: Props) {
-  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; unit?: string; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; unit?: string; x: number; y: number } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
   const podByKey = useMemo(() => {
@@ -282,10 +286,29 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const traefikPods = new Set(traefik?.pods ?? [])
   // Every LoadBalancer in front of Traefik's pods is the ingress (a LAN one
   // and a WAN one, say).
-  const ingressLBs = lbs.filter(s => s === traefik || (s.pods ?? []).some(p => traefikPods.has(p)) || (!traefik && s.namespace === 'kube-system' && s.name.startsWith('traefik')))
+  const ingressLBs = lbs.filter(s => s === traefik || (s.pods ?? []).some(p => traefikPods.has(p)) || (s.namespace === 'kube-system' && s.name.startsWith('traefik')))
   const otherLBs = lbs.filter(s => !ingressLBs.includes(s))
-  const edge = { x: -1.6, y: -1.6, z: 1.4, w: 3.2, d: 3.2 }
+  const edge = { x: -2.2, y: -2.2, z: 1.4, w: 4.4, d: 4.4 }
   const edgeTop: [number, number, number] = [0, 0, edge.z + 0.9]
+  // Each ingress address is a gate on the hub, and the beams start at the
+  // gate the traffic comes in by: the one the router forwards to (the
+  // internet's) for public sites, the LAN one for LAN-only sites. The
+  // internet's gate faces the router; the others stand at the sides.
+  const fwdIPs = new Set((snap.router?.forwards ?? []).filter(f => f.enabled).map(f => f.forwardIP))
+  const gates: GatePlace[] = useMemo(() => {
+    const wan = (s: Service) => (s.addresses ?? []).some(a => fwdIPs.has(a))
+    const sorted = [...ingressLBs].sort((a, b) => Number(wan(b)) - Number(wan(a)))
+    const turn = [0, -Math.PI / 2, Math.PI / 2, -Math.PI * 0.8, Math.PI * 0.8]
+    return sorted.map((s, i) => {
+      const a = BACK + (turn[i] ?? (i * 2 * Math.PI) / sorted.length)
+      const x = 1.85 * Math.cos(a), y = 1.85 * Math.sin(a)
+      return { s, wan: wan(s), x, y, z: edge.z + 0.35, top: [x, y, edge.z + 0.35 + GATE_H + 0.2] as [number, number, number] }
+    })
+  }, [ingressLBs.map(s => s.name + (s.addresses?.[0] ?? '')).join(), [...fwdIPs].join()]) // eslint-disable-line react-hooks/exhaustive-deps
+  const wanGate = gates.find(g => g.wan)
+  const lanGate = gates.find(g => !g.wan) ?? gates[0]
+  const gateFor = (u: Unit) => (u.ingresses.every(i => i.lan) ? lanGate : wanGate ?? lanGate)
+  const wanRps = wanGate ? units.filter(u => gateFor(u) === wanGate).reduce((a, u) => a + u.rps, 0) : 0
   const lbAt = (i: number): [number, number] => {
     // On the sides and front of the hub, never behind it (the router's way in).
     const n = otherLBs.length
@@ -337,8 +360,9 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const backends = u.ingresses.flatMap(i => i.backends ?? [])
       const to = anchors.at(servedPods(u, backends.length ? backends : undefined), u.id)
       const rps = to.length ? u.rps / to.length : 0
+      const from = gateFor(u)?.top ?? edgeTop
       to.forEach((t, i) => out.push(
-        <Beam key={'i' + u.id + i} from={edgeTop} to={t} lift={1.4} hue={u.kind === 'tenant' ? u.hue : 188} active={active === u.id} rps={rps} />,
+        <Beam key={'i' + u.id + i} from={from} to={t} lift={1.4} hue={u.kind === 'tenant' ? u.hue : 188} active={active === u.id} rps={rps} />,
       ))
     }
     // Each other LoadBalancer to the pods its selector picks.
@@ -347,18 +371,20 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const u = unitById.get(s.namespace)
       if (!u) return
       for (const [i, t] of anchors.at(servedPods(u, [s.name]), s.namespace).entries()) {
-        out.push(<Beam key={'l' + s.namespace + s.name + i} from={[bx + 0.21, by + 0.21, 2.2]} to={t} hue={u.hue} lift={1} active={active === s.namespace} />)
+        out.push(<Beam key={'l' + s.namespace + s.name + i} from={[bx, by, 0.2 + LB_GATE_H + 0.2]} to={t} hue={u.hue} lift={1} active={active === s.namespace} />)
       }
     })
     return out
-  }, [units, anchors, active, otherLBs.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [units, anchors, active, otherLBs.length, gates]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fwd = forwardTargets(snap.router, snap.nodes ?? [], ingressLBs, otherLBs)
   for (const t of fwd) {
     const n = t.kind === 'node' && L.placed.find(n => 'node:' + n.node.name === t.key)
     if (n) t.at = [n.cx, n.cy, SLAB_H]
     const i = t.kind === 'lb' ? otherLBs.findIndex(s => 'lb:' + s.namespace + '/' + s.name === t.key) : -1
-    if (i >= 0) { const [bx, by] = lbAt(i); t.at = [bx + 0.21, by + 0.21, 2.2] }
+    if (i >= 0) { const [bx, by] = lbAt(i); t.at = [bx, by, 0.2 + LB_GATE_H + 0.2] }
+    const g = t.kind === 'ingress' && gates.find(g => 'ingress:' + g.s.name === t.key)
+    if (g) t.at = g.top
   }
 
   const tip = (e: React.PointerEvent, h: Omit<NonNullable<typeof hover>, 'x' | 'y'>) => {
@@ -397,7 +423,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           {floor}
 
           {/* the router, out at the back, and the internet above it */}
-          <RouterView router={snap.router} at={router} top={routerTop} targets={fwd} edgeTop={edgeTop} rps={snap.traffic?.rps ?? 0}
+          <RouterView router={snap.router} at={router} top={routerTop} targets={fwd} rps={wanRps}
             onHover={e => tip(e, { router: true })} onLeave={() => setHover(null)}
             onClick={() => { if (!pz.wasDrag()) onSelectRouter?.() }} />
 
@@ -436,16 +462,34 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
           {back.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} />)}
 
-          {/* the hub: ingress controller and the other load balancers */}
+          {/* the hub: the ingress controller, its addresses as gates, and the
+              other load balancers' gates around it */}
           <g className="edge">
             <IsoSlab x={edge.x} y={edge.y} z={edge.z} w={edge.w} d={edge.d} h={0.35} hue={188} active={!!active && units.some(u => u.id === active && u.ingresses.length > 0)} />
-            <IsoBox x={edge.x + 1.1} y={edge.y + 1.1} z={edge.z + 0.35} w={1} d={1} h={0.55} hue={188} light={60} glow />
+            {gates.map(g => <line key={g.s.name} className="gate-trace" x1={P(g.x, g.y, g.z)[0]} y1={P(g.x, g.y, g.z)[1]} x2={P(0, 0, g.z)[0]} y2={P(0, 0, g.z)[1]} />)}
+            <IsoBox x={-0.5} y={-0.5} z={edge.z + 0.35} w={1} d={1} h={0.55} hue={188} light={60} glow />
             <IsoLabel x={edge.x} y={edge.y + edge.d} z={edge.z + 0.35} dx={-12} anchor="end" className="zone-label">INGRESS</IsoLabel>
-            {ingressLBs.map((s, i) => (
-              <IsoLabel key={s.name} x={edge.x} y={edge.y + edge.d} z={edge.z + 0.35} dx={-12} dy={13 + i * 11} anchor="end" className="lb-sub start">
-                {s.addresses?.[0] ?? 'pending'}{ingressLBs.length > 1 ? ` · ${s.name}` : ''}
-              </IsoLabel>
-            ))}
+            <IsoLabel x={edge.x} y={edge.y + edge.d} z={edge.z + 0.35} dx={-12} dy={13} anchor="end" className="lb-sub l">{traefik ? 'traefik' : ingressLBs[0]?.name ?? 'no load balancer'}</IsoLabel>
+            {[...gates].sort((a, b) => (a.x + a.y) - (b.x + b.y)).map(g => {
+              // Labels beside the gate, clear of the beams that rise from it.
+              // The back gate's beam from the router comes down onto it, so
+              // its label sits above and to the left.
+              const sx = P(g.x, g.y)[0], up = Math.abs(sx) < 8
+              const side = sx > 8 ? 'r' : 'l'
+              const dx = up ? -10 : side === 'l' ? -30 : 30, lz = up ? g.top[2] + 0.5 : g.z + GATE_H * 0.7
+              const lit = !!active && units.some(u => u.id === active && gateFor(u) === g)
+              return (
+                <g key={g.s.name} className="gate-hit" onPointerEnter={e => tip(e, { gate: g })} onPointerMove={e => tip(e, { gate: g })} onPointerLeave={() => setHover(null)}>
+                  <Gate x={g.x} y={g.y} z={g.z} h={GATE_H} span={1} hue={g.wan ? 200 : 168} lit={lit || (g.wan && wanRps > 0)} />
+                  <IsoLabel x={g.x} y={g.y} z={lz} dx={dx} anchor={side === 'l' ? 'end' : 'start'} className={`lb-label gate-ip ${side}`}>
+                    {g.s.addresses?.[0] ?? 'pending…'}
+                  </IsoLabel>
+                  <IsoLabel x={g.x} y={g.y} z={lz} dx={dx} dy={12} anchor={side === 'l' ? 'end' : 'start'} className={`lb-sub halo ${side}`}>
+                    {g.wan ? 'internet' : gates.length > 1 ? 'lan' : 'ingress'}{gates.length > 1 ? ` · ${g.s.name}` : ''}
+                  </IsoLabel>
+                </g>
+              )
+            })}
             {otherLBs.map((s, i) => {
               const [bx, by] = lbAt(i)
               const u = unitById.get(s.namespace)
@@ -454,9 +498,9 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
                 <g key={s.namespace + s.name} className={u && dimmed(u) ? 'dim-soft' : ''}
                   onPointerEnter={e => tip(e, { unit: s.namespace })} onPointerLeave={() => setHover(null)}
                   onClick={e => { e.stopPropagation(); onSelect(s.namespace) }}>
-                  <IsoBox x={bx} y={by} z={0.2} w={0.42} d={0.42} h={2} hue={hue} light={55} glow className="beacon" />
-                  <IsoLabel x={bx} y={by} z={2.45} dy={-4} className="lb-label">{s.addresses?.[0] ?? 'pending…'}</IsoLabel>
-                  <IsoLabel x={bx} y={by} z={2.45} dy={8} className="lb-sub">{u?.label ?? s.namespace} · {lbPorts(s)}</IsoLabel>
+                  <Gate x={bx} y={by} z={0.2} h={LB_GATE_H} hue={hue} lit={active === s.namespace} />
+                  <IsoLabel x={bx} y={by} z={0.2 + LB_GATE_H + 0.2} dy={-14} className="lb-label">{s.addresses?.[0] ?? 'pending…'}</IsoLabel>
+                  <IsoLabel x={bx} y={by} z={0.2 + LB_GATE_H + 0.2} dy={-3} className="lb-sub halo">{u?.label ?? s.namespace} · {lbPorts(s)}</IsoLabel>
                 </g>
               )
             })}
@@ -476,9 +520,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
           {hover.pod && <PodTip pp={hover.pod} />}
+          {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && gateFor(u) === hover.gate).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
           {hover.router && !snap.router && (
             <>
@@ -512,7 +557,7 @@ function forwardTargets(router: Router | undefined, nodes: Node[], ingressLBs: S
     const ing = ingressLBs.find(s => s.addresses?.includes(f.forwardIP))
     const lb = otherLBs.find(s => s.addresses?.includes(f.forwardIP))
     const node = nodes.find(n => n.ip === f.forwardIP)
-    if (ing) t = { kind: 'ingress', label: `ingress · ${ing.name}`, key: 'ingress' }
+    if (ing) t = { kind: 'ingress', label: `ingress · ${ing.name}`, key: 'ingress:' + ing.name }
     else if (lb) t = { kind: 'lb', label: `${lb.namespace}/${lb.name}`, key: 'lb:' + lb.namespace + '/' + lb.name }
     else if (node) t = { kind: 'node', label: `node ${node.name}`, key: 'node:' + node.name }
     else t = { kind: 'outside', label: `${f.forwardIP} · not in the cluster`, key: 'ip:' + f.forwardIP }
@@ -523,9 +568,9 @@ function forwardTargets(router: Router | undefined, nodes: Node[], ingressLBs: S
   return [...out.values()]
 }
 
-function RouterView({ router, at, top, targets, edgeTop, rps, onHover, onLeave, onClick }: {
+function RouterView({ router, at, top, targets, rps, onHover, onLeave, onClick }: {
   router?: Router; at: { x: number; y: number; z: number; w: number }; top: [number, number, number]; targets: Target[]
-  edgeTop: [number, number, number]; rps: number; onHover: (e: React.PointerEvent) => void; onLeave: () => void; onClick: () => void
+  rps: number; onHover: (e: React.PointerEvent) => void; onLeave: () => void; onClick: () => void
 }) {
   const wan = P(top[0], top[1], 5.2)
   const hasIngress = targets.some(t => t.kind === 'ingress')
@@ -541,8 +586,8 @@ function RouterView({ router, at, top, targets, edgeTop, rps, onHover, onLeave, 
       <text x={wan[0]} y={wan[1] - 26} textAnchor="middle" className="zone-label">INTERNET</text>
 
       {/* forwards into the cluster: one beam per target */}
-      {targets.filter(t => t.kind === 'ingress' || t.at).map(t => (
-        <Beam key={t.key} from={top} to={t.kind === 'ingress' ? edgeTop : t.at!} hue={t.forwards.every(f => f.ready) ? 188 : 40} lift={1.6}
+      {targets.filter(t => t.at).map(t => (
+        <Beam key={t.key} from={top} to={t.at!} hue={t.forwards.every(f => f.ready) ? 188 : 40} lift={1.6}
           rps={t.kind === 'ingress' ? rps : 0} />
       ))}
 
@@ -600,6 +645,36 @@ function RingFloor({ r }: { r: number }) {
     lines.push(<line key={'y' + i} x1={c[0]} y1={c[1]} x2={d[0]} y2={d[1]} opacity={o} />)
   }
   return <g className="floor">{lines}</g>
+}
+
+/** A gate: two posts, a lintel, and a field between them that shimmers when
+ *  traffic goes through. Centered on (x, y), spanning x. */
+function Gate({ x, y, z, h, hue, lit, span = 0.8 }: { x: number; y: number; z: number; h: number; hue: number; lit?: boolean; span?: number }) {
+  const t = 0.14
+  const x0 = x - span / 2, x1 = x + span / 2
+  const field = pts([P(x0 + t, y, z), P(x1 - t, y, z), P(x1 - t, y, z + h), P(x0 + t, y, z + h)])
+  return (
+    <g className={lit ? 'gate lit' : 'gate'}>
+      <polygon points={pts([P(x0 - 0.12, y - 0.24, z), P(x1 + 0.12, y - 0.24, z), P(x1 + 0.12, y + 0.24, z), P(x0 - 0.12, y + 0.24, z)])}
+        className="gate-pad" fill={`hsl(${hue} 100% 60% / 0.12)`} stroke={`hsl(${hue} 100% 66% / 0.5)`} />
+      <IsoBox x={x0} y={y - t / 2} z={z} w={t} d={t} h={h} hue={hue} light={58} />
+      <polygon points={field} className="gate-field" fill={`hsl(${hue} 100% 66%)`} />
+      <IsoBox x={x1 - t} y={y - t / 2} z={z} w={t} d={t} h={h} hue={hue} light={58} />
+      <IsoBox x={x0 - 0.06} y={y - t / 2 - 0.03} z={z + h} w={span + 0.12} d={t + 0.06} h={0.16} hue={hue} light={66} glow />
+    </g>
+  )
+}
+
+function GateTip({ g, apps, lanApps }: { g: GatePlace; apps: number; lanApps: number }) {
+  return (
+    <>
+      <div className="tt-title">INGRESS · {g.s.addresses?.[0] ?? 'pending'}</div>
+      <div className="tt-pod">{g.s.namespace}/{g.s.name} · {lbPorts(g.s)}</div>
+      <div className="tt-row"><span>from</span><b>{g.wan ? 'the internet, by the router' : 'the LAN'}</b></div>
+      <div className="tt-row"><span>sites</span><b>{g.wan ? `${apps} public` : `${apps} LAN-only, ${lanApps - apps} public`}</b></div>
+      <div className="tt-hint">{g.wan ? 'beams: public sites, fed through the router' : 'beams: LAN-only sites; public ones are drawn from the internet gate'}</div>
+    </>
+  )
 }
 
 function lbPorts(s: Service) {
