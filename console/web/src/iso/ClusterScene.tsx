@@ -25,6 +25,9 @@ interface PodPlace { pod: Pod; unit: Unit; x: number; y: number; h: number; orde
 interface NodePlace { node: Node; x: number; y: number; w: number; pods: PodPlace[] }
 
 export function podHeight(p: Pod) {
+  // Per-node agents (DaemonSets) are low stubs, so a drained node reads as
+  // empty but for them.
+  if (p.perNode) return 0.14
   if (p.memory <= 0) return p.status === 'running' ? 0.55 : 0.4
   const mib = p.memory / 2 ** 20
   return 0.38 + Math.min(1.9, Math.max(0, Math.log2(mib / 8) / 4.2))
@@ -49,7 +52,9 @@ function layout(snap: Snapshot, units: Unit[]) {
   const cols = nodes.length <= 2 ? nodes.length : Math.ceil(Math.sqrt(nodes.length))
 
   const place = (list: Pod[], x0: number, y0: number, sideN: number): PodPlace[] => {
+    // Workloads first (at the back), per-node agents after them, in front.
     const sorted = [...list].sort((a, b) =>
+      (Number(!!a.perNode) - Number(!!b.perNode)) ||
       (unitIdx.get(a.namespace)! - unitIdx.get(b.namespace)!) || a.name.localeCompare(b.name))
     return sorted.map((pod, i) => {
       const c = i % sideN, r = Math.floor(i / sideN)
@@ -138,11 +143,16 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     const faceLen = (n.w - 0.5) * 30 // face-matrix text units are screen px
     const label = node.name.toUpperCase()
     const meta = `${node.arch} · ${fmtCPU(node.cpu.capacity)} · ${fmtBytes(node.memory.capacity)}${!node.ready ? ' · NOT READY' : node.unschedulable ? ' · CORDONED' : ''}`
+    // A cordoned node: amber, with a sign saying how far its drain has got
+    // (per-node agents stay; a drain skips them).
+    const cordoned = !pending && node.unschedulable
+    const toMove = n.pods.filter(pp => !pp.pod.perNode && pp.pod.status !== 'completed').length
+    const agents = n.pods.length - toMove
 
-    const hue = pending ? 40 : !node.ready ? 350 : 190
+    const hue = pending || cordoned ? 40 : !node.ready ? 350 : 190
     const barLen = n.w - 0.5
     return (
-      <g key={node.name}>
+      <g key={node.name} className={cordoned ? 'node cordoned' : 'node'}>
         <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
           active={!!active && n.pods.some(p => p.unit.id === active)} />
         {/* name and specs flat on the front-left face; a name too long for it
@@ -181,9 +191,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           return (
             <IsoBox
               key={p.namespace + '/' + p.name}
-              className={statusClass(p) + (isDim ? ' dim' : '') + (active === u.id ? ' lit' : '')}
+              className={statusClass(p) + (p.perNode ? ' per-node' : '') + (isDim ? ' dim' : '') + (active === u.id ? ' lit' : '')}
               x={pp.x} y={pp.y} z={SLAB_H} w={CUBE} d={CUBE} h={pp.h}
-              hue={bad ? 352 : u.hue} sat={u.kind === 'tenant' || bad ? 92 : 70} light={u.kind === 'tenant' || bad ? 58 : 50}
+              hue={bad ? 352 : u.hue}
+              sat={bad ? 92 : p.perNode ? 35 : u.kind === 'tenant' ? 92 : 70}
+              light={bad ? 58 : p.perNode ? 42 : u.kind === 'tenant' ? 58 : 50}
               variant={p.status === 'pending' ? 'wire' : 'solid'} glow={active === u.id || bad}
               edge={wait ? 'hsl(42 100% 70%)' : undefined}
               onPointerEnter={e => tip(e, { pod: pp, unit: u.id })}
@@ -193,6 +205,18 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
             />
           )
         })}
+        {cordoned && (
+          <g className="cordon-sign">
+            <IsoLabel x={n.x + n.w / 2} y={n.y + n.w / 2} z={SLAB_H + 2.5} className="cordon-title">
+              {toMove === 0 ? 'DRAINED' : 'CORDONED'}
+            </IsoLabel>
+            <IsoLabel x={n.x + n.w / 2} y={n.y + n.w / 2} z={SLAB_H + 2.5} dy={16} className="cordon-sub">
+              {toMove === 0
+                ? `${agents} per-node pod${agents === 1 ? '' : 's'} left`
+                : `${toMove} pod${toMove === 1 ? '' : 's'} to move${agents ? ` · ${agents} per-node` : ''}`}
+            </IsoLabel>
+          </g>
+        )}
         {n.pods.filter(pp => (pp.pod.status === 'crash' || pp.pod.status === 'error') && !dimmed(pp.unit)).map(pp => {
           const [mx, my] = P(pp.x + CUBE / 2, pp.y + CUBE / 2, SLAB_H + pp.h + 0.55)
           return (
@@ -338,7 +362,7 @@ function PodTip({ pp }: { pp: PodPlace }) {
       <div className="tt-pod">{p.name}</div>
       <div className="tt-row"><span>status</span><b className={`st-${p.status}`}>{p.status}{p.reason ? ` · ${p.reason}` : ''}</b></div>
       <div className="tt-row"><span>ready</span><b>{p.ready}{p.restarts ? ` · ${p.restarts} restarts` : ''}</b></div>
-      <div className="tt-row"><span>node</span><b>{p.node || '—'}</b></div>
+      <div className="tt-row"><span>node</span><b>{p.node || '—'}{p.perNode ? ' · one per node' : ''}</b></div>
       <div className="tt-row"><span>cpu / mem</span><b>{fmtCPU(p.cpu)} · {fmtBytes(p.memory)}</b></div>
       <div className="tt-row"><span>image</span><b className="mono-trunc">{p.image}</b></div>
     </>

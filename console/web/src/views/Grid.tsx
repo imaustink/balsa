@@ -41,6 +41,9 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
           <div className="eyebrow">CLUSTER</div>
           <div className="cluster-name">{snap.cluster.domain || 'balsa'}</div>
           <div className="cluster-sub mono">{snap.cluster.version} · {nodes.length} nodes · {nodes.filter(n => n.ready).length} ready</div>
+          {nodes.some(n => n.unschedulable) && (
+            <div className="cluster-sub mono warn-text">{nodes.filter(n => n.unschedulable).length} cordoned: {nodes.filter(n => n.unschedulable).map(n => n.name).join(', ')}</div>
+          )}
           <div className="gauges">
             <Gauge value={cap && cpuKnown ? used / cap : null} label="CPU" sub={`${cpuKnown ? (used / 1000).toFixed(1) : '?'} / ${Math.round(cap / 1000)} cores`} />
             <Gauge value={mcap && memKnown ? mused / mcap : null} label="MEMORY" sub={`${memKnown ? fmtBytes(mused) : '?'} / ${fmtBytes(mcap)}`} />

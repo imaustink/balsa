@@ -21,6 +21,7 @@ export type PodStatus = 'running' | 'starting' | 'pending' | 'crash' | 'error' |
 export interface Pod {
   namespace: string; name: string; app: string; node: string; status: PodStatus; reason?: string
   ready: string; restarts: number; image: string; cpu: number; memory: number; created: string
+  perNode?: boolean // a DaemonSet's or a static pod: one per node, left behind by a drain
 }
 export interface Port { name?: string; port: number; target?: string; protocol: string; nodePort?: number }
 export interface Service {

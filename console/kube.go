@@ -224,6 +224,12 @@ func toPod(p *corev1.Pod, use map[string][2]int64) Pod {
 	if len(p.Spec.Containers) > 0 {
 		out.Image = p.Spec.Containers[0].Image
 	}
+	for _, o := range p.OwnerReferences {
+		// A DaemonSet's pod, or a static pod's mirror (owned by its Node).
+		if o.Controller != nil && *o.Controller && (o.Kind == "DaemonSet" || o.Kind == "Node") {
+			out.PerNode = true
+		}
+	}
 	ready, total := 0, len(p.Spec.Containers)
 	var waiting string
 	for _, c := range p.Status.ContainerStatuses {

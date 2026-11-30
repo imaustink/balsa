@@ -89,6 +89,8 @@ type Pod struct {
 	CPU      int64     `json:"cpu"`    // millicores, -1 unknown
 	Memory   int64     `json:"memory"` // bytes, -1 unknown
 	Created  time.Time `json:"created"`
+	// One per node (a DaemonSet's, or a static pod): what a drain leaves.
+	PerNode bool `json:"perNode,omitempty"`
 }
 
 type Port struct {

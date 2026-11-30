@@ -237,7 +237,11 @@ var demoNodes = []demoNode{
 	{"pi-02", "arm64", "control-plane", 4000, 8 * gi, "192.0.2.12"},
 	{"pi-03", "arm64", "control-plane", 4000, 8 * gi, "192.0.2.13"},
 	{"nuc-01", "amd64", "", 8000, 32 * gi, "192.0.2.21"},
+	{"pi-04", "arm64", "", 4000, 8 * gi, "192.0.2.14"}, // cordoned, drained
 }
+
+// The demo's last node is cordoned and drained: only per-node pods are left.
+var demoSchedulable = len(demoNodes) - 1
 
 // A platform workload: n pods (or one per node for daemonsets).
 type demoWorkload struct {
@@ -357,6 +361,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 		if n.role != "" {
 			node.Roles = []string{"control-plane", "master"}
 		}
+		node.Unschedulable = i >= demoSchedulable
 		if n.arch == "amd64" {
 			node.OS, node.Kernel = "Debian GNU/Linux 13 (trixie)", "6.12.48+deb13-amd64"
 		}
@@ -385,6 +390,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 			for i := range demoNodes {
 				p := base
 				p.Name = w.app + "-" + suffix(w.app+demoNodes[i].name, 5)
+				p.PerNode = true
 				addPod(p, i)
 			}
 			continue
@@ -396,7 +402,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 			} else {
 				p.Name = fmt.Sprintf("%s-%s-%s", w.app, suffix(w.app, 9), suffix(w.app+fmt.Sprint(r), 5))
 			}
-			addPod(p, int(hash(p.Name)%uint64(len(demoNodes))))
+			addPod(p, int(hash(p.Name)%uint64(demoSchedulable)))
 		}
 	}
 	// k3s's system load.
@@ -529,7 +535,7 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 		case "starting":
 			p.Reason = "ContainerCreating"
 		}
-		addPod(p, int(hash(p.Name)%uint64(len(demoNodes))))
+		addPod(p, int(hash(p.Name)%uint64(demoSchedulable)))
 	}
 	db := getMap(spec, "database")
 	if db["enabled"] == true {
@@ -540,7 +546,7 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 				Ready: "1/1", Image: "ghcr.io/cloudnative-pg/postgresql:17.6", CPU: 12, Memory: 90 * mi, Created: a.deployed,
 				Name: fmt.Sprintf("%s-postgres-%d", name, i),
 			}
-			addPod(p, int(hash(p.Name)%uint64(len(demoNodes))))
+			addPod(p, int(hash(p.Name)%uint64(demoSchedulable)))
 		}
 		s.Volumes = append(s.Volumes, Volume{Namespace: ns, Name: name + "-postgres-1", Size: getStr(db, "size", "5Gi"), StorageClass: "longhorn", Phase: "Bound"})
 	}

@@ -293,6 +293,11 @@ svg .holo-text.bad { fill: var(--bad); }
 .pod.s-starting { animation: podIn .7s both, flicker 1.6s infinite .7s; }
 .pod.s-crash polygon, .pod.s-error polygon { animation: alarm 1s ease-in-out infinite; }
 .pod.s-terminating { opacity: .3; }
+.pod.per-node:not(.dim):not(.lit) { opacity: .75; }
+.cordon-sign { pointer-events: none; }
+.warn-text, .cluster-sub.warn-text { color: var(--warn); }
+.cordon-title { font: 700 15px var(--display); letter-spacing: .32em; fill: var(--warn); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; filter: drop-shadow(0 0 8px rgba(255, 197, 61, .55)); }
+.cordon-sub { font: 600 9.5px var(--mono); letter-spacing: .12em; fill: hsl(42 100% 78%); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 @keyframes flicker { 0%, 100% { opacity: 1; } 45% { opacity: .55; } 50% { opacity: .9; } 55% { opacity: .5; } }
 @keyframes alarm { 50% { filter: brightness(1.6) saturate(1.4); } }
 .dim-soft { opacity: .2; transition: opacity .3s; }
