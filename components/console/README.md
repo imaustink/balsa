@@ -10,11 +10,14 @@ that stays GitOps. Optional (`enabled: false` by default).
   a dashed cage above it reaches its memory limit, and a strip on its side
   fills up to its CPU limit (or requests). Per-node agents (DaemonSets) are
   low gray tiles, so a drained node reads as empty. Every address traffic
-  comes in by is a gate: the ingress's on the hub in the middle (the one the
-  router forwards to faces it), other LoadBalancers' around it. Beams run
-  from each gate to the pods behind it, public sites from the internet's
-  gate and LAN-only ones from the LAN's, with dots flowing at the rate
-  requests come in (Traefik's metrics). The router sits at the back,
+  comes in by (each LoadBalancer IP) is a gate on the hub in the middle,
+  lined up along its back edges toward the router: the ingress addresses
+  first (the one the router forwards to at the point), then the other
+  LoadBalancers. Ingress gates are wired to Traefik at the hub's center;
+  the others go straight to their app's pods. Beams run from each gate to
+  the pods behind it, public sites from the internet's gate and LAN-only
+  ones from the LAN's, with dots flowing at the rate requests come in
+  (Traefik's metrics). The router sits at the back,
   with its port forwards if an operator keeps them in the cluster (see
   [the router](#the-router)). Failing pods flash red; open pull requests
   float beside the cluster as holograms.

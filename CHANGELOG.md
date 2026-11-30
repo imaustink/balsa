@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.10.2
+
+Every address in one place.
+
+- **console: one row of gates.** Every LoadBalancer address, ingress or not,
+  is a gate on the hub's back edges, lined up toward the router, with its
+  label beside it; the hub grows with the number of addresses. Ingress gates
+  are wired to Traefik in the middle; the others go straight to their app's
+  pods. Console image 0.2.2.
+
 ## v0.10.1
 
 The grid draws addresses as gates.
