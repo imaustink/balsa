@@ -207,6 +207,35 @@
       when: not k3s_bin.stat.exists
       no_log: true
 
+    # Before the install, so a new agent starts with it.
+    - name: k3s config drop-in directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s/config.yaml.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: k3s_agent_config | length > 0
+
+    - name: k3s config drop-in (k3s_agent_config)
+      ansible.builtin.copy:
+        dest: "/etc/rancher/k3s/config.yaml.d/{{ k3s_agent_config_file }}"
+        content: |
+          # Managed by balsa (modules/k3s-patroni, role k3s): k3s_agent_config.
+          {{ k3s_agent_config | to_nice_yaml(indent=2) }}
+        owner: root
+        group: root
+        mode: "0600"
+      when: k3s_agent_config | length > 0
+      register: k3s_agent_dropin
+
+    - name: No k3s config drop-in (k3s_agent_config is empty)
+      ansible.builtin.file:
+        path: "/etc/rancher/k3s/config.yaml.d/{{ k3s_agent_config_file }}"
+        state: absent
+      when: k3s_agent_config | length == 0
+      register: k3s_agent_dropin_absent
+
     - name: Download the k3s install script
       ansible.builtin.get_url:
         url: https://get.k3s.io
@@ -230,3 +259,21 @@
         name: k3s-agent
         state: started
         enabled: true
+
+    # The play runs agents one at a time (serial: 1).
+    - name: Restart k3s-agent for the changed drop-in
+      ansible.builtin.systemd:
+        name: k3s-agent
+        state: restarted
+      when: k3s_bin.stat.exists and (k3s_agent_dropin is changed or k3s_agent_dropin_absent is changed)
+      register: k3s_agent_dropin_restart
+
+    - name: Wait for the agent to be Ready again
+      ansible.builtin.command:
+        argv: >-
+          {{ ['kubectl'] + (['--context', k3s_kubectl_context] if k3s_kubectl_context else []) +
+             ['wait', '--for=condition=Ready', 'node/' + k3s_node_name, '--timeout=5m'] }}
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      when: k3s_agent_dropin_restart is changed
