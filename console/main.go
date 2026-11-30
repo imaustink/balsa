@@ -1,0 +1,305 @@
+// balsa console: a window onto a balsa cluster, and a way to change it that
+// stays GitOps. It reads the cluster (read-only RBAC) and stages every change
+// as a pull request against the config repo's apps/ folder.
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+//go:embed all:web/dist
+var webDist embed.FS
+
+type Source interface {
+	Snapshot(ctx context.Context) (*Snapshot, error)
+}
+
+type server struct {
+	src    Source
+	git    Git
+	repo   Repo
+	domain string
+	lan    []string
+	argo   string
+
+	mu   sync.RWMutex
+	snap *Snapshot
+	err  error
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// githubAuth picks the console's GitHub credentials from the environment:
+// a GitHub App (GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, optionally
+// GITHUB_APP_INSTALLATION_ID), or a token (GITHUB_TOKEN). Neither: read-only.
+func githubAuth() (tokenSource, error) {
+	id, key := os.Getenv("GITHUB_APP_ID"), os.Getenv("GITHUB_APP_PRIVATE_KEY")
+	switch {
+	case id != "" && key != "":
+		return newAppToken(id, os.Getenv("GITHUB_APP_INSTALLATION_ID"), key)
+	case id != "" || key != "":
+		return nil, errors.New("a GitHub App needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY")
+	case os.Getenv("GITHUB_TOKEN") != "":
+		return staticToken(os.Getenv("GITHUB_TOKEN")), nil
+	}
+	return nil, nil
+}
+
+func main() {
+	var (
+		listen     = flag.String("listen", env("LISTEN", ":8080"), "address to serve on")
+		demo       = flag.Bool("demo", env("BALSA_DEMO", "") == "true", "serve a pretend cluster and repo")
+		kubeconfig = flag.String("kubeconfig", "", "kubeconfig when running outside the cluster")
+		static     = flag.String("static", "", "serve the frontend from this directory instead of the embedded build")
+		interval   = flag.Duration("interval", 4*time.Second, "how often to read the cluster")
+	)
+	flag.Parse()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(log)
+
+	s := &server{
+		domain: env("BALSA_DOMAIN", ""),
+		argo:   env("BALSA_ARGOCD_URL", ""),
+		repo: Repo{
+			URL:      env("BALSA_REPO_URL", ""),
+			Branch:   env("BALSA_REPO_BRANCH", "main"),
+			AppsPath: strings.Trim(env("BALSA_APPS_PATH", "apps"), "/"),
+		},
+	}
+	if v := env("BALSA_LAN_CIDRS", ""); v != "" {
+		s.lan = strings.Split(v, ",")
+	}
+	if s.argo == "" && s.domain != "" {
+		s.argo = "https://argocd." + s.domain
+	}
+
+	if *demo {
+		d := newDemo()
+		s.src, s.git = d, d
+		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
+		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true}
+		log.Info("demo mode: a pretend cluster and repo")
+	} else {
+		k, err := newKube(*kubeconfig, env("BALSA_ARGOCD_NAMESPACE", "argocd"))
+		if err != nil {
+			log.Error("kubernetes", "err", err)
+			os.Exit(1)
+		}
+		if k.forwards, err = parseGVR(os.Getenv("BALSA_ROUTER_FORWARDS")); err == nil {
+			k.controller, err = parseGVR(os.Getenv("BALSA_ROUTER"))
+		}
+		if err != nil {
+			log.Error("router", "err", err)
+			os.Exit(1)
+		}
+		s.src = k
+		if s.repo.URL != "" {
+			auth, err := githubAuth()
+			if err != nil {
+				log.Error("github credentials", "err", err)
+				os.Exit(1)
+			}
+			gh, err := newGitHub(s.repo.URL, s.repo.Branch, s.repo.AppsPath, auth, env("GITHUB_API_URL", ""))
+			if err != nil {
+				log.Error("config repo", "err", err)
+				os.Exit(1)
+			}
+			s.git, s.repo.Writable = gh, gh.Writable()
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go s.loop(ctx, *interval)
+
+	var web fs.FS
+	if *static != "" {
+		web = os.DirFS(*static)
+	} else {
+		web, _ = fs.Sub(webDist, "web/dist")
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /api/snapshot", s.handleSnapshot)
+	mux.HandleFunc("GET /api/repo", s.handleRepo)
+	mux.HandleFunc("POST /api/proposals", s.handlePropose)
+	mux.Handle("/", spa(web))
+
+	srv := &http.Server{Addr: *listen, Handler: secure(mux), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(sctx)
+	}()
+	log.Info("listening", "addr", *listen)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("serve", "err", err)
+		os.Exit(1)
+	}
+}
+
+func (s *server) loop(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		snap, err := s.src.Snapshot(ctx)
+		if err != nil {
+			slog.Warn("snapshot", "err", err)
+		}
+		s.mu.Lock()
+		if err == nil {
+			s.snap = snap
+		}
+		s.err = err
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func user(r *http.Request) string {
+	return firstNonEmpty(
+		r.Header.Get("X-Auth-Request-Preferred-Username"),
+		r.Header.Get("X-Auth-Request-User"),
+		r.Header.Get("X-Auth-Request-Email"),
+	)
+}
+
+func (s *server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	snap, err := s.snap, s.err
+	s.mu.RUnlock()
+	if snap == nil {
+		msg := "reading the cluster..."
+		if err != nil {
+			msg = err.Error()
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": msg})
+		return
+	}
+	out := *snap
+	out.Cluster.Domain = firstNonEmpty(s.domain, out.Cluster.Domain)
+	out.Cluster.Repo = s.repo
+	out.Cluster.ArgoCD = s.argo
+	if len(s.lan) > 0 {
+		out.Cluster.LANCIDRs = s.lan
+	}
+	out.Cluster.User = user(r)
+	if err != nil {
+		out.Warnings = append(out.Warnings, "stale: "+err.Error())
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) handleRepo(w http.ResponseWriter, r *http.Request) {
+	if s.git == nil {
+		writeJSON(w, http.StatusOK, RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Error: "no config repo configured (BALSA_REPO_URL)"})
+		return
+	}
+	st, err := s.git.State(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
+	if s.git == nil || !s.repo.Writable {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the console is read-only: no GitHub credentials configured"})
+		return
+	}
+	var req ProposeRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
+		return
+	}
+	if err := validateChanges(&req, s.repo.AppsPath); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		return
+	}
+	res, err := s.git.Propose(r.Context(), req, user(r))
+	if err != nil {
+		slog.Warn("propose", "err", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	slog.Info("proposed", "pr", res.Number, "branch", res.Branch, "user", user(r))
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+// secure sets browser hardening headers, and makes state-changing requests
+// prove they come from the console's own page: a JSON body with a custom
+// header, which a cross-site form can't send.
+func secure(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if r.Header.Get("X-Balsa-Console") != "1" || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing X-Balsa-Console header"})
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// spa serves the built frontend, with index.html for every route it doesn't
+// have a file for.
+func spa(root fs.FS) http.Handler {
+	files := http.FileServer(http.FS(root))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if f, err := root.Open(p); err == nil {
+				f.Close()
+				if strings.HasPrefix(p, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				files.ServeHTTP(w, r)
+				return
+			}
+		}
+		index, err := fs.ReadFile(root, "index.html")
+		if err != nil {
+			http.Error(w, "frontend not built: run `npm run build` in console/web", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(index)
+	})
+}

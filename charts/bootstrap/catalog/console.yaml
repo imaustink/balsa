@@ -1,0 +1,92 @@
+description: balsa console, a live isometric view of the cluster that provisions apps by opening pull requests against the tenant repo. Optional.
+enabled: false
+requires: [argocd, external-secrets, oauth2-proxy]
+apps:
+  console:
+    namespace: balsa-console
+    # Deployed through the app interface, like a tenant app. Only the
+    # ClusterRole (extraObjects) is beyond what a tenant app may do.
+    path: charts/app
+    # The tenant repo it opens pull requests on: the tenants component's first
+    # repo, which by default is apps/ in the config repo.
+    values: |
+      {{- $repos := dig "tenants" "apps" "tenants" "values" "repos" list (.Values.components | default dict) }}
+      {{- $repo := first $repos | default (dict "repoURL" .Values.config.repoURL "targetRevision" .Values.config.targetRevision "path" "apps") }}
+      name: balsa-console
+      image: ghcr.io/imaustink/balsa-console:0.1.0
+      port: 8080
+      health:
+        path: /healthz
+        initialDelaySeconds: 5
+      # LAN-only, behind the SSO proxy (members of oauth2-proxy's allowed
+      # group): it can open pull requests.
+      host: console
+      exposure: lan
+      sso: proxy
+      env:
+        BALSA_DOMAIN: {{ .Values.domain | quote }}
+        BALSA_REPO_URL: {{ $repo.repoURL | quote }}
+        BALSA_REPO_BRANCH: {{ $repo.targetRevision | default "main" | quote }}
+        BALSA_APPS_PATH: {{ $repo.path | default "apps" | quote }}
+        BALSA_ARGOCD_NAMESPACE: {{ .Values.argocd.namespace | quote }}
+        BALSA_ARGOCD_URL: {{ printf "https://argocd.%s" .Values.domain | quote }}
+        {{- with (.Values.network | default dict).lanCIDRs }}
+        BALSA_LAN_CIDRS: {{ join "," . | quote }}
+        {{- end }}
+      # A GitHub App (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY) or a token
+      # (GITHUB_TOKEN) that may push branches and open pull requests on the
+      # tenant repo. `secretEnv: []` for a read-only console.
+      secretEnv: [console/github]
+      resources:
+        requests: { cpu: 20m, memory: 48Mi }
+        limits: { memory: 160Mi }
+      serviceAccount: balsa-console
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      # Read-only, and never Secrets: the console only looks at the cluster.
+      # Every change goes through a pull request.
+      extraObjects:
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: balsa-console
+          rules:
+            - apiGroups: [""]
+              resources: [nodes, pods, services, persistentvolumeclaims, events, namespaces]
+              verbs: [get, list, watch]
+            - apiGroups: [networking.k8s.io]
+              resources: [ingresses]
+              verbs: [get, list, watch]
+            - apiGroups: [argoproj.io]
+              resources: [applications]
+              verbs: [get, list, watch]
+            - apiGroups: [metallb.io]
+              resources: [ipaddresspools]
+              verbs: [get, list, watch]
+            - apiGroups: [metrics.k8s.io]
+              resources: [nodes, pods]
+              verbs: [get, list]
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: balsa-console
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: balsa-console
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]

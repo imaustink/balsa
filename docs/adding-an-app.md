@@ -94,11 +94,17 @@ option, with its default: [charts/app/values.yaml](../charts/app/values.yaml).
 | a LAN-only page | `exposure: lan`: only `network.lanCIDRs` can reach it; TLS through DNS-01 |
 | sign-in in front of an app that has none | `sso: proxy` (see [Sign-in](#sign-in)) |
 | the app to sign users in itself | `sso: oidc`: a Pocket ID client, its settings in the app's environment |
+| more ports than `port` (game servers, MQTT, ...) | `ports: [{ name: game, port: 25565, protocol: TCP }]`: on the Service, reachable in-cluster |
+| a LAN address for them (MetalLB) | `loadBalancer: { enabled: true, address: 192.0.2.210 }`: forward the ports on your router to reach it from the internet |
 | a Postgres database | `database: { enabled: true }`: CloudNativePG, `DATABASE_URL` and `PG*` in the environment, nightly backups and WAL archiving to `backups.s3` |
 | files that survive restarts | `volumes: { data: { size: 1Gi, mountPath: /data } }` |
 | secrets | `secretEnv: [myapp/config]`: every property of that secret store key becomes an environment variable |
 | plain settings | `env: { LOG_LEVEL: info }` |
+| a Kubernetes identity | `serviceAccount: myapp`: the pods run as that ServiceAccount, created in the app's namespace (with no permissions; grant namespaced ones with a Role in `extraObjects`) |
 | something the interface doesn't cover | `extraObjects: [...]`: any manifests, in the app's namespace |
+
+Or let the [console](../components/console/) write it: it opens a pull
+request with the file.
 
 When an app outgrows the interface, move it to its own manifests or chart.
 Keep the same `name` (and namespace) so the Application is updated in place,

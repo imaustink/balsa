@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useRepo, useSnapshot } from './lib/api'
+import { buildUnits, fileShape, stagedApps } from './lib/model'
+import { Forge, StageModal } from './forge/Forge'
+import { CommandPalette, type Command } from './ui/CommandPalette'
+import { Inspector } from './ui/Inspector'
+import { IconApps, IconForge, IconGrid, IconPlus, IconSearch, IconStaged, IconWarn } from './ui/icons'
+import { Apps } from './views/Apps'
+import { Grid } from './views/Grid'
+import { Staged } from './views/Staged'
+
+type Route = { view: 'grid' | 'apps' | 'forge' | 'staged'; arg?: string; section?: string }
+
+function readRoute(): Route {
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?')
+  const [view, arg] = path.split('/')
+  const section = new URLSearchParams(query ?? '').get('s') ?? undefined
+  if (view === 'apps' || view === 'forge' || view === 'staged') return { view, arg, section }
+  return { view: 'grid' }
+}
+
+const go = (hash: string) => { location.hash = hash }
+
+export default function App() {
+  const { snap, error, history } = useSnapshot()
+  const { repo, refresh } = useRepo()
+  const [route, setRoute] = useState<Route>(readRoute)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [palette, setPalette] = useState(false)
+  const [decom, setDecom] = useState<string | null>(null)
+  const [booted, setBooted] = useState(false)
+
+  useEffect(() => {
+    const on = () => setRoute(readRoute())
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
+      if (e.key === 'Escape') { setFocus(null) }
+    }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [])
+  useEffect(() => {
+    const t = setTimeout(() => setBooted(true), 1400)
+    return () => clearTimeout(t)
+  }, [])
+
+  const files = repo?.apps ?? []
+  const editable = files.filter(f => !fileShape(f).byo)
+  const units = useMemo(() => (snap ? buildUnits(snap, files) : []), [snap, files])
+  const staged = useMemo(() => stagedApps(repo?.proposals ?? [], files, snap?.cluster.repo.appsPath ?? 'apps'), [repo, files, snap?.cluster.repo.appsPath])
+  const unit = units.find(u => u.id === focus)
+  const taken = useMemo(() => new Set([...units.map(u => u.id), ...files.map(f => f.name), ...(snap?.apps ?? []).map(a => a.name), ...staged.map(s => s.name)]), [units, files, snap, staged])
+
+  const commands: Command[] = useMemo(() => [
+    { id: 'v-grid', group: 'Views', label: 'Grid', hint: 'the cluster, isometric', run: () => go('#/grid') },
+    { id: 'v-apps', group: 'Views', label: 'Apps', hint: 'inventory', run: () => go('#/apps') },
+    { id: 'v-staged', group: 'Views', label: 'Staged changes', hint: 'open pull requests', run: () => go('#/staged') },
+    { id: 'a-new', group: 'Actions', label: 'Provision a new app', hint: 'forge', run: () => go('#/forge') },
+    ...units.map(u => ({ id: 'u-' + u.id, group: 'Inspect', label: u.label, hint: `${u.kind} · ns/${u.id}`, run: () => { setFocus(u.id); if (route.view !== 'apps') go('#/grid') } })),
+    ...editable.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
+    ...editable.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
+  ], [units, files, route.view])
+
+  const ready = !!snap && booted
+  const editing = route.view === 'forge' && route.arg ? editable.find(f => f.name === route.arg) : undefined
+  const prCount = new Set(staged.map(s => s.proposal.number)).size
+
+  return (
+    <div className="shell">
+      <div className="bg" />
+      {!ready && <Boot error={error} />}
+
+      <nav className="rail">
+        <a className="logo" href="#/grid" title="balsa console">
+          <svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M16 9 22 12.5v7L16 23l-6-3.5v-7z" fill="currentColor" /></svg>
+        </a>
+        {([
+          ['grid', IconGrid, 'Grid'],
+          ['apps', IconApps, 'Apps'],
+          ['forge', IconForge, 'Forge'],
+          ['staged', IconStaged, 'Staged'],
+        ] as const).map(([v, Icon, label]) => (
+          <a key={v} href={`#/${v}`} className={`rail-item ${route.view === v ? 'on' : ''}`} title={label}>
+            <Icon />
+            <span>{label}</span>
+            {v === 'staged' && prCount > 0 && <em className="badge">{prCount}</em>}
+          </a>
+        ))}
+        <span className="grow" />
+        {snap?.cluster.demo && <span className="demo-tag" title="A pretend cluster and repo">DEMO</span>}
+      </nav>
+
+      <header className="top">
+        <div className="crumbs">
+          <span className="brand">BALSA<em>//</em>CONSOLE</span>
+          <span className="sep">/</span>
+          <span className="where">{{ grid: 'grid', apps: 'apps', forge: editing ? `forge / ${editing.name}` : 'forge', staged: 'staged' }[route.view]}</span>
+        </div>
+        <span className="grow" />
+        {snap?.warnings?.length ? <span className="warn-chip" title={snap.warnings.join('\n')}><IconWarn width={14} /> {snap.warnings.length}</span> : null}
+        {repo?.error && <span className="warn-chip" title={repo.error}><IconWarn width={14} /> repo</span>}
+        {!snap?.cluster.repo.writable && snap && <span className="ro-chip" title="No GitHub credentials: the console can't stage changes">READ-ONLY</span>}
+        <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'SIGNAL LOST' : 'LIVE'}</span>
+        <button className="kbar" onClick={() => setPalette(true)}><IconSearch width={15} /> Search <kbd>⌘K</kbd></button>
+        <button className="primary" onClick={() => go('#/forge')} disabled={!snap?.cluster.repo.writable}><IconPlus width={15} /> <span className="label">New app</span></button>
+        {snap?.cluster.user && <span className="user" title={snap.cluster.user}>{snap.cluster.user.slice(0, 2).toUpperCase()}</span>}
+      </header>
+
+      <main className="main">
+        {snap && route.view === 'grid' && (
+          <Grid snap={snap} units={units} staged={staged} history={history} focus={focus} onSelect={setFocus} onOpenStaged={() => go('#/staged')} />
+        )}
+        {snap && route.view === 'apps' && <Apps snap={snap} units={units} onSelect={setFocus} onNew={() => go('#/forge')} />}
+        {snap && route.view === 'forge' && (route.arg && !editing && repo === null ? null : (
+          <Forge key={route.arg ?? 'new'} snap={snap} files={files} editing={editing} focusSection={route.section}
+            takenNames={taken} onStaged={refresh} onDone={() => { /* the modal shows the result */ }} />
+        ))}
+        {snap && route.view === 'staged' && <Staged snap={snap} repo={repo} />}
+
+        {unit && snap && (route.view === 'grid' || route.view === 'apps') && (
+          <Inspector key={unit.id} unit={unit} snap={snap} onClose={() => setFocus(null)}
+            onEdit={s => go(`#/forge/${unit.id}${s ? `?s=${s}` : ''}`)}
+            onDecommission={() => setDecom(unit.id)} />
+        )}
+      </main>
+
+      {/* phones: the rail, as a tab bar */}
+      <nav className="tabbar">
+        {([
+          ['grid', IconGrid, 'Grid'],
+          ['apps', IconApps, 'Apps'],
+          ['forge', IconForge, 'Forge'],
+          ['staged', IconStaged, 'Staged'],
+        ] as const).map(([v, Icon, label]) => (
+          <a key={v} href={`#/${v}`} className={route.view === v ? 'on' : ''}>
+            <Icon width={20} />
+            <span>{label}</span>
+            {v === 'staged' && prCount > 0 && <em className="badge">{prCount}</em>}
+          </a>
+        ))}
+      </nav>
+
+      {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
+      {decom && snap && (() => {
+        const f = files.find(x => x.name === decom)
+        if (!f) return null
+        return (
+          <StageModal danger title={`Remove ${decom}`} demo={snap.cluster.demo}
+            body={`Removes **${decom}**: Argo CD deletes its Application.\n\nIts objects are orphaned, not deleted, and databases and volumes are kept. Delete the namespace by hand when you're sure:\n\n    kubectl delete namespace ${decom}`}
+            changes={[{ path: f.path, delete: true }]} before={f.content}
+            onClose={() => setDecom(null)} onDone={() => refresh()} />
+        )
+      })()}
+    </div>
+  )
+}
+
+function Boot({ error }: { error: string | null }) {
+  const lines = ['linking to kube-apiserver', 'reading argo cd applications', 'mapping load balancers', 'rendering grid']
+  return (
+    <div className="boot">
+      <div className="boot-core">
+        <svg viewBox="0 0 32 32" width="64" height="64" className="boot-logo"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="currentColor" strokeWidth="1" /><path d="M16 9 22 12.5v7L16 23l-6-3.5v-7z" fill="currentColor" /></svg>
+        <div className="boot-title">BALSA<em>//</em>CONSOLE</div>
+        <div className="boot-lines">
+          {lines.map((l, i) => <div key={l} style={{ animationDelay: `${i * 0.22}s` }}><span>›</span> {l}<b>OK</b></div>)}
+        </div>
+        {error && <div className="boot-err">{error}</div>}
+        <div className="boot-bar"><i /></div>
+      </div>
+    </div>
+  )
+}

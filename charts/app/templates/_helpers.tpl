@@ -41,6 +41,32 @@ app.kubernetes.io/name: {{ include "app.name" . }}
 {{- fail (printf "sso: proxy needs a host directly under %s (oauth2-proxy's wildcard callback covers one level), not %s" .Values.balsa.domain $host) -}}
 {{- end -}}
 {{- end -}}
+{{- $names := list "http" -}}
+{{- range .Values.ports -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" (toString .name)) -}}
+{{- fail (printf "ports: name %q must be a lowercase DNS label (at most 15 characters)" (toString .name)) -}}
+{{- end -}}
+{{- if gt (len (toString .name)) 15 -}}
+{{- fail (printf "ports: name %q is longer than 15 characters" .name) -}}
+{{- end -}}
+{{- if has .name $names -}}
+{{- fail (printf "ports: name %q is used twice (\"http\" is `port`)" .name) -}}
+{{- end -}}
+{{- $names = append $names .name -}}
+{{- if not (has (.protocol | default "TCP") (list "TCP" "UDP")) -}}
+{{- fail (printf "ports: %s: protocol must be TCP or UDP" .name) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.loadBalancer.enabled -}}
+{{- range .Values.loadBalancer.ports -}}
+{{- if not (has . $names) -}}
+{{- fail (printf "loadBalancer.ports: %q isn't \"http\" or a name in ports" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (empty .Values.ports) (empty .Values.loadBalancer.ports) -}}
+{{- fail "loadBalancer needs ports, or loadBalancer.ports: [http]" -}}
+{{- end -}}
+{{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" (include "app.name" .)) -}}
 {{- fail "name must be a DNS label: lowercase letters, digits and -" -}}
 {{- end -}}

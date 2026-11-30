@@ -21,6 +21,30 @@ replicas: 1
 # ReadWriteOnce volume can't be mounted by two pods at once).
 strategy: ""
 
+# More ports the container listens on, besides `port` (which is "http").
+# Each is added to the Service (ClusterIP, in-cluster) under its name, and to
+# the LoadBalancer below if that's enabled.
+ports: []
+#   - name: game
+#     port: 25565            # the container port
+#     protocol: TCP          # TCP or UDP
+#     servicePort: 25565     # default: port
+
+# A LoadBalancer Service (MetalLB) for traffic that isn't HTTP through the
+# ingress: game servers, MQTT, DNS, SSH. It gets an address from a MetalLB
+# pool on your LAN; to reach it from the internet, forward the ports on your
+# router to that address.
+loadBalancer:
+  enabled: false
+  address: ""            # a fixed address from a pool, e.g. 192.0.2.210
+  pool: ""               # the MetalLB pool to take it from; default: any auto-assign pool
+  # Names from `ports` (and "http" for `port`) to put on it. Empty: all of
+  # `ports`.
+  ports: []
+  # Keep the client's source address (externalTrafficPolicy: Local): the
+  # address is announced only from nodes running the app.
+  preserveSourceIP: false
+
 # Environment variables. Values are strings.
 env: {}
 #   LOG_LEVEL: info
@@ -101,6 +125,11 @@ volumes: {}
 #     size: 1Gi
 #     mountPath: /data
 #     storageClass: ""
+
+# A ServiceAccount, by name, for the pods to run as: the chart creates it in
+# the app's namespace. Empty: the namespace's default. It has no permissions
+# of its own; the tenants project doesn't allow cluster-wide RBAC.
+serviceAccount: ""
 
 podSecurityContext: {}
 securityContext: {}

@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+// Mirrors console/model.go.
+export interface Resource { capacity: number; used: number }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean }
+export interface Cluster {
+  domain: string; version: string; demo: boolean; repo: Repo
+  argocdURL?: string; lanCIDRs?: string[]; user?: string
+}
+export interface Node {
+  name: string; roles: string[] | null; ready: boolean; unschedulable: boolean
+  arch: string; os: string; kernel: string; kubelet: string; ip: string
+  cpu: Resource; memory: Resource; podCapacity: number; created: string
+}
+export interface App {
+  name: string; kind: 'platform' | 'tenant' | 'root' | 'other'; component?: string; tenant?: string
+  namespace: string; sync: string; health: string; message?: string; revision?: string
+  operation?: string; resources: number
+}
+export type PodStatus = 'running' | 'starting' | 'pending' | 'crash' | 'error' | 'completed' | 'terminating'
+export interface Pod {
+  namespace: string; name: string; app: string; node: string; status: PodStatus; reason?: string
+  ready: string; restarts: number; image: string; cpu: number; memory: number; created: string
+  perNode?: boolean // a DaemonSet's, a static pod, Longhorn's instance manager: left behind by a drain
+  containers: Container[] | null
+}
+export interface Container {
+  name: string; image: string; sidecar?: boolean; ready: boolean; restarts: number
+  state: 'running' | 'waiting' | 'terminated'; reason?: string
+  cpu: number; memory: number // used; -1 unknown
+  cpuRequest?: number; cpuLimit?: number; memoryRequest?: number; memoryLimit?: number // unset: none
+}
+export interface Forward {
+  name: string; protocol: string; wanPort: string; forwardIP: string; forwardPort?: string
+  enabled: boolean; ready: boolean; message?: string
+}
+export interface Router { name: string; address?: string; version?: string; ready: boolean; forwards: Forward[] }
+export interface Flow { namespace: string; service: string; rps: number }
+export interface Traffic { rps: number; services: Flow[] }
+export interface Port { name?: string; port: number; target?: string; protocol: string; nodePort?: number }
+export interface Service {
+  namespace: string; name: string; type: string; clusterIP?: string
+  addresses?: string[]; requested?: string; pool?: string; ports: Port[] | null
+  pods?: string[] // what its selector picks
+}
+export interface Ingress {
+  namespace: string; name: string; hosts: string[] | null; tls: boolean; lan: boolean; sso: boolean; backends: string[] | null
+}
+export interface Volume { namespace: string; name: string; size: string; storageClass?: string; phase: string }
+export interface Pool { name: string; addresses: string[]; autoAssign: boolean }
+export interface KEvent {
+  time: string; type: string; namespace: string; object: string; reason: string; message: string; count: number
+}
+export interface Snapshot {
+  time: string; cluster: Cluster
+  nodes: Node[] | null; apps: App[] | null; pods: Pod[] | null; services: Service[] | null
+  ingresses: Ingress[] | null; volumes: Volume[] | null; pools: Pool[] | null; events: KEvent[] | null
+  warnings?: string[]
+  router?: Router; traffic?: Traffic
+}
+export interface AppFile { name: string; path: string; sha: string; content: string }
+export interface FileChange { path: string; delete?: boolean; content?: string }
+export interface Proposal {
+  number: number; title: string; url: string; branch: string; author?: string
+  created: string; changes: FileChange[]; checks?: string
+}
+export interface RepoState { apps: AppFile[]; proposals: Proposal[]; error?: string }
+export interface ProposeResult { number: number; url: string; branch: string }
+
+async function getJSON<T>(url: string): Promise<T> {
+  const r = await fetch(url, { headers: { Accept: 'application/json' } })
+  const body = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(body.error || `${r.status} ${r.statusText}`)
+  return body as T
+}
+
+export async function propose(title: string, body: string, changes: FileChange[]): Promise<ProposeResult> {
+  const r = await fetch('/api/proposals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Balsa-Console': '1' },
+    body: JSON.stringify({ title, body, changes }),
+  })
+  const out = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
+  return out as ProposeResult
+}
+
+export interface Sample { t: number; cpu: number; mem: number }
+
+/** Polls the cluster snapshot, and keeps a short history of cluster load. */
+export function useSnapshot(every = 4000) {
+  const [snap, setSnap] = useState<Snapshot | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [history, setHistory] = useState<Sample[]>([])
+  const last = useRef<string>('')
+  useEffect(() => {
+    let alive = true
+    let timer: number
+    const tick = async () => {
+      try {
+        const s = await getJSON<Snapshot>('/api/snapshot')
+        if (!alive) return
+        setSnap(s)
+        setError(null)
+        if (s.time !== last.current) {
+          last.current = s.time
+          const nodes = s.nodes ?? []
+          const cap = nodes.reduce((a, n) => a + n.cpu.capacity, 0) || 1
+          const mcap = nodes.reduce((a, n) => a + n.memory.capacity, 0) || 1
+          const used = nodes.reduce((a, n) => a + Math.max(0, n.cpu.used), 0)
+          const mused = nodes.reduce((a, n) => a + Math.max(0, n.memory.used), 0)
+          setHistory(h => [...h.slice(-89), { t: Date.parse(s.time), cpu: used / cap, mem: mused / mcap }])
+        }
+      } catch (e) {
+        if (alive) setError((e as Error).message)
+      }
+      if (alive) timer = window.setTimeout(tick, every)
+    }
+    tick()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [every])
+  return { snap, error, history }
+}
+
+/** Polls the config repo: app files and staged pull requests. */
+export function useRepo(every = 12000) {
+  const [repo, setRepo] = useState<RepoState | null>(null)
+  const [nonce, setNonce] = useState(0)
+  useEffect(() => {
+    let alive = true
+    let timer: number
+    const tick = async () => {
+      try {
+        const r = await getJSON<RepoState>('/api/repo')
+        if (alive) setRepo(r)
+      } catch (e) {
+        if (alive) setRepo(prev => ({ apps: prev?.apps ?? [], proposals: prev?.proposals ?? [], error: (e as Error).message }))
+      }
+      if (alive) timer = window.setTimeout(tick, every)
+    }
+    tick()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [every, nonce])
+  const refresh = useCallback(() => setNonce(n => n + 1), [])
+  return { repo, refresh }
+}

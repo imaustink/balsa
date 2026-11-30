@@ -1,0 +1,80 @@
+name: console
+
+on:
+  pull_request:
+    paths: [console/**, .github/workflows/console.yaml]
+  push:
+    branches: [main]
+    paths: [console/**, .github/workflows/console.yaml]
+    tags: ["console-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: console/go.mod
+          cache-dependency-path: console/go.sum
+      - run: npm ci --no-audit --no-fund
+        working-directory: console/web
+      - name: Typecheck and build the frontend
+        run: npm run build
+        working-directory: console/web
+      - run: go vet ./...
+      - run: go test ./...
+
+  image:
+    # A multi-arch image (Raspberry Pis are arm64) at
+    # ghcr.io/<owner>/balsa-console: edge on main, <version> on console-v*
+    # tags, pr-<n> on pull requests from this repo (not forks), to try a
+    # change on a cluster before it merges.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        env:
+          # On pull requests, the sha tag is the branch's commit, not the
+          # merge commit GitHub tests, so a cluster can pin the commit it
+          # deploys from and the image built from it alike.
+          DOCKER_METADATA_PR_HEAD_SHA: "true"
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/balsa-console
+          tags: |
+            type=sha,prefix=
+            type=ref,event=pr
+            type=raw,value=edge,enable={{is_default_branch}}
+            type=match,pattern=console-v(.*),group=1
+      - uses: docker/build-push-action@v6
+        with:
+          context: console
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
