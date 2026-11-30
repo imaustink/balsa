@@ -34,6 +34,14 @@ k3s_tls_sans: []
 #     tls-san: [198.51.100.5]
 k3s_server_config: {}
 k3s_server_config_file: 50-balsa.yaml
+# The same for every agent: written to
+# /etc/rancher/k3s/config.yaml.d/<k3s_agent_config_file>, k3s-agent restarted
+# on one agent at a time when it changes. For example, kubelet settings that
+# every node should share go in both:
+#   k3s_agent_config:
+#     kubelet-arg: [image-maximum-gc-age=168h]
+k3s_agent_config: {}
+k3s_agent_config_file: 50-balsa.yaml
 # Every server's flags. Secrets never go here (they're passed through the
 # environment and land in k3s.service.env).
 k3s_server_flags:

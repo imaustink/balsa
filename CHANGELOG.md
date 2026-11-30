@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.3
+
+Agents get the same managed k3s settings as servers.
+
+- **modules/k3s-patroni: `k3s_agent_config`, the agents' counterpart of
+  `k3s_server_config`.** It's written to
+  `/etc/rancher/k3s/config.yaml.d/50-balsa.yaml` (`k3s_agent_config_file`) on
+  every agent, new ones included. When it changes, the role restarts
+  k3s-agent on one agent at a time and waits for the node to be Ready. Empty
+  (the default), the file is removed. Settings every node should share, such
+  as kubelet image garbage collection, go in both:
+  `kubelet-arg: [image-maximum-gc-age=168h]` deletes images no container
+  has used for a week, instead of waiting for the disk to pass 85%.
+
 ## v0.8.2
 
 k3s servers come back by themselves after their datastore was down.
