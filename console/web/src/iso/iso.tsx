@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode, SVGProps } from 'react'
+import { useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
 
 // Isometric projection: world x runs to the lower right, y to the lower
 // left, z up. One world unit is T pixels along an axis.
@@ -136,27 +136,54 @@ export function IsoLabel({ x, y, z = 0, children, className, dx = 0, dy = 0, anc
 }
 
 /** A beam of light between two world points, arcing upward. Active beams
- *  flow; `rps` (requests per second) sends dots along it, more and faster
- *  with more traffic. Idle beams are still, which keeps a big scene cheap. */
+ *  flow; `rps` (requests per second) sends requests along it (see
+ *  trafficStyle). Idle beams are still, which keeps a big scene cheap. */
 export function Beam({ from, to, hue = 188, lift = 2.5, active, rps = 0, id }: {
   from: [number, number, number]; to: [number, number, number]; hue?: number; lift?: number; active?: boolean; rps?: number; id?: string
 }) {
   const a = P(...from), b = P(...to)
   const mid = P((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + lift)
   const d = `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`
+  const [seed] = useState(Math.random)
+  const t = rps > 0 ? trafficStyle(rps, seed) : null
   return (
     <g className={active ? 'beam active' : 'beam'} data-id={id}>
       {active && <path d={d} fill="none" stroke={`hsl(${hue} 100% 65%)`} strokeWidth={5} opacity={0.18} />}
       <path d={d} fill="none" stroke={`hsl(${hue} 100% 75%)`} strokeWidth={active ? 1.6 : 1} className={active ? 'beam-flow' : undefined} opacity={active ? 1 : 0.22} />
-      {rps > 0 && <path d={d} fill="none" stroke={`hsl(${hue} 100% 82%)`} className={`beam-dots ${trafficClass(rps)}`} />}
+      {t && <path d={d} pathLength={100} stroke={`hsl(${hue} 100% 82%)`} {...t} />}
       <circle cx={b[0]} cy={b[1]} r={active ? 3 : 2} fill={`hsl(${hue} 100% 80%)`} opacity={active ? 1 : 0.45} />
     </g>
   )
 }
 
-/** Three steps of traffic: a trickle, steady, busy. */
-export function trafficClass(rps: number) {
-  return rps < 0.5 ? 'rps-1' : rps < 5 ? 'rps-2' : 'rps-3'
+/** Requests along a path (drawn with pathLength 100): one pulse per request
+ *  when they're few, so a quiet beam fires now and then; as they come
+ *  faster the pulses overlap into a stream of dots, and the stream speeds
+ *  up with the traffic. All CSS: a dash pattern whose period is the gap
+ *  between requests, sliding at the travel speed. `seed` (0..1) sets the
+ *  phase, so beams don't fire in step. */
+export function trafficStyle(rps: number, seed = 0): { className: string; style: CSSProperties } {
+  // Steps of √2, so the pattern only changes (and jumps) when the rate
+  // really does.
+  const r = Math.pow(2, Math.round(Math.log2(Math.max(rps, 0.02)) * 2) / 2)
+  const travel = 1.5 / (1 + 0.3 * Math.log2(1 + r)) // seconds end to end
+  const speed = 100 / travel
+  // No more than 12 dots a second: closer than that and the frames can't
+  // keep up, and the stream flickers or seems to crawl backward.
+  const shown = Math.min(r, 12)
+  const period = 1 / shown
+  const cycle = speed * period // pattern length: one dot and its gap
+  const stream = shown * travel > 2.5 // several dots on the beam at once
+  const dot = stream ? 0.1 : 3.5 // a dot in a stream, a streak alone
+  return {
+    className: `beam-dots ${stream ? (r >= 24 ? 'stream busy' : 'stream') : 'pulse'}`,
+    style: {
+      strokeDasharray: `${dot} ${(cycle - dot).toFixed(2)}`,
+      ['--cycle' as string]: `${(-cycle).toFixed(2)}`,
+      animationDuration: `${period.toFixed(3)}s`,
+      animationDelay: `${(-seed * period).toFixed(3)}s`,
+    },
+  }
 }
 
 /** A floor of faint isometric grid lines. */

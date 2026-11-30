@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.3
+
+Requests you can count.
+
+- **console: a pulse per request.** A quiet beam fires one pulse per
+  request; as they come faster the pulses run together into a stream of
+  dots that speeds up with the traffic. Console image 0.2.3.
+
 ## v0.10.2
 
 Every address in one place.

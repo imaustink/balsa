@@ -16,8 +16,9 @@ that stays GitOps. Optional (`enabled: false` by default).
   LoadBalancers. Ingress gates are wired to Traefik at the hub's center;
   the others go straight to their app's pods. Beams run from each gate to
   the pods behind it, public sites from the internet's gate and LAN-only
-  ones from the LAN's, with dots flowing at the rate requests come in
-  (Traefik's metrics). The router sits at the back,
+  ones from the LAN's. Requests run along them (Traefik's metrics): a
+  pulse per request when they're few, a stream of dots that speeds up with
+  the traffic when they're many. The router sits at the back,
   with its port forwards if an operator keeps them in the cluster (see
   [the router](#the-router)). Failing pods flash red; open pull requests
   float beside the cluster as holograms.
