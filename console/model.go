@@ -33,8 +33,9 @@ type Cluster struct {
 	Repo     Repo     `json:"repo"`
 	ArgoCD   string   `json:"argocdURL,omitempty"`
 	LANCIDRs []string `json:"lanCIDRs,omitempty"`
-	// Who's signed in (from oauth2-proxy's headers), for the PR body.
-	User string `json:"user,omitempty"`
+	// Who's signed in, for the PR body, and where to sign out (oidc only).
+	User    string `json:"user,omitempty"`
+	SignOut string `json:"signOut,omitempty"`
 }
 
 type Repo struct {
@@ -43,6 +44,8 @@ type Repo struct {
 	AppsPath string `json:"appsPath"`
 	// Writable: a token is configured, so the console can stage PRs.
 	Writable bool `json:"writable"`
+	// Why not, for this person, when it isn't.
+	ReadOnly string `json:"readOnly,omitempty"`
 	// Where the console writes router port forwards, one file each, when
 	// the router's forwards are kept in the cluster
 	// (BALSA_ROUTER_FORWARDS_PATH). Empty: it doesn't.

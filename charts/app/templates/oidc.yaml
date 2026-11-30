@@ -12,9 +12,10 @@ metadata:
     {{- include "app.labels" . | nindent 4 }}
 spec:
   clientID: {{ $name }}
-  name: {{ $name }}
+  name: {{ .Values.oidc.name | default $name }}
   isPublic: false
   pkceEnabled: true
+  skipConsent: {{ .Values.oidc.skipConsent }}
   launchUrl: {{ printf "%s%s" $base .Values.oidc.launchPath }}
   callbackUrls:
     {{- range .Values.oidc.callbackPaths }}
@@ -26,6 +27,9 @@ spec:
     - { name: {{ . }}, namespace: pocket-id }
     {{- end }}
   {{- end }}
+  # The operator sends 0 for an unset lifetime.
+  accessTokenDurationMinutes: 60
+  refreshTokenDurationMinutes: 43200
   secret:
     name: {{ $name }}-oidc
     keys:

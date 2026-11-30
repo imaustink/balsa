@@ -47,7 +47,7 @@ It's deployed like a tenant app: the catalog entry
 The one thing a tenant app couldn't do is its read-only ClusterRole, in
 `extraObjects`.
 
-Requires argocd, external-secrets and oauth2-proxy.
+Requires argocd, external-secrets and pocket-id.
 
 ## Enable it
 
@@ -85,9 +85,37 @@ Requires argocd, external-secrets and oauth2-proxy.
        enabled: true
    ```
 
-It serves `https://console.<domain>`, LAN-only and behind the SSO proxy (only
-members of oauth2-proxy's allowed group). The signed-in user is named in each
-pull request. Pocket ID's apps page has a tile for it, "balsa console".
+It serves `https://console.<domain>`, LAN-only. It signs people in itself,
+with Pocket ID: only members of `homelab-admins` (set `oidc.groups` to
+change it), and it's on Pocket ID's apps page as "balsa console". The
+signed-in user is named in each pull request; their initials, top right,
+sign them out.
+
+## Sign-in
+
+The console checks every request itself, so it doesn't matter how a request
+reached it. A session is an encrypted cookie, good for 8 hours; its key comes
+from the client secret, so a new client secret signs everyone out. Groups
+come from Pocket ID at sign-in: someone added to or removed from a group gets
+it at their next sign-in.
+
+To let everyone in `homelab-admins` look but only some stage changes, put
+those in a group of their own and name it:
+
+```yaml
+          env:
+            BALSA_WRITE_GROUPS: console-writers   # comma separated
+```
+
+The rest see it read-only, and the API refuses them too.
+
+| Variable | Default | |
+|---|---|---|
+| `BALSA_AUTH` | `oidc` if `OIDC_ISSUER` is set, else `none` | `oidc`; `proxy` to trust oauth2-proxy's `X-Auth-Request-*` headers (only when nothing can reach the console but through the proxy); `none` for nobody signed in |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | from the Pocket ID client (`sso: oidc`) | |
+| `BALSA_URL` | `https://console.<domain>` | the console's own URL, for the callback (`<url>/auth/callback`) |
+| `BALSA_SESSION_KEY` | derived from the client secret | the session cookie's key |
+| `BALSA_WRITE_GROUPS` | none: everyone signed in | groups that may stage changes |
 
 ## Settings
 

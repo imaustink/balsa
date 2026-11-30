@@ -362,7 +362,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
                 : <span className="ok">● Ready to stage</span>}
           </div>
           <button className="primary big" disabled={!!errors.length || !!fwChanges.issues.length || (!changed && !fwChanges.changes.length) || !snap.cluster.repo.writable} onClick={() => setConfirm(true)}
-            title={!snap.cluster.repo.writable ? 'Read-only: no GitHub credentials configured' : undefined}>
+            title={!snap.cluster.repo.writable ? `Read-only: ${snap.cluster.repo.readOnly ?? "the console can't stage changes"}` : undefined}>
             <IconGit width={17} /> Stage pull request
           </button>
         </div>

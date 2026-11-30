@@ -34,6 +34,7 @@ type server struct {
 	domain string
 	lan    []string
 	argo   string
+	auth   *auth
 
 	mu   sync.RWMutex
 	snap *Snapshot
@@ -85,6 +86,15 @@ func main() {
 			// Only with the forwards themselves to read.
 			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "") != ""],
 		},
+	}
+	a, err := authFromEnv()
+	if err != nil {
+		log.Error("sign-in", "err", err)
+		os.Exit(1)
+	}
+	s.auth = a
+	if a.mode == "none" && !*demo {
+		log.Warn("no sign-in (set OIDC_ISSUER, or BALSA_AUTH=proxy behind oauth2-proxy): anyone who can reach the console can use it")
 	}
 	if v := env("BALSA_LAN_CIDRS", ""); v != "" {
 		s.lan = strings.Split(v, ",")
@@ -147,7 +157,7 @@ func main() {
 	mux.HandleFunc("POST /api/proposals", s.handlePropose)
 	mux.Handle("/", spa(web))
 
-	srv := &http.Server{Addr: *listen, Handler: secure(mux), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: *listen, Handler: secure(s.auth.wrap(mux)), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -183,12 +193,19 @@ func (s *server) loop(ctx context.Context, every time.Duration) {
 	}
 }
 
-func user(r *http.Request) string {
-	return firstNonEmpty(
-		r.Header.Get("X-Auth-Request-Preferred-Username"),
-		r.Header.Get("X-Auth-Request-User"),
-		r.Header.Get("X-Auth-Request-Email"),
-	)
+// repoFor: the config repo as this person sees it: read-only if the
+// console has no GitHub credentials, or they aren't in a group that may
+// stage changes.
+func (s *server) repoFor(id identity) Repo {
+	r := s.repo
+	switch {
+	case !r.Writable:
+		r.ReadOnly = "no GitHub credentials: the console can't stage changes"
+	case !s.auth.canWrite(id):
+		r.Writable = false
+		r.ReadOnly = "only members of " + strings.Join(s.auth.writers, ", ") + " can stage changes"
+	}
+	return r
 }
 
 func (s *server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -205,12 +222,14 @@ func (s *server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	out := *snap
 	out.Cluster.Domain = firstNonEmpty(s.domain, out.Cluster.Domain)
-	out.Cluster.Repo = s.repo
+	id := who(r)
+	out.Cluster.Repo = s.repoFor(id)
 	out.Cluster.ArgoCD = s.argo
 	if len(s.lan) > 0 {
 		out.Cluster.LANCIDRs = s.lan
 	}
-	out.Cluster.User = user(r)
+	out.Cluster.User = id.Name
+	out.Cluster.SignOut = s.auth.signOut()
 	if err != nil {
 		out.Warnings = append(out.Warnings, "stale: "+err.Error())
 	}
@@ -231,8 +250,9 @@ func (s *server) handleRepo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
-	if s.git == nil || !s.repo.Writable {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the console is read-only: no GitHub credentials configured"})
+	id := who(r)
+	if repo := s.repoFor(id); s.git == nil || !repo.Writable {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "read-only: " + repo.ReadOnly})
 		return
 	}
 	var req ProposeRequest
@@ -244,13 +264,13 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
-	res, err := s.git.Propose(r.Context(), req, user(r))
+	res, err := s.git.Propose(r.Context(), req, id.Name)
 	if err != nil {
 		slog.Warn("propose", "err", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	slog.Info("proposed", "pr", res.Number, "branch", res.Branch, "user", user(r))
+	slog.Info("proposed", "pr", res.Number, "branch", res.Branch, "user", id.Name)
 	writeJSON(w, http.StatusCreated, res)
 }
 

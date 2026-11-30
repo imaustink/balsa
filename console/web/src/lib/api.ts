@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
-export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; forwardsPath?: string }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string }
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
-  argocdURL?: string; lanCIDRs?: string[]; user?: string
+  argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
 }
 export interface Node {
   name: string; roles: string[] | null; ready: boolean; unschedulable: boolean
@@ -68,9 +68,15 @@ export interface Proposal {
 export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; error?: string }
 export interface ProposeResult { number: number; url: string; branch: string }
 
+/** Signed out (the session ran out): sign in again, back to this page. */
+function signIn(r: Response, body: { login?: string }) {
+  if (r.status === 401 && body.login) location.assign(`${body.login}?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`)
+}
+
 async function getJSON<T>(url: string): Promise<T> {
   const r = await fetch(url, { headers: { Accept: 'application/json' } })
   const body = await r.json().catch(() => ({}))
+  signIn(r, body)
   if (!r.ok) throw new Error(body.error || `${r.status} ${r.statusText}`)
   return body as T
 }
@@ -82,6 +88,7 @@ export async function propose(title: string, body: string, changes: FileChange[]
     body: JSON.stringify({ title, body, changes }),
   })
   const out = await r.json().catch(() => ({}))
+  signIn(r, out)
   if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
   return out as ProposeResult
 }

@@ -142,6 +142,7 @@ kbd {
   background: rgba(110, 200, 255, .08); border: 1px solid var(--line); color: var(--sub);
 }
 .user {
+  text-decoration: none;
   width: 30px; height: 30px; border-radius: 50%;
   display: grid; place-items: center; font: 600 11px var(--mono);
   background: linear-gradient(135deg, var(--accent2), var(--holo)); color: #12052a;
