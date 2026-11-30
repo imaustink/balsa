@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.9.0
+
+The console: see the cluster live, and provision apps through pull requests.
 
 - **console** (new, off by default): a live isometric view of the cluster
   that provisions and reconfigures tenant apps (ports, MetalLB
