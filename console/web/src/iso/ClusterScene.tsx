@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Forward, Node, Pod, Router, Service, Snapshot } from '../lib/api'
 import { fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
-import { Beam, IsoBox, IsoCylinder, IsoLabel, IsoSlab, P, faceMatrix, pts, trafficClass } from './iso'
+import { Beam, IsoBox, IsoCylinder, IsoLabel, IsoSlab, P, faceMatrix, pts, trafficStyle } from './iso'
 import { usePanZoom, type Bounds } from './usePanZoom'
 
 const SLAB_H = 0.55
@@ -581,7 +581,7 @@ function RouterView({ router, at, top, targets, rps, onHover, onLeave, onClick }
     <g className="router">
       {/* the internet */}
       <line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} className="wan-line" />
-      {rps > 0 && hasIngress && <line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} className={`beam-dots ${trafficClass(rps)}`} stroke="hsl(190 100% 80%)" />}
+      {rps > 0 && hasIngress && <line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} pathLength={100} stroke="hsl(190 100% 80%)" {...trafficStyle(rps, 0.5)} />}
       <ellipse cx={wan[0]} cy={wan[1] - 6} rx={46} ry={14} className="wan-ring" />
       <ellipse cx={wan[0]} cy={wan[1] - 6} rx={28} ry={8} className="wan-ring inner" />
       <text x={wan[0]} y={wan[1] - 26} textAnchor="middle" className="zone-label">INTERNET</text>
