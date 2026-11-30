@@ -4,6 +4,8 @@ import { buildUnits, fileShape, stagedApps } from './lib/model'
 import { Forge, StageModal } from './forge/Forge'
 import { CommandPalette, type Command } from './ui/CommandPalette'
 import { Inspector } from './ui/Inspector'
+import { RouterPanel } from './ui/RouterPanel'
+import { forwardFile, forwardsTo } from './lib/forwards'
 import { IconApps, IconForge, IconGrid, IconPlus, IconSearch, IconStaged, IconWarn } from './ui/icons'
 import { Apps } from './views/Apps'
 import { Grid } from './views/Grid'
@@ -25,7 +27,9 @@ export default function App() {
   const { snap, error, history } = useSnapshot()
   const { repo, refresh } = useRepo()
   const [route, setRoute] = useState<Route>(readRoute)
-  const [focus, setFocus] = useState<string | null>(null)
+  const [focus, setFocusRaw] = useState<string | null>(null)
+  const [routerOpen, setRouterOpen] = useState(false)
+  const setFocus = (id: string | null) => { setFocusRaw(id); if (id) setRouterOpen(false) }
   const [palette, setPalette] = useState(false)
   const [decom, setDecom] = useState<string | null>(null)
   const [booted, setBooted] = useState(false)
@@ -38,7 +42,7 @@ export default function App() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
-      if (e.key === 'Escape') { setFocus(null) }
+      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false) }
     }
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
@@ -60,6 +64,7 @@ export default function App() {
     { id: 'v-apps', group: 'Views', label: 'Apps', hint: 'inventory', run: () => go('#/apps') },
     { id: 'v-staged', group: 'Views', label: 'Staged changes', hint: 'open pull requests', run: () => go('#/staged') },
     { id: 'a-new', group: 'Actions', label: 'Provision a new app', hint: 'forge', run: () => go('#/forge') },
+    { id: 'a-router', group: 'Actions', label: 'Router port forwards', hint: 'see, add, remove', run: () => { go('#/grid'); setFocusRaw(null); setRouterOpen(true) } },
     ...units.map(u => ({ id: 'u-' + u.id, group: 'Inspect', label: u.label, hint: `${u.kind} · ns/${u.id}`, run: () => { setFocus(u.id); if (route.view !== 'apps') go('#/grid') } })),
     ...editable.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
     ...editable.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
@@ -112,15 +117,19 @@ export default function App() {
 
       <main className="main">
         {snap && route.view === 'grid' && (
-          <Grid snap={snap} units={units} staged={staged} history={history} focus={focus} onSelect={setFocus} onOpenStaged={() => go('#/staged')} />
+          <Grid snap={snap} units={units} staged={staged} history={history} focus={focus} onSelect={setFocus} onOpenStaged={() => go('#/staged')}
+            onOpenRouter={() => { setFocusRaw(null); setRouterOpen(true) }} />
         )}
         {snap && route.view === 'apps' && <Apps snap={snap} units={units} onSelect={setFocus} onNew={() => go('#/forge')} />}
         {snap && route.view === 'forge' && (route.arg && !editing && repo === null ? null : (
-          <Forge key={route.arg ?? 'new'} snap={snap} files={files} editing={editing} focusSection={route.section}
+          <Forge key={route.arg ?? 'new'} snap={snap} files={files} repo={repo} editing={editing} focusSection={route.section}
             takenNames={taken} onStaged={refresh} onDone={() => { /* the modal shows the result */ }} />
         ))}
         {snap && route.view === 'staged' && <Staged snap={snap} repo={repo} />}
 
+        {routerOpen && !unit && snap && route.view === 'grid' && (
+          <RouterPanel snap={snap} repo={repo} onClose={() => setRouterOpen(false)} onStaged={refresh} />
+        )}
         {unit && snap && (route.view === 'grid' || route.view === 'apps') && (
           <Inspector key={unit.id} unit={unit} snap={snap} onClose={() => setFocus(null)}
             onEdit={s => go(`#/forge/${unit.id}${s ? `?s=${s}` : ''}`)}
@@ -148,10 +157,18 @@ export default function App() {
       {decom && snap && (() => {
         const f = files.find(x => x.name === decom)
         if (!f) return null
+        // The console's own forwards to its LoadBalancer addresses go with it.
+        const u = units.find(x => x.id === decom || x.file?.name === decom)
+        const ips = (u?.services ?? []).filter(sv => sv.type === 'LoadBalancer').flatMap(sv => sv.addresses ?? [])
+        const fws = ips.flatMap(ip => forwardsTo(snap.router, ip)).map(fw => ({ fw, file: forwardFile(repo, fw.id) }))
+        const mine = fws.filter(x => x.file)
+        const others = fws.filter(x => !x.file)
         return (
           <StageModal danger title={`Remove ${decom}`} demo={snap.cluster.demo}
-            body={`Removes **${decom}**: Argo CD deletes its Application.\n\nIts objects are orphaned, not deleted, and databases and volumes are kept. Delete the namespace by hand when you're sure:\n\n    kubectl delete namespace ${decom}`}
-            changes={[{ path: f.path, delete: true }]} before={f.content}
+            body={`Removes **${decom}**: Argo CD deletes its Application.\n\nIts objects are orphaned, not deleted, and databases and volumes are kept. Delete the namespace by hand when you're sure:\n\n    kubectl delete namespace ${decom}` +
+              (mine.length ? `\n\nAlso removes its router port forward${mine.length > 1 ? 's' : ''}: ${mine.map(x => `${x.fw.name} (WAN :${x.fw.wanPort})`).join(', ')}.` : '') +
+              (others.length ? `\n\n**Still forwarded** to its address (kept elsewhere in git, remove by hand): ${others.map(x => `${x.fw.name} (WAN :${x.fw.wanPort})`).join(', ')}.` : '')}
+            changes={[{ path: f.path, delete: true, before: f.content }, ...mine.map(x => ({ path: x.file!.path, delete: true, before: x.file!.content }))]} before={f.content}
             onClose={() => setDecom(null)} onDone={() => refresh()} />
         )
       })()}

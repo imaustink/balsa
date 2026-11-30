@@ -13,7 +13,7 @@ apps:
       {{- $repos := dig "tenants" "apps" "tenants" "values" "repos" list (.Values.components | default dict) }}
       {{- $repo := first $repos | default (dict "repoURL" .Values.config.repoURL "targetRevision" .Values.config.targetRevision "path" "apps") }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.1.0
+      image: ghcr.io/imaustink/balsa-console:0.2.0
       port: 8080
       health:
         path: /healthz

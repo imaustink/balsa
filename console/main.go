@@ -82,6 +82,8 @@ func main() {
 			URL:      env("BALSA_REPO_URL", ""),
 			Branch:   env("BALSA_REPO_BRANCH", "main"),
 			AppsPath: strings.Trim(env("BALSA_APPS_PATH", "apps"), "/"),
+			// Only with the forwards themselves to read.
+			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "") != ""],
 		},
 	}
 	if v := env("BALSA_LAN_CIDRS", ""); v != "" {
@@ -95,7 +97,7 @@ func main() {
 		d := newDemo()
 		s.src, s.git = d, d
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
-		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true}
+		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath}
 		log.Info("demo mode: a pretend cluster and repo")
 	} else {
 		k, err := newKube(*kubeconfig, env("BALSA_ARGOCD_NAMESPACE", "argocd"))
@@ -122,6 +124,7 @@ func main() {
 				log.Error("config repo", "err", err)
 				os.Exit(1)
 			}
+			gh.forwardsPath = s.repo.ForwardsPath
 			s.git, s.repo.Writable = gh, gh.Writable()
 		}
 	}
@@ -237,7 +240,7 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
 		return
 	}
-	if err := validateChanges(&req, s.repo.AppsPath); err != nil {
+	if err := validateChanges(&req, s.repo.AppsPath, s.forwardRules()); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
@@ -249,6 +252,22 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("proposed", "pr", res.Number, "branch", res.Branch, "user", user(r))
 	writeJSON(w, http.StatusCreated, res)
+}
+
+// forwardRules: port forward files may be written if a folder is set for
+// them and the router's forwards are known (their kind comes from the
+// cluster).
+func (s *server) forwardRules() *ForwardRules {
+	if s.repo.ForwardsPath == "" {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.snap == nil || s.snap.Router == nil || s.snap.Router.Template == nil {
+		return nil
+	}
+	t := s.snap.Router.Template
+	return &ForwardRules{Path: s.repo.ForwardsPath, APIVersion: t.APIVersion, Kind: t.Kind}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

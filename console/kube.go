@@ -580,9 +580,15 @@ func (k *Kube) router(ctx context.Context) (*Router, error) {
 		r.Version = str(c, "status", "version")
 		r.Ready = ready(c)
 	}
+	sort.Slice(list.Items, func(i, j int) bool { return list.Items[i].GetName() < list.Items[j].GetName() })
 	for _, u := range list.Items {
 		o := u.Object
+		if r.Template == nil {
+			r.Template = forwardTemplate(&u)
+		}
 		f := Forward{
+			ID:          u.GetName(),
+			Namespace:   u.GetNamespace(),
 			Name:        firstNonEmpty(str(o, "spec", "name"), u.GetName()),
 			Protocol:    firstNonEmpty(str(o, "spec", "protocol"), "tcp_udp"),
 			WANPort:     fmt.Sprint(firstNonNil(o, "spec", "wanPort")),
@@ -603,6 +609,22 @@ func (k *Kube) router(ctx context.Context) (*Router, error) {
 	port := func(f Forward) int { n, _ := strconv.Atoi(strings.SplitN(f.WANPort, "-", 2)[0]); return n }
 	sort.Slice(r.Forwards, func(i, j int) bool { return port(r.Forwards[i]) < port(r.Forwards[j]) })
 	return r, nil
+}
+
+// perForward are the spec fields that belong to one forward. The rest (which
+// router, which WAN interface, how it's managed) a new forward copies from
+// an existing one. `fields`, `secretFields`: raw settings of one object.
+var perForward = []string{"name", "protocol", "wanPort", "forwardIP", "forwardPort", "enabled", "log", "fields", "secretFields"}
+
+func forwardTemplate(u *unstructured.Unstructured) *ForwardTemplate {
+	spec, _, _ := unstructured.NestedMap(u.Object, "spec")
+	for _, k := range perForward {
+		delete(spec, k)
+	}
+	if spec == nil {
+		spec = map[string]any{}
+	}
+	return &ForwardTemplate{APIVersion: u.GetAPIVersion(), Kind: u.GetKind(), Namespace: u.GetNamespace(), Spec: spec}
 }
 
 // firstNonNil is a field that may be a string or a number, or "".

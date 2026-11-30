@@ -37,10 +37,10 @@ func TestTraefikService(t *testing.T) {
 		{Namespace: "pocket-id", Name: "pocket-id"},
 	}
 	for key, want := range map[string]string{
-		"pocket-id-pocket-id-80@kubernetes":                "pocket-id/pocket-id",
+		"pocket-id-pocket-id-80@kubernetes":    "pocket-id/pocket-id",
 		"chat-assistant-webui-http@kubernetes": "chat/assistant-webui", // the longest match
-		"chat-assistant-8090@kubernetes":           "chat/assistant",
-		"monitoring-grafana-80@kubernetes":                 "",
+		"chat-assistant-8090@kubernetes":       "chat/assistant",
+		"monitoring-grafana-80@kubernetes":     "",
 	} {
 		got := ""
 		if s := traefikService(key, svcs); s != nil {

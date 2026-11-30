@@ -24,7 +24,8 @@ type Demo struct {
 	apps      map[string]*demoApp
 	proposals []*demoProposal
 	nextPR    int
-	lbs       map[string]string // app -> assigned address
+	lbs       map[string]string  // app -> assigned address
+	forwards  map[string]AppFile // port forward files, by forward name
 }
 
 type demoApp struct {
@@ -39,11 +40,70 @@ type demoProposal struct {
 }
 
 const (
-	demoDomain   = "example.com"
-	demoMergeIn  = 45 * time.Second
-	demoRepoURL  = "https://github.com/example/homelab"
-	demoAppsPath = "apps"
+	demoDomain       = "example.com"
+	demoMergeIn      = 45 * time.Second
+	demoRepoURL      = "https://github.com/example/homelab"
+	demoAppsPath     = "apps"
+	demoForwardsPath = "router/forwards"
 )
+
+// The demo router's forwards that live elsewhere in git (not the console's
+// files), and what a new one looks like.
+var (
+	demoStaticForwards = []Forward{
+		{ID: "bastion-ssh", Namespace: "router", Name: "SSH to the bastion", Protocol: "tcp", WANPort: "2222", ForwardIP: "192.0.2.11", ForwardPort: "22", Enabled: true, Ready: true},
+		{ID: "cluster-http", Namespace: "router", Name: "Cluster HTTP", Protocol: "tcp", WANPort: "80", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
+		{ID: "cluster-https", Namespace: "router", Name: "Cluster HTTPS", Protocol: "tcp", WANPort: "443", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
+	}
+	demoTemplate = &ForwardTemplate{
+		APIVersion: "router.example.com/v1alpha1", Kind: "PortForward", Namespace: "router",
+		Spec: map[string]any{"controllerRef": map[string]any{"name": "gateway"}, "wanInterface": "wan", "source": "any", "mode": "Manage"},
+	}
+)
+
+const demoMinecraftForward = `# Router port forward, staged by balsa console.
+apiVersion: router.example.com/v1alpha1
+kind: PortForward
+metadata:
+  name: minecraft-java
+  namespace: router
+spec:
+  controllerRef:
+    name: gateway
+  mode: Manage
+  source: any
+  wanInterface: wan
+  name: minecraft java
+  protocol: tcp
+  wanPort: "25565"
+  forwardIP: 192.0.2.210
+  enabled: true
+`
+
+// demoForward reads a port forward file the way the operator would apply it.
+func demoForward(content string) (Forward, bool) {
+	var o struct {
+		Metadata struct{ Name, Namespace string } `json:"metadata"`
+		Spec     struct {
+			Name, Protocol, ForwardIP string
+			WANPort                   any   `json:"wanPort"`
+			ForwardPort               any   `json:"forwardPort"`
+			Enabled                   *bool `json:"enabled"`
+		} `json:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(content), &o); err != nil || o.Metadata.Name == "" {
+		return Forward{}, false
+	}
+	f := Forward{
+		ID: o.Metadata.Name, Namespace: o.Metadata.Namespace, Name: firstNonEmpty(o.Spec.Name, o.Metadata.Name),
+		Protocol: firstNonEmpty(o.Spec.Protocol, "tcp_udp"), WANPort: fmt.Sprint(o.Spec.WANPort), ForwardIP: o.Spec.ForwardIP,
+		Enabled: o.Spec.Enabled == nil || *o.Spec.Enabled, Ready: true,
+	}
+	if o.Spec.ForwardPort != nil && fmt.Sprint(o.Spec.ForwardPort) != f.WANPort {
+		f.ForwardPort = fmt.Sprint(o.Spec.ForwardPort)
+	}
+	return f, true
+}
 
 var demoAppFiles = map[string]string{
 	"whoami": `# The smallest useful app: a public web page at https://whoami.<domain>.
@@ -124,7 +184,8 @@ resources:
 }
 
 func newDemo() *Demo {
-	d := &Demo{start: time.Now(), apps: map[string]*demoApp{}, nextPR: 41, lbs: map[string]string{"traefik": "192.0.2.200"}}
+	d := &Demo{start: time.Now(), apps: map[string]*demoApp{}, nextPR: 41, lbs: map[string]string{"traefik": "192.0.2.200"}, forwards: map[string]AppFile{}}
+	d.setForward("minecraft-java", demoMinecraftForward)
 	for name, content := range demoAppFiles {
 		d.setApp(name, content, d.start.Add(-72*time.Hour))
 	}
@@ -151,6 +212,11 @@ volumes:
 	return d
 }
 
+func (d *Demo) setForward(name, content string) {
+	p := demoForwardsPath + "/" + ForwardPrefix + name + ".yaml"
+	d.forwards[name] = AppFile{Name: name, Path: p, SHA: fmt.Sprintf("%x", sha1.Sum([]byte(content))), Content: content}
+}
+
 func (d *Demo) setApp(name, content string, at time.Time) {
 	var spec map[string]any
 	_ = yaml.Unmarshal([]byte(content), &spec)
@@ -170,6 +236,15 @@ func (d *Demo) tick(now time.Time) {
 			continue
 		}
 		for _, c := range p.Changes {
+			if fw, ok := strings.CutPrefix(c.Path, demoForwardsPath+"/"+ForwardPrefix); ok {
+				name := strings.TrimSuffix(fw, ".yaml")
+				if c.Delete {
+					delete(d.forwards, name)
+				} else {
+					d.setForward(name, c.Content)
+				}
+				continue
+			}
 			name := strings.TrimSuffix(strings.TrimPrefix(c.Path, demoAppsPath+"/"), ".yaml")
 			if c.Delete {
 				delete(d.apps, name)
@@ -186,7 +261,11 @@ func (d *Demo) State(ctx context.Context) (*RepoState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.tick(time.Now())
-	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}}
+	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}}
+	for _, f := range d.forwards {
+		st.Forwards = append(st.Forwards, f)
+	}
+	sort.Slice(st.Forwards, func(i, j int) bool { return st.Forwards[i].Name < st.Forwards[j].Name })
 	for _, a := range d.apps {
 		st.Apps = append(st.Apps, a.file)
 	}
@@ -474,13 +553,14 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	demoEndpoints(s)
 	s.Router = &Router{
 		Name: "gateway", Address: "https://192.0.2.1", Version: "9.4.19", Ready: true,
-		Forwards: []Forward{
-			{Name: "SSH to the bastion", Protocol: "tcp", WANPort: "2222", ForwardIP: "192.0.2.11", ForwardPort: "22", Enabled: true, Ready: true},
-			{Name: "Cluster HTTP", Protocol: "tcp", WANPort: "80", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
-			{Name: "Cluster HTTPS", Protocol: "tcp", WANPort: "443", ForwardIP: "192.0.2.200", Enabled: true, Ready: true},
-			{Name: "Minecraft", Protocol: "tcp_udp", WANPort: "25565", ForwardIP: "192.0.2.210", Enabled: true, Ready: true},
-		},
+		Forwards: append([]Forward{}, demoStaticForwards...), Template: demoTemplate,
 	}
+	for _, f := range d.forwards {
+		if fw, ok := demoForward(f.Content); ok {
+			s.Router.Forwards = append(s.Router.Forwards, fw)
+		}
+	}
+	sort.Slice(s.Router.Forwards, func(i, j int) bool { return s.Router.Forwards[i].ID < s.Router.Forwards[j].ID })
 	s.Traffic = &Traffic{Services: []Flow{}}
 	for _, in := range s.Ingresses {
 		for _, b := range in.Backends {

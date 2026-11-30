@@ -13,6 +13,7 @@ interface Props {
   focus: string | null
   onSelect: (id: string | null) => void
   onOpenStaged: () => void
+  onOpenRouter: () => void
 }
 
 /** True on a phone-sized screen, where the panels fold into a sheet. */
@@ -28,7 +29,7 @@ export function useNarrow(px = 760) {
   return narrow
 }
 
-export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged }: Props) {
+export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged, onOpenRouter }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState(false)
   const narrow = useNarrow()
@@ -141,7 +142,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   return (
     <div className="grid-view">
       <ClusterScene snap={snap} units={units} staged={staged} focus={focus} filter={filter} onSelect={select}
-        onSelectStaged={() => onOpenStaged()} />
+        onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} />
 
       {narrow ? (
         <>

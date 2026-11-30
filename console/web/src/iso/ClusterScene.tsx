@@ -21,6 +21,7 @@ interface Props {
   filter: Filter
   onSelect: (unitId: string | null) => void
   onSelectStaged: (s: StagedApp) => void
+  onSelectRouter?: () => void
 }
 
 interface Seg { z: number; h: number; light: number }
@@ -264,7 +265,7 @@ function Cage({ x, y, z0, z1, hue, hot }: { x: number; y: number; z0: number; z1
   )
 }
 
-export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged }: Props) {
+export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter }: Props) {
   const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; unit?: string; x: number; y: number } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
@@ -397,7 +398,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
           {/* the router, out at the back, and the internet above it */}
           <RouterView router={snap.router} at={router} top={routerTop} targets={fwd} edgeTop={edgeTop} rps={snap.traffic?.rps ?? 0}
-            onHover={e => tip(e, { router: true })} onLeave={() => setHover(null)} />
+            onHover={e => tip(e, { router: true })} onLeave={() => setHover(null)}
+            onClick={() => { if (!pz.wasDrag()) onSelectRouter?.() }} />
 
           {/* staged changes: holograms at the back right */}
           {staged.length > 0 && (
@@ -521,9 +523,9 @@ function forwardTargets(router: Router | undefined, nodes: Node[], ingressLBs: S
   return [...out.values()]
 }
 
-function RouterView({ router, at, top, targets, edgeTop, rps, onHover, onLeave }: {
+function RouterView({ router, at, top, targets, edgeTop, rps, onHover, onLeave, onClick }: {
   router?: Router; at: { x: number; y: number; z: number; w: number }; top: [number, number, number]; targets: Target[]
-  edgeTop: [number, number, number]; rps: number; onHover: (e: React.PointerEvent) => void; onLeave: () => void
+  edgeTop: [number, number, number]; rps: number; onHover: (e: React.PointerEvent) => void; onLeave: () => void; onClick: () => void
 }) {
   const wan = P(top[0], top[1], 5.2)
   const hasIngress = targets.some(t => t.kind === 'ingress')
@@ -544,7 +546,8 @@ function RouterView({ router, at, top, targets, edgeTop, rps, onHover, onLeave }
           rps={t.kind === 'ingress' ? rps : 0} />
       ))}
 
-      <g onPointerEnter={onHover} onPointerMove={onHover} onPointerLeave={onLeave} className="router-box">
+      <g onPointerEnter={onHover} onPointerMove={onHover} onPointerLeave={onLeave} className="router-box"
+        onClick={e => { e.stopPropagation(); onClick() }}>
         <IsoSlab x={at.x - 0.3} y={at.y - 0.3} z={0} w={at.w + 0.6} d={at.w + 0.6} h={at.z} hue={bad ? 40 : 200} />
         <IsoBox x={at.x + 0.3} y={at.y + 0.3} z={at.z} w={at.w - 0.6} d={at.w - 0.6} h={0.42} hue={bad ? 40 : 200} light={46} glow />
         {[0.55, at.w - 0.75].map(dx => (
@@ -581,7 +584,7 @@ function RouterTip({ r, targets }: { r: Router; targets: Target[] }) {
           <b className={f.enabled && !f.ready ? 'st-crash' : ''}>:{f.wanPort} → {f.forwardIP}{f.forwardPort ? `:${f.forwardPort}` : ''}</b>
         </div>
       )))}
-      <div className="tt-hint">port forwards kept in git · {targets.map(t => t.label).join(', ')}</div>
+      <div className="tt-hint">port forwards kept in git · click to manage</div>
     </>
   )
 }
