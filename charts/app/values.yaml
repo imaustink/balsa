@@ -99,8 +99,13 @@ proxy:
     # namespace; balsa's default is homelab-admins).
     groups: [homelab-admins]
 oidc:
+  # As Pocket ID shows it (its apps page, the consent screen); default: the
+  # app's name.
+  name: ""
   callbackPaths: [/auth/callback]
   launchPath: /
+  # Skip Pocket ID's "allow this app?" screen: for apps you run yourself.
+  skipConsent: false
   # Pocket ID groups allowed to sign in (in the pocket-id namespace). Empty:
   # anyone with an account.
   groups: []

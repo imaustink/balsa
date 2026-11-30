@@ -1,6 +1,6 @@
 description: balsa console, a live isometric view of the cluster that provisions apps by opening pull requests against the tenant repo. Optional.
 enabled: false
-requires: [argocd, external-secrets, oauth2-proxy]
+requires: [argocd, external-secrets, pocket-id]
 apps:
   console:
     namespace: balsa-console
@@ -13,20 +13,25 @@ apps:
       {{- $repos := dig "tenants" "apps" "tenants" "values" "repos" list (.Values.components | default dict) }}
       {{- $repo := first $repos | default (dict "repoURL" .Values.config.repoURL "targetRevision" .Values.config.targetRevision "path" "apps") }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.2.3
+      image: ghcr.io/imaustink/balsa-console:0.3.0
       port: 8080
       health:
         path: /healthz
         initialDelaySeconds: 5
-      # LAN-only, behind the SSO proxy (members of oauth2-proxy's allowed
-      # group): it can open pull requests.
+      # LAN-only, and it signs people in itself with Pocket ID (members of
+      # homelab-admins): it can open pull requests. BALSA_WRITE_GROUPS (env)
+      # limits who may stage them to those groups; the rest see it read-only.
       host: console
       exposure: lan
-      sso: proxy
-      proxy:
-        tile: { name: balsa console }
+      sso: oidc
+      oidc:
+        name: balsa console
+        callbackPaths: [/auth/callback]
+        groups: [homelab-admins]
+        skipConsent: true
       env:
         BALSA_DOMAIN: {{ .Values.domain | quote }}
+        BALSA_URL: {{ printf "https://console.%s" .Values.domain | quote }}
         BALSA_REPO_URL: {{ $repo.repoURL | quote }}
         BALSA_REPO_BRANCH: {{ $repo.targetRevision | default "main" | quote }}
         BALSA_APPS_PATH: {{ $repo.path | default "apps" | quote }}

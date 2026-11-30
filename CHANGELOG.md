@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.11.0
+
+The console signs you in itself.
+
+- **console: Pocket ID sign-in.** The console does the OpenID Connect sign-in
+  itself (`sso: oidc`) instead of trusting oauth2-proxy's headers, which any
+  pod that could reach it could have sent. It checks every request, keeps a
+  session in an encrypted cookie for 8 hours, and has a real Pocket ID
+  client, "balsa console", so it's on the apps page without a separate tile.
+  It reads your groups: `BALSA_WRITE_GROUPS` lets only some of them stage
+  changes, and everyone else sees it read-only. Your initials, top right,
+  sign you out. Console image 0.3.0. It now requires pocket-id instead of
+  oauth2-proxy. On upgrade the `balsa-console-tile` client is removed and
+  everyone signs in once more.
+- **app interface: `oidc.name` and `oidc.skipConsent`** for the Pocket ID
+  client of an `sso: oidc` app, and its token lifetimes are set (60 minutes,
+  30 days) rather than left to the operator's zero.
+
 ## v0.10.4
 
 On the apps page.

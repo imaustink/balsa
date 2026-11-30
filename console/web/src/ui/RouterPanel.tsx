@@ -113,7 +113,7 @@ export function RouterPanel({ snap, repo, onClose, onStaged }: Props) {
               : <button className="primary" onClick={() => setAdding(true)}><IconPlus width={15} /> New port forward</button>
           ) : (
             <p className="insp-note">
-              {!snap.cluster.repo.writable ? 'Read-only: no GitHub credentials.'
+              {!snap.cluster.repo.writable ? `Read-only: ${snap.cluster.repo.readOnly ?? 'the console can\'t stage changes'}.`
                 : !router.template ? 'No forwards yet to copy settings from.'
                   : <>To add forwards here, give the console a folder for them in the config repo (<span className="mono">BALSA_ROUTER_FORWARDS_PATH</span>).</>}
             </p>

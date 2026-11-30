@@ -119,6 +119,8 @@ replaced.
   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (rename them with `oidc.env`).
   Callbacks are `https://<host><path>` for each of `oidc.callbackPaths`.
   `oidc.groups` limits who may sign in to members of those Pocket ID groups.
+  `oidc.name` is how Pocket ID shows it (its apps page, the consent screen),
+  and `oidc.skipConsent: true` skips the "allow this app?" screen.
 - **`sso: proxy`** puts oauth2-proxy in front of the app: only users in
   oauth2-proxy's allowed group get through. Nothing else to set up:
   - the app brings its own `/oauth2` route to oauth2-proxy (an Ingress in the
