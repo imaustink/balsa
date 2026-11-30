@@ -34,6 +34,7 @@ type Git interface {
 
 type GitHub struct {
 	api, owner, repo, branch, appsPath string
+	forwardsPath                       string      // port forward files; "": none
 	auth                               tokenSource // nil: anonymous, read-only
 	http                               *http.Client
 
@@ -195,8 +196,52 @@ func (g *GitHub) invalidate() {
 	g.mu.Unlock()
 }
 
+// listYAML reads the YAML files directly in a folder (none if it's missing).
+func (g *GitHub) listYAML(ctx context.Context, dir string, keep func(name string) bool) ([]AppFile, error) {
+	var list []ghContent
+	err := g.do(ctx, "GET", g.repoPath("/contents/%s?ref=%s", escapePath(dir), url.QueryEscape(g.branch)), nil, &list)
+	var ge *ghError
+	if err != nil && !(errors.As(err, &ge) && ge.Status == 404) {
+		return nil, err
+	}
+	var (
+		out []AppFile
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+	)
+	for _, c := range list {
+		if c.Type != "file" || !(strings.HasSuffix(c.Name, ".yaml") || strings.HasSuffix(c.Name, ".yml")) || !keep(c.Name) {
+			continue
+		}
+		wg.Add(1)
+		go func(c ghContent) {
+			defer wg.Done()
+			f, err := g.file(ctx, c.Path, g.branch)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			out = append(out, AppFile{Name: strings.TrimSuffix(strings.TrimSuffix(c.Name, ".yaml"), ".yml"), Path: c.Path, SHA: c.SHA, Content: f.Content})
+			mu.Unlock()
+		}(c)
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
-	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}}
+	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}}
+	if g.forwardsPath != "" {
+		fw, err := g.listYAML(ctx, g.forwardsPath, func(n string) bool { return strings.HasPrefix(n, ForwardPrefix) })
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range fw {
+			f.Name = strings.TrimPrefix(f.Name, ForwardPrefix)
+			st.Forwards = append(st.Forwards, f)
+		}
+	}
 	var list []ghContent
 	err := g.do(ctx, "GET", g.repoPath("/contents/%s?ref=%s", escapePath(g.appsPath), url.QueryEscape(g.branch)), nil, &list)
 	var ge *ghError
@@ -262,7 +307,7 @@ func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
 			if err := g.do(ctx, "GET", g.repoPath("/pulls/%d/files?per_page=100", pr.Number), nil, &files); err == nil {
 				for _, f := range files {
 					fc := FileChange{Path: f.Filename, Delete: f.Status == "removed"}
-					if !fc.Delete && strings.HasPrefix(f.Filename, g.appsPath+"/") {
+					if !fc.Delete && (strings.HasPrefix(f.Filename, g.appsPath+"/") || g.forwardsPath != "" && strings.HasPrefix(f.Filename, g.forwardsPath+"/")) {
 						if c, err := g.file(ctx, f.Filename, pr.Head.SHA); err == nil {
 							fc.Content = c.Content
 						}
@@ -377,9 +422,55 @@ func slug(s string) string {
 	return s
 }
 
-// validateChanges keeps proposals to the apps folder: one YAML file per app,
-// named after the app.
-func validateChanges(req *ProposeRequest, appsPath string) error {
+// ForwardPrefix starts the name of each port forward file the console writes.
+const ForwardPrefix = "portforward-"
+
+// ForwardRules say which port forward files a proposal may write: one object
+// each, of the router's kind, in one folder. Nil: none.
+type ForwardRules struct {
+	Path, APIVersion, Kind string
+}
+
+func (fr *ForwardRules) check(c FileChange, clean string) error {
+	name := strings.TrimSuffix(strings.TrimPrefix(path.Base(clean), ForwardPrefix), ".yaml")
+	if !strings.HasPrefix(path.Base(clean), ForwardPrefix) || !dnsLabel.MatchString(name) {
+		return fmt.Errorf("%s: port forward files are %s/%s<name>.yaml", c.Path, fr.Path, ForwardPrefix)
+	}
+	if c.Delete {
+		return nil
+	}
+	// One document: a "---" may only come before the object starts.
+	started := false
+	for _, line := range strings.Split(c.Content, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "---" && started {
+			return fmt.Errorf("%s: one object per file", c.Path)
+		}
+		started = started || t != "" && t != "---" && !strings.HasPrefix(t, "#")
+	}
+	var doc struct {
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Metadata   struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal([]byte(c.Content), &doc); err != nil {
+		return fmt.Errorf("%s: not YAML: %v", c.Path, err)
+	}
+	if doc.APIVersion != fr.APIVersion || doc.Kind != fr.Kind {
+		return fmt.Errorf("%s: only %s %s objects", c.Path, fr.APIVersion, fr.Kind)
+	}
+	if doc.Metadata.Name != name {
+		return fmt.Errorf("%s: metadata.name must be %q, from the file's name", c.Path, name)
+	}
+	return nil
+}
+
+// validateChanges keeps proposals to the apps folder (one YAML file per app,
+// named after the app) and, if the router's forwards are kept in git, to
+// port forward files.
+func validateChanges(req *ProposeRequest, appsPath string, fr *ForwardRules) error {
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
 		return errors.New("a title is required")
@@ -391,6 +482,19 @@ func validateChanges(req *ProposeRequest, appsPath string) error {
 	seen := map[string]bool{}
 	for _, c := range req.Changes {
 		clean := path.Clean(c.Path)
+		if fr != nil && clean == c.Path && path.Dir(clean) == fr.Path && fr.Path != appsPath {
+			if seen[clean] {
+				return fmt.Errorf("%s: changed twice", c.Path)
+			}
+			seen[clean] = true
+			if len(c.Content) > 64<<10 {
+				return fmt.Errorf("%s: too big", c.Path)
+			}
+			if err := fr.check(c, clean); err != nil {
+				return err
+			}
+			continue
+		}
 		if clean != c.Path || path.Dir(clean) != appsPath || !strings.HasSuffix(clean, ".yaml") {
 			return fmt.Errorf("%s: only %s/<name>.yaml files can be changed", c.Path, appsPath)
 		}

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **console: port forwards.** With `BALSA_ROUTER_FORWARDS_PATH`, the console
+  opens and removes router port forwards through pull requests: from the
+  router on the grid, or with an app in the forge (each LoadBalancer port can
+  be forwarded from the internet). One object per file, its settings copied
+  from an existing forward. Console image 0.2.0.
+
 ## v0.9.0
 
 The console: see the cluster live, and provision apps through pull requests.

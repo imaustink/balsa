@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
-export interface Repo { url: string; branch: string; appsPath: string; writable: boolean }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; forwardsPath?: string }
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
   argocdURL?: string; lanCIDRs?: string[]; user?: string
@@ -31,10 +31,11 @@ export interface Container {
   cpuRequest?: number; cpuLimit?: number; memoryRequest?: number; memoryLimit?: number // unset: none
 }
 export interface Forward {
-  name: string; protocol: string; wanPort: string; forwardIP: string; forwardPort?: string
+  id: string; namespace?: string; name: string; protocol: string; wanPort: string; forwardIP: string; forwardPort?: string
   enabled: boolean; ready: boolean; message?: string
 }
-export interface Router { name: string; address?: string; version?: string; ready: boolean; forwards: Forward[] }
+export interface ForwardTemplate { apiVersion: string; kind: string; namespace?: string; spec: Record<string, unknown> }
+export interface Router { name: string; address?: string; version?: string; ready: boolean; forwards: Forward[]; template?: ForwardTemplate }
 export interface Flow { namespace: string; service: string; rps: number }
 export interface Traffic { rps: number; services: Flow[] }
 export interface Port { name?: string; port: number; target?: string; protocol: string; nodePort?: number }
@@ -64,7 +65,7 @@ export interface Proposal {
   number: number; title: string; url: string; branch: string; author?: string
   created: string; changes: FileChange[]; checks?: string
 }
-export interface RepoState { apps: AppFile[]; proposals: Proposal[]; error?: string }
+export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; error?: string }
 export interface ProposeResult { number: number; url: string; branch: string }
 
 async function getJSON<T>(url: string): Promise<T> {

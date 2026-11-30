@@ -119,6 +119,7 @@ By default it opens pull requests on the tenants component's first repo
 | `GITHUB_API_URL` | from the repo URL | GitHub Enterprise Server's API |
 | `BALSA_ROUTER_FORWARDS` | none | the router's port forwards, as `group/version/resource` (see [the router](#the-router)) |
 | `BALSA_ROUTER` | none | the router itself, the same way |
+| `BALSA_ROUTER_FORWARDS_PATH` | none | a folder in the config repo for the port forwards the console writes (see [the router](#the-router)) |
 | `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
 
 ## The router
@@ -143,6 +144,29 @@ Each forward should have `spec.name`, `spec.protocol`, `spec.wanPort`,
 `spec.forwardIP`, `spec.forwardPort` (if it differs) and `spec.enabled`, and a
 `Ready` condition. The router's `spec.url` and `status.version` are shown when
 it has them.
+
+### Port forwards from the console
+
+Give the console a folder for forwards in the config repo, one the operator's
+objects are synced from, and it can open them too:
+
+```yaml
+            BALSA_ROUTER_FORWARDS_PATH: router/forwards
+```
+
+- Click the router on the grid: its forwards, a form for a new one (to a
+  LoadBalancer, a node, or any LAN address), and a remove button on the ones
+  the console wrote.
+- In the forge, each port on an app's LoadBalancer can be forwarded from the
+  internet, in the same pull request as the app. Decommissioning an app
+  removes its forwards.
+
+Each forward is a file, `<folder>/portforward-<name>.yaml`, holding one
+object. Settings other than the port and target (which router, which WAN
+interface, ...) are copied from an existing forward, so there must be one. If
+the objects have a `deletionPolicy`, the console's are `Delete`: removing
+the file closes the port. The console can't write anything else in that
+folder, and it never touches forwards kept in other files.
 
 ## Notes
 

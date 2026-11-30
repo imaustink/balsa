@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { parse } from 'yaml'
-import { propose, type AppFile, type ProposeResult, type Snapshot } from '../lib/api'
+import { propose, type AppFile, type Forward, type ProposeResult, type RepoState, type Snapshot } from '../lib/api'
+import { canWriteForwards, forwardFile, forwardIssues, forwardPath, forwardsTo, forwardYAML, slugID, toProto, type ForwardDraft } from '../lib/forwards'
 import { poolAddresses, usedAddresses } from '../lib/ip'
 import { unitHue } from '../lib/model'
 import { Diff, YamlView } from '../ui/Diff'
@@ -28,6 +30,7 @@ const PRESETS: { label: string; hint: string; apply: (s: Spec) => Spec }[] = [
 interface Props {
   snap: Snapshot
   files: AppFile[]
+  repo: RepoState | null
   editing?: AppFile
   focusSection?: string
   takenNames: Set<string>
@@ -35,7 +38,16 @@ interface Props {
   onStaged: () => void
 }
 
-export function Forge({ snap, editing, focusSection, takenNames, onDone, onStaged }: Props) {
+/** A port on the load balancer, and whether the router forwards it from
+ *  the internet. */
+export interface InetRow {
+  key: string; port: number; proto: string; label: string
+  existing?: Forward // a forward to it already
+  file?: AppFile // the console's file for that forward
+  on: boolean; wan: string
+}
+
+export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, onStaged }: Props) {
   const domain = snap.cluster.domain || 'example.com'
   const initial = useMemo<Spec>(() => {
     if (!editing) return emptySpec()
@@ -69,6 +81,66 @@ export function Forge({ snap, editing, focusSection, takenNames, onDone, onStage
   const hue = unitHue(name || 'new', 'tenant')
   const path = `${snap.cluster.repo.appsPath || 'apps'}/${name || '<name>'}.yaml`
   const issueFor = (f: string) => issues.filter(i => i.field === f || i.field.startsWith(f + '.'))
+
+  // Router port forwards to the load balancer, staged with the app.
+  const [inet, setInet] = useState<Record<string, { on: boolean; wan: string }>>({})
+  const canForward = canWriteForwards(snap.cluster.repo, snap.router)
+  const liveLB = editing ? (snap.services ?? []).filter(s => s.type === 'LoadBalancer' && s.namespace === (initial.name || editing.name)) : []
+  const liveIPs = liveLB.flatMap(s => s.addresses ?? [])
+  const lbIP = spec.lb.address.trim() || liveIPs[0] || ''
+  const inetRows: InetRow[] = useMemo(() => {
+    if (!spec.lb.enabled) return []
+    const onLB = spec.lb.ports.length ? spec.lb.ports : spec.ports.map(p => p.name)
+    const ports = [
+      ...(onLB.includes('http') && spec.port !== '' ? [{ port: spec.port as number, proto: 'TCP', label: 'http' }] : []),
+      ...spec.ports.filter(p => onLB.includes(p.name) && (p.servicePort || p.port)).map(p => ({ port: (p.servicePort || p.port) as number, proto: p.protocol, label: p.name })),
+    ]
+    const to = lbIP ? forwardsTo(snap.router, lbIP) : []
+    return ports.map(p => {
+      const key = `${p.proto}/${p.port}`
+      const existing = to.find(f => +(f.forwardPort || f.wanPort) === p.port && (f.protocol === 'tcp_udp' || f.protocol === p.proto.toLowerCase()))
+      const file = existing && forwardFile(repo, existing.id)
+      const st = inet[key] ?? { on: !!existing, wan: existing?.wanPort ?? String(p.port) }
+      return { ...p, key, existing, file, on: existing && !file ? true : st.on, wan: st.wan }
+    })
+  }, [spec, lbIP, snap.router, repo, inet])
+  const fwChanges = useMemo(() => {
+    if (!canForward || !snap.router) return { changes: [], issues: [] as string[], lines: [] as string[] }
+    const changes: { path: string; content?: string; delete?: boolean; before?: string }[] = []
+    const drafts: ForwardDraft[] = []
+    const errs: string[] = []
+    const lines: string[] = []
+    const kept = new Set<string>()
+    for (const r of inetRows) {
+      if (r.existing && !r.file) { kept.add(r.existing.id); continue } // not ours to change
+      if (!r.on) continue
+      if (r.existing) kept.add(r.existing.id)
+      if (r.existing && r.wan === r.existing.wanPort) continue
+      if (!lbIP) { errs.push(`Forwarding ${r.label} needs a fixed address: pick one (or "next free").`); continue }
+      const d: ForwardDraft = {
+        id: r.existing?.id ?? slugID(`${name}-${r.label}`), name: r.existing?.name ?? `${name} ${r.label}`,
+        protocol: toProto(r.proto), wanPort: r.wan, forwardIP: lbIP, forwardPort: r.wan !== String(r.port) ? String(r.port) : '',
+      }
+      errs.push(...forwardIssues(d, snap.router, r.existing ? [r.existing.id] : [], drafts))
+      drafts.push(d)
+      changes.push({ path: forwardPath(snap.cluster.repo, d.id), content: forwardYAML(snap.router, d, `For ${name}'s ${r.label} port.`), before: r.file?.content })
+      lines.push(`- Router port forward: WAN :${d.wanPort}/${d.protocol} to ${lbIP}:${r.port}${r.existing ? ' (changed)' : ''}`)
+    }
+    // The console's forwards to this app's addresses that nothing keeps any more.
+    for (const ip of new Set([...liveIPs, lbIP].filter(Boolean))) {
+      for (const f of forwardsTo(snap.router, ip)) {
+        const file = forwardFile(repo, f.id)
+        if (!file || kept.has(f.id)) continue
+        changes.push({ path: file.path, delete: true, before: file.content })
+        lines.push(`- Removes the router port forward ${f.name} (WAN :${f.wanPort})`)
+      }
+    }
+    return { changes, issues: errs, lines }
+  }, [inetRows, canForward, snap.router, snap.cluster.repo, lbIP, liveIPs.join(), repo, name]) // eslint-disable-line react-hooks/exhaustive-deps
+  const setRow = (key: string, v: Partial<{ on: boolean; wan: string }>) => setInet(m => {
+    const r = inetRows.find(x => x.key === key)!
+    return { ...m, [key]: { on: r.on, wan: r.wan, ...v } }
+  })
 
   const enterRaw = () => { setRaw(yamlText); setTab('yaml') }
   const leaveRaw = () => {
@@ -182,7 +254,8 @@ export function Forge({ snap, editing, focusSection, takenNames, onDone, onStage
                 <Toggle on={spec.lb.enabled} onChange={v => set('lb', { ...spec.lb, enabled: v })} />
                 <div><b>LoadBalancer</b><span>A LAN address from MetalLB, for traffic that skips the ingress.</span></div>
               </label>
-              {spec.lb.enabled && <LBConfig spec={spec} set={set} snap={snap} issues={issueFor('lb')} />}
+              {spec.lb.enabled && <LBConfig spec={spec} set={set} snap={snap} issues={issueFor('lb')}
+                inet={canForward ? inetRows : null} inetIssues={fwChanges.issues} lbIP={lbIP} onInet={setRow} />}
             </div>
           </Section>
 
@@ -282,11 +355,13 @@ export function Forge({ snap, editing, focusSection, takenNames, onDone, onStage
           <div className="issues">
             {errors.length > 0
               ? <span className="bad"><IconWarn width={15} /> {errors.length} to fix · {errors[0].msg}</span>
+              : fwChanges.issues.length > 0
+                ? <span className="bad"><IconWarn width={15} /> {fwChanges.issues[0]}</span>
               : issues.length > 0
                 ? <span className="warn"><IconWarn width={15} /> {issues[0].msg}</span>
                 : <span className="ok">● Ready to stage</span>}
           </div>
-          <button className="primary big" disabled={!!errors.length || !changed || !snap.cluster.repo.writable} onClick={() => setConfirm(true)}
+          <button className="primary big" disabled={!!errors.length || !!fwChanges.issues.length || (!changed && !fwChanges.changes.length) || !snap.cluster.repo.writable} onClick={() => setConfirm(true)}
             title={!snap.cluster.repo.writable ? 'Read-only: no GitHub credentials configured' : undefined}>
             <IconGit width={17} /> Stage pull request
           </button>
@@ -296,8 +371,8 @@ export function Forge({ snap, editing, focusSection, takenNames, onDone, onStage
       {confirm && (
         <StageModal
           title={editing ? `Update ${name}` : `Add ${name}`}
-          body={summarize(spec, domain, !!editing)}
-          changes={[{ path, content: yamlText }]}
+          body={summarize(spec, domain, !!editing) + (fwChanges.lines.length ? '\n' + fwChanges.lines.join('\n') : '')}
+          changes={[...(changed ? [{ path, content: yamlText, before }] : []), ...fwChanges.changes]}
           before={before}
           demo={snap.cluster.demo}
           onClose={() => setConfirm(false)}
@@ -329,7 +404,7 @@ function summarize(sp: Spec, domain: string, editing: boolean) {
 }
 
 export function StageModal({ title: t0, body: b0, changes, before, demo, onClose, onDone, danger }: {
-  title: string; body: string; changes: { path: string; content?: string; delete?: boolean }[]; before?: string
+  title: string; body: string; changes: { path: string; content?: string; delete?: boolean; before?: string }[]; before?: string
   demo: boolean; onClose: () => void; onDone: (r: ProposeResult) => void; danger?: boolean
 }) {
   const [title, setTitle] = useState(t0)
@@ -344,7 +419,9 @@ export function StageModal({ title: t0, body: b0, changes, before, demo, onClose
       setRes(r); setState('done'); onDone(r)
     } catch (e) { setErr((e as Error).message); setState('error') }
   }
-  return (
+  // On the page itself: a panel with a backdrop filter would otherwise hold
+  // this fixed overlay inside it.
+  return createPortal(
     <div className="modal-back" onClick={state === 'sending' ? undefined : onClose}>
       <div className={`modal ${state}`} onClick={e => e.stopPropagation()}>
         <i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" />
@@ -362,11 +439,11 @@ export function StageModal({ title: t0, body: b0, changes, before, demo, onClose
           </div>
         ) : (
           <>
-            <div className="eyebrow">{danger ? 'DECOMMISSION' : 'STAGE CHANGE'} · {changes.length} file{changes.length > 1 ? 's' : ''}</div>
+            <div className="eyebrow">{danger ? 'REMOVE' : 'STAGE CHANGE'} · {changes.length} file{changes.length > 1 ? 's' : ''}</div>
             <label className="field"><span className="f-label">Title</span><input value={title} onChange={e => setTitle(e.target.value)} /></label>
             <label className="field"><span className="f-label">Description</span><textarea rows={6} value={body} onChange={e => setBody(e.target.value)} /></label>
             <div className="modal-diff">
-              {changes.map(c => <Diff key={c.path} path={c.path + (c.delete ? ' (deleted)' : '')} before={before ?? ''} after={c.delete ? '' : c.content ?? ''} />)}
+              {changes.map(c => <Diff key={c.path} path={c.path + (c.delete ? ' (deleted)' : '')} before={c.before ?? (changes.length === 1 ? before ?? '' : '')} after={c.delete ? '' : c.content ?? ''} />)}
             </div>
             {state === 'error' && <div className="err-line"><IconWarn width={15} /> {err}</div>}
             <div className="modal-actions">
@@ -379,11 +456,15 @@ export function StageModal({ title: t0, body: b0, changes, before, demo, onClose
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
-function LBConfig({ spec, set, snap, issues }: { spec: Spec; set: <K extends keyof Spec>(k: K, v: Spec[K]) => void; snap: Snapshot; issues: Issue[] }) {
+function LBConfig({ spec, set, snap, issues, inet, inetIssues, lbIP: liveIP, onInet }: {
+  spec: Spec; set: <K extends keyof Spec>(k: K, v: Spec[K]) => void; snap: Snapshot; issues: Issue[]
+  inet: InetRow[] | null; inetIssues: string[]; lbIP: string; onInet: (key: string, v: Partial<{ on: boolean; wan: string }>) => void
+}) {
   const pools = snap.pools ?? []
   const used = usedAddresses(snap.services ?? [])
   const pool = pools.find(p => p.name === spec.lb.pool) ?? pools[0]
@@ -436,7 +517,26 @@ function LBConfig({ spec, set, snap, issues }: { spec: Spec; set: <K extends key
         <div><b>Keep client IPs</b><span>externalTrafficPolicy: Local. Only nodes running the app announce the address.</span></div>
       </label>
       {issues.map((x, i) => <IssueLine key={i} i={x} />)}
-      {fwd.length > 0 && (
+      {inet && inet.length > 0 && (
+        <div className="inet">
+          <div className="sub-head">From the internet <span>router port forwards, in the same pull request</span></div>
+          {inet.map(r => (
+            <div key={r.key} className={`inet-row ${r.on ? 'on' : ''}`}>
+              <Toggle on={r.on} onChange={v => { if (!(r.existing && !r.file)) onInet(r.key, { on: v }) }} />
+              <span className="mono">{r.label} · {r.port}/{r.proto.toLowerCase()}</span>
+              {r.on && <>
+                <span className="dim small">WAN</span>
+                <input className="w-num" value={r.wan} disabled={!!r.existing && !r.file} onChange={e => onInet(r.key, { wan: e.target.value.trim() })} />
+                <span className="arrow">⟶</span>
+                <span className="mono dim">{liveIP || 'pick an address'}:{r.port}</span>
+              </>}
+              {r.existing && <em className="dim small">{r.file ? 'forwarded' : 'forwarded · kept elsewhere in git'}</em>}
+            </div>
+          ))}
+          {inetIssues.map(i => <div key={i} className="issue error">✕ {i}</div>)}
+        </div>
+      )}
+      {!inet && fwd.length > 0 && (
         <div className="callout">
           <div className="callout-head">Router port forwards <span>only if you want it reachable from the internet</span></div>
           {fwd.map((f, i) => (

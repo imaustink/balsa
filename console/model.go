@@ -43,6 +43,10 @@ type Repo struct {
 	AppsPath string `json:"appsPath"`
 	// Writable: a token is configured, so the console can stage PRs.
 	Writable bool `json:"writable"`
+	// Where the console writes router port forwards, one file each, when
+	// the router's forwards are kept in the cluster
+	// (BALSA_ROUTER_FORWARDS_PATH). Empty: it doesn't.
+	ForwardsPath string `json:"forwardsPath,omitempty"`
 }
 
 type Resource struct {
@@ -182,10 +186,22 @@ type Router struct {
 	Version  string    `json:"version,omitempty"`
 	Ready    bool      `json:"ready"`
 	Forwards []Forward `json:"forwards"`
+	// What a new forward looks like: the settings the existing ones share
+	// (the controller they belong to, the WAN interface, ...).
+	Template *ForwardTemplate `json:"template,omitempty"`
+}
+
+type ForwardTemplate struct {
+	APIVersion string         `json:"apiVersion"`
+	Kind       string         `json:"kind"`
+	Namespace  string         `json:"namespace,omitempty"`
+	Spec       map[string]any `json:"spec"`
 }
 
 // Forward is a port forward from the internet to the LAN.
 type Forward struct {
+	ID          string `json:"id"` // the object's name
+	Namespace   string `json:"namespace,omitempty"`
 	Name        string `json:"name"`
 	Protocol    string `json:"protocol"` // tcp, udp, tcp_udp
 	WANPort     string `json:"wanPort"`
@@ -238,7 +254,9 @@ type FileChange struct {
 type RepoState struct {
 	Apps      []AppFile  `json:"apps"`
 	Proposals []Proposal `json:"proposals"`
-	Error     string     `json:"error,omitempty"`
+	// The port forward files the console wrote (in Repo.ForwardsPath).
+	Forwards []AppFile `json:"forwards"`
+	Error    string    `json:"error,omitempty"`
 }
 
 type ProposeRequest struct {
