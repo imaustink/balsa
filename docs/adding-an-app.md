@@ -124,7 +124,11 @@ replaced.
   - the app brings its own `/oauth2` route to oauth2-proxy (an Ingress in the
     oauth2-proxy namespace, for its host only);
   - Pocket ID accepts the sign-in through the oauth2-proxy client's wildcard
-    callback, `https://*.<domain>/oauth2/callback`.
+    callback, `https://*.<domain>/oauth2/callback`;
+  - the app gets a tile on Pocket ID's apps page: a client of its own,
+    `<name>-tile`, with no secret, only a link. `proxy.tile.name` names it,
+    `proxy.tile.groups` says who sees it (default `homelab-admins`, the group
+    oauth2-proxy lets through), `proxy.tile.enabled: false` leaves it out.
 
   Sessions are per host: signing in to one app doesn't hand a cookie to every
   other name under your domain. The wildcard matches one level only, so the

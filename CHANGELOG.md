@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.10.4
+
+On the apps page.
+
+- **app interface: a Pocket ID tile for `sso: proxy` apps.** Pocket ID's apps
+  page lists clients, and apps behind oauth2-proxy share its one client, so
+  they weren't there (the console included). Each now gets a client of its
+  own, `<name>-tile`, that is only a link: no secret, its callback the app's
+  own. `proxy.tile` names it, says who sees it (default `homelab-admins`), or
+  turns it off. The console's is "balsa console".
+
 ## v0.10.3
 
 Requests you can count.
