@@ -87,7 +87,7 @@ Requires argocd, external-secrets and oauth2-proxy.
 
 It serves `https://console.<domain>`, LAN-only and behind the SSO proxy (only
 members of oauth2-proxy's allowed group). The signed-in user is named in each
-pull request.
+pull request. Pocket ID's apps page has a tile for it, "balsa console".
 
 ## Settings
 

@@ -23,6 +23,8 @@ apps:
       host: console
       exposure: lan
       sso: proxy
+      proxy:
+        tile: { name: balsa console }
       env:
         BALSA_DOMAIN: {{ .Values.domain | quote }}
         BALSA_REPO_URL: {{ $repo.repoURL | quote }}
