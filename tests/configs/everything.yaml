@@ -34,6 +34,7 @@ components:
       kube-vip:
         values: { address: 192.0.2.5 }
   ntfy: { enabled: true }
+  coredns: { enabled: true }
   blocky:
     enabled: true
     apps:

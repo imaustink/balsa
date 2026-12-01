@@ -44,6 +44,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [external-secrets](components/external-secrets/) | Secrets from the secret store into Kubernetes | on |
 | [vault](components/vault/) | The secret store: Vault, run by the Bank-Vaults operator, snapshots to S3 | on |
 | [traefik](components/traefik/) | Configures k3s's bundled Traefik: HTTPS redirect, LAN-only middleware | on |
+| [coredns](components/coredns/) | Keeps k3s's bundled CoreDNS at 2+ replicas, with a PodDisruptionBudget | off |
 | [metallb](components/metallb/) | LoadBalancer IPs on bare metal (L2 or BGP) | on |
 | [longhorn](components/longhorn/) | Replicated block storage, backups to S3 | on |
 | [cloudnative-pg](components/cloudnative-pg/) | Postgres for apps, backups to S3 (Barman Cloud plugin) | on |

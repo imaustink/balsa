@@ -1,0 +1,10 @@
+description: Keeps k3s's bundled CoreDNS at 2+ replicas (a HorizontalPodAutoscaler) with a PodDisruptionBudget.
+enabled: false
+apps:
+  coredns-config:
+    namespace: kube-system
+    path: components/coredns/config
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }

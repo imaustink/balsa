@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.20.0
+
+k3s's CoreDNS no longer runs as a single pod.
+
+- **New component: `coredns`** (off by default;
+  `components.coredns.enabled: true`). A HorizontalPodAutoscaler keeps k3s's
+  bundled CoreDNS at 2 to 3 replicas, and a PodDisruptionBudget keeps a
+  drain from taking more than one. With one replica, losing or draining its
+  node stopped in-cluster DNS. It doesn't replace k3s's CoreDNS: k3s's
+  manifest never sets `replicas`, and k3s re-applying it at start leaves the
+  count alone, so the autoscaler owns it. k3s's manifest already spreads the
+  pods one per node.
+- Nothing changes unless you enable it.
+
 ## v0.19.0
 
 The platform's pods outrank tenant apps when memory or nodes run short.
