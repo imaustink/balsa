@@ -12,8 +12,17 @@ apps:
     values: |
       {{- $repos := dig "tenants" "apps" "tenants" "values" "repos" list (.Values.components | default dict) }}
       {{- $repo := first $repos | default (dict "repoURL" .Values.config.repoURL "targetRevision" .Values.config.targetRevision "path" "apps") }}
+      {{- /* With blocky: its DNS page. It asks Blocky for live answers, and
+             edits Blocky's values file when that's in the repo it opens
+             pull requests on (the config repo): the user's valueFiles' first,
+             or <config.path>/blocky/values.yaml. */}}
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $blocky := include "balsa.enabled" (dict "root" . "name" "blocky" "entry" (index $cat "blocky" | default dict)) }}
+      {{- $blockyUser := dig "blocky" "apps" "blocky" dict (.Values.components | default dict) }}
+      {{- $blockyFile := first ($blockyUser.valueFiles | default list) | default (printf "%s/blocky/values.yaml" (trimSuffix "/" .Values.config.path)) }}
+      {{- $sameRepo := eq (trimSuffix ".git" $repo.repoURL) (trimSuffix ".git" .Values.config.repoURL) }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.3.0
+      image: ghcr.io/imaustink/balsa-console:0.4.0
       port: 8080
       health:
         path: /healthz
@@ -39,6 +48,12 @@ apps:
         BALSA_ARGOCD_URL: {{ printf "https://argocd.%s" .Values.domain | quote }}
         {{- with (.Values.network | default dict).lanCIDRs }}
         BALSA_LAN_CIDRS: {{ join "," . | quote }}
+        {{- end }}
+        {{- if $blocky }}
+        BALSA_DNS_SERVER: blocky.blocky-system.svc.cluster.local:53
+        {{- if $sameRepo }}
+        BALSA_DNS_FILE: {{ $blockyFile | quote }}
+        {{- end }}
         {{- end }}
       # A GitHub App (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY) or a token
       # (GITHUB_TOKEN) that may push branches and open pull requests on the

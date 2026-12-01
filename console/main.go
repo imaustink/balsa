@@ -18,6 +18,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 //go:embed all:web/dist
@@ -35,6 +37,7 @@ type server struct {
 	lan    []string
 	argo   string
 	auth   *auth
+	dns    Resolver // nil: no DNS server to ask
 
 	mu   sync.RWMutex
 	snap *Snapshot
@@ -83,8 +86,9 @@ func main() {
 			URL:      env("BALSA_REPO_URL", ""),
 			Branch:   env("BALSA_REPO_BRANCH", "main"),
 			AppsPath: strings.Trim(env("BALSA_APPS_PATH", "apps"), "/"),
-			// Only with the forwards themselves to read.
-			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "") != ""],
+			// Only with the forwards or the firewall policies themselves to read.
+			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "")+env("BALSA_ROUTER_POLICIES", "") != ""],
+			DNSFile:      strings.Trim(env("BALSA_DNS_FILE", ""), "/"),
 		},
 	}
 	a, err := authFromEnv()
@@ -107,7 +111,8 @@ func main() {
 		d := newDemo()
 		s.src, s.git = d, d
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
-		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath}
+		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile}
+		s.dns = d
 		log.Info("demo mode: a pretend cluster and repo")
 	} else {
 		k, err := newKube(*kubeconfig, env("BALSA_ARGOCD_NAMESPACE", "argocd"))
@@ -115,14 +120,29 @@ func main() {
 			log.Error("kubernetes", "err", err)
 			os.Exit(1)
 		}
-		if k.forwards, err = parseGVR(os.Getenv("BALSA_ROUTER_FORWARDS")); err == nil {
-			k.controller, err = parseGVR(os.Getenv("BALSA_ROUTER"))
+		for _, g := range []struct {
+			to  **schema.GroupVersionResource
+			env string
+		}{
+			{&k.forwards, "BALSA_ROUTER_FORWARDS"}, {&k.controller, "BALSA_ROUTER"},
+			{&k.policies, "BALSA_ROUTER_POLICIES"}, {&k.zones, "BALSA_ROUTER_ZONES"}, {&k.networks, "BALSA_ROUTER_NETWORKS"},
+		} {
+			if *g.to, err = parseGVR(os.Getenv(g.env)); err != nil {
+				break
+			}
 		}
 		if err != nil {
 			log.Error("router", "err", err)
 			os.Exit(1)
 		}
 		s.src = k
+		if v := env("BALSA_DNS_SERVER", ""); v != "" {
+			pub := env("BALSA_DNS_PUBLIC", "1.1.1.1")
+			if pub == "none" {
+				pub = ""
+			}
+			s.dns = newNetResolver(v, pub)
+		}
 		if s.repo.URL != "" {
 			auth, err := githubAuth()
 			if err != nil {
@@ -134,7 +154,7 @@ func main() {
 				log.Error("config repo", "err", err)
 				os.Exit(1)
 			}
-			gh.forwardsPath = s.repo.ForwardsPath
+			gh.forwardsPath, gh.dnsFile = s.repo.ForwardsPath, s.repo.DNSFile
 			s.git, s.repo.Writable = gh, gh.Writable()
 		}
 	}
@@ -155,6 +175,7 @@ func main() {
 	mux.HandleFunc("GET /api/snapshot", s.handleSnapshot)
 	mux.HandleFunc("GET /api/repo", s.handleRepo)
 	mux.HandleFunc("POST /api/proposals", s.handlePropose)
+	mux.HandleFunc("GET /api/dns", s.handleDNS)
 	mux.Handle("/", spa(web))
 
 	srv := &http.Server{Addr: *listen, Handler: secure(s.auth.wrap(mux)), ReadHeaderTimeout: 10 * time.Second}
@@ -260,7 +281,7 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
 		return
 	}
-	if err := validateChanges(&req, s.repo.AppsPath, s.forwardRules()); err != nil {
+	if err := validateChanges(&req, s.rules()); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
@@ -274,20 +295,27 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, res)
 }
 
-// forwardRules: port forward files may be written if a folder is set for
-// them and the router's forwards are known (their kind comes from the
-// cluster).
-func (s *server) forwardRules() *ForwardRules {
+// rules: what a proposal may change. Router objects may be written if a
+// folder is set for them and the router's objects of that kind are known
+// (their kind and shape come from the cluster).
+func (s *server) rules() Rules {
+	r := Rules{AppsPath: s.repo.AppsPath, DNSFile: s.repo.DNSFile}
 	if s.repo.ForwardsPath == "" {
-		return nil
+		return r
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.snap == nil || s.snap.Router == nil || s.snap.Router.Template == nil {
-		return nil
+	if s.snap == nil || s.snap.Router == nil {
+		return r
 	}
-	t := s.snap.Router.Template
-	return &ForwardRules{Path: s.repo.ForwardsPath, APIVersion: t.APIVersion, Kind: t.Kind}
+	r.RouterPath = s.repo.ForwardsPath
+	if t := s.snap.Router.Template; t != nil {
+		r.RouterKinds = append(r.RouterKinds, RouterKind{Prefix: ForwardPrefix, APIVersion: t.APIVersion, Kind: t.Kind})
+	}
+	if fw := s.snap.Router.Firewall; fw != nil && fw.Template != nil {
+		r.RouterKinds = append(r.RouterKinds, RouterKind{Prefix: PolicyPrefix, APIVersion: fw.Template.APIVersion, Kind: fw.Template.Kind})
+	}
+	return r
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

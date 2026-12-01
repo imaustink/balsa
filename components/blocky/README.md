@@ -117,6 +117,10 @@ config:
 
 Large lists are held in memory: raise `resources.limits.memory` with them.
 
+With the [console](../console/) enabled, its DNS page edits the local
+records, split horizon and conditional forwarding in this values file, by pull
+request, and shows what Blocky answers for each name.
+
 To log queries, set `config.queryLog` (for example `type: postgresql` with a
 `target`). Every query is then a row, so keep it off slow or wear-sensitive
 disks and set `logRetentionDays`.

@@ -63,6 +63,19 @@ func fakeGitHub(t *testing.T) (*httptest.Server, *[]string, map[string]any) {
 			})
 		case r.Method == "GET" && p == "/pulls/7/files":
 			reply([]map[string]string{{"filename": "apps/api.yaml", "status": "added"}, {"filename": "apps/old.yaml", "status": "removed"}})
+		case r.Method == "GET" && p == "/contents/router":
+			reply([]map[string]string{
+				{"type": "file", "name": "030-port-forwards.yaml", "path": "router/030-port-forwards.yaml", "sha": "r1"},
+				{"type": "file", "name": "portforward-game.yaml", "path": "router/portforward-game.yaml", "sha": "r2"},
+				{"type": "file", "name": "firewall-lan-to-nas.yaml", "path": "router/firewall-lan-to-nas.yaml", "sha": "r3"},
+			})
+		case r.Method == "GET" && (p == "/contents/router/portforward-game.yaml" || p == "/contents/router/firewall-lan-to-nas.yaml"):
+			reply(map[string]string{"content": b64("kind: X\n"), "encoding": "base64"})
+		case r.Method == "GET" && p == "/contents/balsa/blocky/values.yaml":
+			reply(map[string]string{"sha": "d1", "content": b64("config: {}\n"), "encoding": "base64"})
+		case r.Method == "GET" && p == "/contents/other/blocky/values.yaml":
+			w.WriteHeader(404)
+			reply(map[string]string{"message": "Not Found"})
 		case r.Method == "GET" && p == "/commits/h7/status":
 			reply(map[string]any{"state": "success", "total_count": 1})
 		default:
@@ -138,6 +151,37 @@ func TestGitHubState(t *testing.T) {
 	ch := st.Proposals[0].Changes
 	if len(ch) != 2 || ch[0].Content != "name: api\nimage: api:2\n" || !ch[1].Delete {
 		t.Fatalf("changes: %+v", ch)
+	}
+	if st.DNS != nil || len(st.Policies) != 0 {
+		t.Fatalf("no DNS file or router folder set, but: %+v %+v", st.DNS, st.Policies)
+	}
+}
+
+// The router folder: the console's forwards and policies, apart; and
+// Blocky's values file, which may not exist yet.
+func TestGitHubStateRouterAndDNS(t *testing.T) {
+	srv, _, _ := fakeGitHub(t)
+	g, _ := newGitHub("https://github.com/you/homelab", "main", "apps", staticToken("tok"), srv.URL)
+	g.forwardsPath, g.dnsFile = "router", "balsa/blocky/values.yaml"
+	st, err := g.State(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Forwards) != 1 || st.Forwards[0].Name != "game" || len(st.Policies) != 1 || st.Policies[0].Name != "lan-to-nas" {
+		t.Fatalf("forwards %+v, policies %+v", st.Forwards, st.Policies)
+	}
+	if st.DNS == nil || st.DNS.SHA != "d1" || st.DNS.Content != "config: {}\n" || st.DNS.Path != "balsa/blocky/values.yaml" {
+		t.Fatalf("dns: %+v", st.DNS)
+	}
+
+	g2, _ := newGitHub("https://github.com/you/homelab", "main", "apps", staticToken("tok"), srv.URL)
+	g2.dnsFile = "other/blocky/values.yaml"
+	st, err = g2.State(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DNS == nil || st.DNS.SHA != "" || st.DNS.Content != "" {
+		t.Fatalf("missing dns file: %+v", st.DNS)
 	}
 }
 

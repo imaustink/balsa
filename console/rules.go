@@ -1,0 +1,186 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"sigs.k8s.io/yaml"
+)
+
+// File name prefixes of the router objects the console writes, one per
+// file: port forwards and firewall policies.
+const (
+	ForwardPrefix = "portforward-"
+	PolicyPrefix  = "firewall-"
+)
+
+// RouterKind is a kind of router object the console may write:
+// <folder>/<prefix><name>.yaml, holding one object of that kind.
+type RouterKind struct {
+	Prefix, APIVersion, Kind string
+}
+
+// Rules say which files a proposal may change.
+type Rules struct {
+	// One YAML file per tenant app.
+	AppsPath string
+	// Router objects, if the console knows the router's (their kind comes
+	// from the cluster).
+	RouterPath  string
+	RouterKinds []RouterKind
+	// Blocky's values file, if the console edits DNS.
+	DNSFile string
+}
+
+func (rk RouterKind) check(c FileChange, clean string) error {
+	name := strings.TrimSuffix(strings.TrimPrefix(path.Base(clean), rk.Prefix), ".yaml")
+	if !dnsLabel.MatchString(name) {
+		return fmt.Errorf("%s: the file name must be %s<name>.yaml, a DNS label", c.Path, rk.Prefix)
+	}
+	if c.Delete {
+		return nil
+	}
+	if len(c.Content) > 64<<10 {
+		return fmt.Errorf("%s: too big", c.Path)
+	}
+	// One document: a "---" may only come before the object starts.
+	started := false
+	for _, line := range strings.Split(c.Content, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "---" && started {
+			return fmt.Errorf("%s: one object per file", c.Path)
+		}
+		started = started || t != "" && t != "---" && !strings.HasPrefix(t, "#")
+	}
+	var doc struct {
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Metadata   struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal([]byte(c.Content), &doc); err != nil {
+		return fmt.Errorf("%s: not YAML: %v", c.Path, err)
+	}
+	if doc.APIVersion != rk.APIVersion || doc.Kind != rk.Kind {
+		return fmt.Errorf("%s: only %s %s objects", c.Path, rk.APIVersion, rk.Kind)
+	}
+	if doc.Metadata.Name != name {
+		return fmt.Errorf("%s: metadata.name must be %q, from the file's name", c.Path, name)
+	}
+	return nil
+}
+
+// checkDNS: Blocky's values file stays a values file: a YAML map, whose
+// config (Blocky's own) is a map too. It's never deleted.
+func checkDNS(c FileChange) error {
+	if c.Delete {
+		return fmt.Errorf("%s: Blocky's values can be changed, not deleted", c.Path)
+	}
+	if len(c.Content) > 256<<10 {
+		return fmt.Errorf("%s: too big", c.Path)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(c.Content), &doc); err != nil {
+		return fmt.Errorf("%s: not YAML: %v", c.Path, err)
+	}
+	if cfg, ok := doc["config"]; ok && cfg != nil {
+		if _, isMap := cfg.(map[string]any); !isMap {
+			return fmt.Errorf("%s: config must be a map (Blocky's config)", c.Path)
+		}
+	}
+	return nil
+}
+
+// validateChanges keeps proposals to the apps folder (one YAML file per app,
+// named after the app), to router objects the console writes (one per file,
+// in their folder), and to Blocky's values file.
+func validateChanges(req *ProposeRequest, r Rules) error {
+	req.Title = strings.TrimSpace(req.Title)
+	if req.Title == "" {
+		return errors.New("a title is required")
+	}
+	if len(req.Changes) == 0 {
+		return errors.New("nothing to change")
+	}
+	appsPath := strings.Trim(r.AppsPath, "/")
+	seen := map[string]bool{}
+	for _, c := range req.Changes {
+		clean := path.Clean(c.Path)
+		if seen[clean] {
+			return fmt.Errorf("%s: changed twice", c.Path)
+		}
+		seen[clean] = true
+		if r.DNSFile != "" && clean == c.Path && clean == r.DNSFile {
+			if err := checkDNS(c); err != nil {
+				return err
+			}
+			continue
+		}
+		if r.RouterPath != "" && clean == c.Path && path.Dir(clean) == r.RouterPath && r.RouterPath != appsPath {
+			var kind *RouterKind
+			for i, k := range r.RouterKinds {
+				if strings.HasPrefix(path.Base(clean), k.Prefix) && strings.HasSuffix(clean, ".yaml") {
+					kind = &r.RouterKinds[i]
+				}
+			}
+			if kind == nil {
+				var names []string
+				for _, k := range r.RouterKinds {
+					names = append(names, k.Prefix+"<name>.yaml")
+				}
+				return fmt.Errorf("%s: in %s the console only writes %s", c.Path, r.RouterPath, strings.Join(names, ", "))
+			}
+			if err := kind.check(c, clean); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := checkApp(c, clean, appsPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkApp(c FileChange, clean, appsPath string) error {
+	if clean != c.Path || path.Dir(clean) != appsPath || !strings.HasSuffix(clean, ".yaml") {
+		return fmt.Errorf("%s: only %s/<name>.yaml files can be changed", c.Path, appsPath)
+	}
+	name := strings.TrimSuffix(path.Base(clean), ".yaml")
+	if !dnsLabel.MatchString(name) {
+		return fmt.Errorf("%s: the file name must be the app's name, a DNS label", c.Path)
+	}
+	if !c.Delete && strings.TrimSpace(c.Content) == "" {
+		return fmt.Errorf("%s: empty file", c.Path)
+	}
+	if len(c.Content) > 256<<10 {
+		return fmt.Errorf("%s: too big", c.Path)
+	}
+	if c.Delete {
+		return nil
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(c.Content), &doc); err != nil {
+		return fmt.Errorf("%s: not YAML: %v", c.Path, err)
+	}
+	if doc["name"] != name {
+		return fmt.Errorf("%s: name must be %q, the file's name", c.Path, name)
+	}
+	// An app file either brings its own chart or manifests, or describes
+	// a container through the app interface, which needs an image.
+	byo := false
+	for _, k := range []string{"chart", "manifests", "source", "sources"} {
+		_, has := doc[k]
+		byo = byo || has
+	}
+	if img, _ := doc["image"].(string); img == "" && !byo {
+		return fmt.Errorf("%s: image is required", c.Path)
+	}
+	if _, ok := doc["path"]; ok {
+		return fmt.Errorf("%s: a top-level path key clashes with Argo CD's file generator", c.Path)
+	}
+	return nil
+}

@@ -6,18 +6,30 @@ import { CommandPalette, type Command } from './ui/CommandPalette'
 import { Inspector } from './ui/Inspector'
 import { RouterPanel } from './ui/RouterPanel'
 import { forwardFile, forwardsTo } from './lib/forwards'
-import { IconApps, IconForge, IconGrid, IconPlus, IconSearch, IconStaged, IconWarn } from './ui/icons'
+import { IconApps, IconDNS, IconForge, IconGrid, IconPlus, IconSearch, IconShield, IconStaged, IconWarn } from './ui/icons'
 import { Apps } from './views/Apps'
+import { DNS } from './views/DNS'
+import { Firewall } from './views/Firewall'
 import { Grid } from './views/Grid'
 import { Staged } from './views/Staged'
 
-type Route = { view: 'grid' | 'apps' | 'forge' | 'staged'; arg?: string; section?: string }
+type View = 'grid' | 'apps' | 'forge' | 'dns' | 'firewall' | 'staged'
+type Route = { view: View; arg?: string; section?: string }
+
+const VIEWS = [
+  ['grid', IconGrid, 'Grid'],
+  ['apps', IconApps, 'Apps'],
+  ['forge', IconForge, 'Forge'],
+  ['dns', IconDNS, 'DNS'],
+  ['firewall', IconShield, 'Firewall'],
+  ['staged', IconStaged, 'Staged'],
+] as const
 
 function readRoute(): Route {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?')
   const [view, arg] = path.split('/')
   const section = new URLSearchParams(query ?? '').get('s') ?? undefined
-  if (view === 'apps' || view === 'forge' || view === 'staged') return { view, arg, section }
+  if (VIEWS.some(([v]) => v === view) && view !== 'grid') return { view: view as View, arg, section }
   return { view: 'grid' }
 }
 
@@ -62,6 +74,8 @@ export default function App() {
   const commands: Command[] = useMemo(() => [
     { id: 'v-grid', group: 'Views', label: 'Grid', hint: 'the cluster, isometric', run: () => go('#/grid') },
     { id: 'v-apps', group: 'Views', label: 'Apps', hint: 'inventory', run: () => go('#/apps') },
+    { id: 'v-dns', group: 'Views', label: 'DNS', hint: 'local records, split horizon, forwarding', run: () => go('#/dns') },
+    { id: 'v-firewall', group: 'Views', label: 'Firewall', hint: 'zones, policies, check a connection', run: () => go('#/firewall') },
     { id: 'v-staged', group: 'Views', label: 'Staged changes', hint: 'open pull requests', run: () => go('#/staged') },
     { id: 'a-new', group: 'Actions', label: 'Provision a new app', hint: 'forge', run: () => go('#/forge') },
     { id: 'a-router', group: 'Actions', label: 'Router port forwards', hint: 'see, add, remove', run: () => { go('#/grid'); setFocusRaw(null); setRouterOpen(true) } },
@@ -83,12 +97,7 @@ export default function App() {
         <a className="logo" href="#/grid" title="balsa console">
           <svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M16 9 22 12.5v7L16 23l-6-3.5v-7z" fill="currentColor" /></svg>
         </a>
-        {([
-          ['grid', IconGrid, 'Grid'],
-          ['apps', IconApps, 'Apps'],
-          ['forge', IconForge, 'Forge'],
-          ['staged', IconStaged, 'Staged'],
-        ] as const).map(([v, Icon, label]) => (
+        {VIEWS.map(([v, Icon, label]) => (
           <a key={v} href={`#/${v}`} className={`rail-item ${route.view === v ? 'on' : ''}`} title={label}>
             <Icon />
             <span>{label}</span>
@@ -103,7 +112,7 @@ export default function App() {
         <div className="crumbs">
           <span className="brand">BALSA<em>//</em>CONSOLE</span>
           <span className="sep">/</span>
-          <span className="where">{{ grid: 'grid', apps: 'apps', forge: editing ? `forge / ${editing.name}` : 'forge', staged: 'staged' }[route.view]}</span>
+          <span className="where">{{ grid: 'grid', apps: 'apps', forge: editing ? `forge / ${editing.name}` : 'forge', dns: 'dns', firewall: 'firewall', staged: 'staged' }[route.view]}</span>
         </div>
         <span className="grow" />
         {snap?.warnings?.length ? <span className="warn-chip" title={snap.warnings.join('\n')}><IconWarn width={14} /> {snap.warnings.length}</span> : null}
@@ -127,6 +136,8 @@ export default function App() {
           <Forge key={route.arg ?? 'new'} snap={snap} files={files} repo={repo} editing={editing} focusSection={route.section}
             takenNames={taken} onStaged={refresh} onDone={() => { /* the modal shows the result */ }} />
         ))}
+        {snap && route.view === 'dns' && <DNS snap={snap} repo={repo} onStaged={refresh} />}
+        {snap && route.view === 'firewall' && <Firewall snap={snap} repo={repo} onStaged={refresh} />}
         {snap && route.view === 'staged' && <Staged snap={snap} repo={repo} />}
 
         {routerOpen && !unit && snap && route.view === 'grid' && (
@@ -141,12 +152,7 @@ export default function App() {
 
       {/* phones: the rail, as a tab bar */}
       <nav className="tabbar">
-        {([
-          ['grid', IconGrid, 'Grid'],
-          ['apps', IconApps, 'Apps'],
-          ['forge', IconForge, 'Forge'],
-          ['staged', IconStaged, 'Staged'],
-        ] as const).map(([v, Icon, label]) => (
+        {VIEWS.map(([v, Icon, label]) => (
           <a key={v} href={`#/${v}`} className={route.view === v ? 'on' : ''}>
             <Icon width={20} />
             <span>{label}</span>

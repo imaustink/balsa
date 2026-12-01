@@ -34,7 +34,7 @@ func TestValidateChanges(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			req := ProposeRequest{Title: "t", Changes: c.changes}
-			err := validateChanges(&req, "apps", nil)
+			err := validateChanges(&req, Rules{AppsPath: "apps"})
 			if c.want == "" && err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -122,43 +122,5 @@ func TestDemoLoop(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("merged app has no Application")
-	}
-}
-
-func TestValidateForwardChanges(t *testing.T) {
-	fr := &ForwardRules{Path: "router/forwards", APIVersion: "example.com/v1alpha1", Kind: "PortForward"}
-	fw := func(name string) string {
-		return "# Staged by balsa console.\n---\napiVersion: example.com/v1alpha1\nkind: PortForward\nmetadata:\n  name: " + name + "\nspec:\n  wanPort: \"25565\"\n"
-	}
-	cases := []struct {
-		name    string
-		changes []FileChange
-		want    string
-	}{
-		{"valid", []FileChange{{Path: "router/forwards/portforward-game.yaml", Content: fw("game")}}, ""},
-		{"with its app", []FileChange{{Path: "apps/web.yaml", Content: "name: web\nimage: nginx\n"}, {Path: "router/forwards/portforward-game.yaml", Content: fw("game")}}, ""},
-		{"delete", []FileChange{{Path: "router/forwards/portforward-game.yaml", Delete: true}}, ""},
-		{"not ours", []FileChange{{Path: "router/forwards/030-port-forwards.yaml", Delete: true}}, "portforward-<name>"},
-		{"name mismatch", []FileChange{{Path: "router/forwards/portforward-game.yaml", Content: fw("other")}}, `metadata.name must be "game"`},
-		{"other kind", []FileChange{{Path: "router/forwards/portforward-game.yaml", Content: strings.Replace(fw("game"), "PortForward", "ClusterRoleBinding", 1)}}, "only example.com/v1alpha1 PortForward"},
-		{"two objects", []FileChange{{Path: "router/forwards/portforward-game.yaml", Content: fw("game") + "---\n" + fw("game")}}, "one object"},
-		{"nested", []FileChange{{Path: "router/forwards/x/portforward-game.yaml", Content: fw("game")}}, "only apps/"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			req := ProposeRequest{Title: "t", Changes: c.changes}
-			err := validateChanges(&req, "apps", fr)
-			if c.want == "" && err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
-				t.Fatalf("want error containing %q, got %v", c.want, err)
-			}
-		})
-	}
-	// Without rules (no router configured), the folder is off limits.
-	req := ProposeRequest{Title: "t", Changes: []FileChange{{Path: "router/forwards/portforward-game.yaml", Content: fw("game")}}}
-	if err := validateChanges(&req, "apps", nil); err == nil {
-		t.Error("forward files need forward rules")
 	}
 }

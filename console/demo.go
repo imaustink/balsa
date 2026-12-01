@@ -26,6 +26,8 @@ type Demo struct {
 	nextPR    int
 	lbs       map[string]string  // app -> assigned address
 	forwards  map[string]AppFile // port forward files, by forward name
+	policies  map[string]AppFile // firewall policy files, by policy name
+	dns       AppFile            // Blocky's values file
 }
 
 type demoApp struct {
@@ -184,8 +186,10 @@ resources:
 }
 
 func newDemo() *Demo {
-	d := &Demo{start: time.Now(), apps: map[string]*demoApp{}, nextPR: 41, lbs: map[string]string{"traefik": "192.0.2.200"}, forwards: map[string]AppFile{}}
+	d := &Demo{start: time.Now(), apps: map[string]*demoApp{}, nextPR: 41, lbs: map[string]string{"traefik": "192.0.2.200", "blocky": "192.0.2.207"}, forwards: map[string]AppFile{}, policies: map[string]AppFile{}}
 	d.setForward("minecraft-java", demoMinecraftForward)
+	d.setPolicy("guest-to-printer", demoGuestPolicy)
+	d.setDNS(demoDNSValues)
 	for name, content := range demoAppFiles {
 		d.setApp(name, content, d.start.Add(-72*time.Hour))
 	}
@@ -236,6 +240,19 @@ func (d *Demo) tick(now time.Time) {
 			continue
 		}
 		for _, c := range p.Changes {
+			if c.Path == demoDNSFile {
+				d.setDNS(c.Content)
+				continue
+			}
+			if pol, ok := strings.CutPrefix(c.Path, demoForwardsPath+"/"+PolicyPrefix); ok {
+				name := strings.TrimSuffix(pol, ".yaml")
+				if c.Delete {
+					delete(d.policies, name)
+				} else {
+					d.setPolicy(name, c.Content)
+				}
+				continue
+			}
 			if fw, ok := strings.CutPrefix(c.Path, demoForwardsPath+"/"+ForwardPrefix); ok {
 				name := strings.TrimSuffix(fw, ".yaml")
 				if c.Delete {
@@ -261,10 +278,15 @@ func (d *Demo) State(ctx context.Context) (*RepoState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.tick(time.Now())
-	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}}
+	dns := d.dns
+	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}, Policies: []AppFile{}, DNS: &dns}
 	for _, f := range d.forwards {
 		st.Forwards = append(st.Forwards, f)
 	}
+	for _, f := range d.policies {
+		st.Policies = append(st.Policies, f)
+	}
+	sort.Slice(st.Policies, func(i, j int) bool { return st.Policies[i].Name < st.Policies[j].Name })
 	sort.Slice(st.Forwards, func(i, j int) bool { return st.Forwards[i].Name < st.Forwards[j].Name })
 	for _, a := range d.apps {
 		st.Apps = append(st.Apps, a.file)
@@ -365,6 +387,7 @@ var demoPlatform = []demoWorkload{
 	{"monitoring", "kps-operator", "monitoring", 1, 4, 45 * mi, "quay.io/prometheus-operator/prometheus-operator:v0.86.1"},
 	{"monitoring", "node-exporter", "monitoring", 0, 6, 18 * mi, "quay.io/prometheus/node-exporter:v1.10.2"},
 	{"kured", "kured", "kured", 0, 1, 12 * mi, "ghcr.io/kubereboot/kured:1.20.0"},
+	{"blocky-system", "blocky", "blocky", 2, 3, 40 * mi, "ghcr.io/0xerr0r/blocky:v0.37.0"},
 }
 
 var demoPlatformApps = []struct{ name, component, ns string }{
@@ -389,6 +412,7 @@ var demoPlatformApps = []struct{ name, component, ns string }{
 	{"kube-prometheus-stack", "monitoring", "monitoring"},
 	{"monitoring-config", "monitoring", "monitoring"},
 	{"kured", "kured", "kured"},
+	{"blocky", "blocky", "blocky-system"},
 	{"tenants", "tenants", "argocd"},
 }
 
@@ -520,6 +544,9 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 		// The same Traefik on a second address, the one the router forwards to.
 		Service{Namespace: "kube-system", Name: "traefik-wan", Type: "LoadBalancer", ClusterIP: "10.43.12.89", Addresses: []string{"192.0.2.4"},
 			Ports: []Port{{Name: "web", Port: 80, Protocol: "TCP", NodePort: 32080}, {Name: "websecure", Port: 443, Protocol: "TCP", NodePort: 32443}}},
+		// The LAN's DNS, on a fixed address that DHCP hands out.
+		Service{Namespace: "blocky-system", Name: "blocky-lb", Type: "LoadBalancer", ClusterIP: "10.43.20.53", Addresses: []string{"192.0.2.207"},
+			Ports: []Port{{Name: "dns", Port: 53, Protocol: "UDP"}, {Name: "dns-tcp", Port: 53, Protocol: "TCP"}}},
 		Service{Namespace: "argocd", Name: "argocd-server", Type: "ClusterIP", ClusterIP: "10.43.7.20", Ports: []Port{{Name: "https", Port: 443, Protocol: "TCP"}}},
 		Service{Namespace: "monitoring", Name: "kps-grafana", Type: "ClusterIP", ClusterIP: "10.43.90.4", Ports: []Port{{Name: "http-web", Port: 80, Protocol: "TCP"}}},
 		Service{Namespace: "vault", Name: "vault", Type: "ClusterIP", ClusterIP: "10.43.55.1", Ports: []Port{{Name: "api-port", Port: 8200, Protocol: "TCP"}}},
@@ -557,6 +584,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	s.Router = &Router{
 		Name: "gateway", Address: "https://192.0.2.1", Version: "9.4.19", Ready: true,
 		Forwards: append([]Forward{}, demoStaticForwards...), Template: demoTemplate,
+		Firewall: d.firewall(),
 	}
 	for _, f := range d.forwards {
 		if fw, ok := demoForward(f.Content); ok {

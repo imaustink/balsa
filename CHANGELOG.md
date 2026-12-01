@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.13.0
+
+DNS and the firewall, from the console.
+
+- **console: a DNS page** (with the blocky component). Local records, split
+  horizon and conditional forwarding, edited in Blocky's values file
+  (`<config.path>/blocky/values.yaml`) by pull request, comments kept. Each
+  record shows what Blocky answers right now and what the internet does.
+  Every hostname the cluster serves is listed with its LAN and public
+  answers: one click answers it on the LAN with the ingress's LAN address,
+  and LAN-only names that public DNS still publishes are flagged. balsa
+  points the console at Blocky (`BALSA_DNS_SERVER`) and the file
+  (`BALSA_DNS_FILE`) when blocky is enabled; the file is edited only when the
+  console's repo is the config repo, the default.
+- **console: a Firewall page**, for a router whose zone-based firewall an
+  operator keeps in the cluster (unifi-operator's `FirewallPolicy`,
+  `FirewallZone`, `Network`). Off until you point the console at them:
+  `BALSA_ROUTER_POLICIES`, and optionally `BALSA_ROUTER_ZONES` and
+  `BALSA_ROUTER_NETWORKS`, plus read access to those resources. A matrix of
+  which zone reaches which, the policies behind each cell, and a check for one
+  connection (from a zone or address, to an address and port). With
+  `BALSA_ROUTER_FORWARDS_PATH`, it adds, changes, turns off and removes its
+  own policies, `firewall-<name>.yaml` next to the port forwards.
+- Console image 0.4.0.
+
 ## v0.12.1
 
 Labels on data volumes.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
-export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string }
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
   argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
@@ -35,7 +35,16 @@ export interface Forward {
   enabled: boolean; ready: boolean; message?: string
 }
 export interface ForwardTemplate { apiVersion: string; kind: string; namespace?: string; spec: Record<string, unknown> }
-export interface Router { name: string; address?: string; version?: string; ready: boolean; forwards: Forward[]; template?: ForwardTemplate }
+export interface Router { name: string; address?: string; version?: string; ready: boolean; forwards: Forward[]; template?: ForwardTemplate; firewall?: Firewall }
+export interface Zone { id: string; name: string; networks: string[]; ready: boolean; message?: string }
+export interface Network { id: string; name: string; subnet?: string; vlan?: number; purpose?: string }
+export interface Endpoint { zone: string; ips?: string[]; port?: string; invertIPs?: boolean; invertPorts?: boolean }
+export type Action = 'ALLOW' | 'BLOCK' | 'REJECT'
+export interface Policy {
+  id: string; namespace?: string; name: string; enabled: boolean; action: Action | string; protocol: string; ipVersion?: string
+  source: Endpoint; destination: Endpoint; logging?: boolean; mode?: string; ready: boolean; message?: string
+}
+export interface Firewall { zones: Zone[]; policies: Policy[]; networks: Network[]; template?: ForwardTemplate }
 export interface Flow { namespace: string; service: string; rps: number }
 export interface Traffic { rps: number; services: Flow[] }
 export interface Port { name?: string; port: number; target?: string; protocol: string; nodePort?: number }
@@ -65,7 +74,10 @@ export interface Proposal {
   number: number; title: string; url: string; branch: string; author?: string
   created: string; changes: FileChange[]; checks?: string
 }
-export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; error?: string }
+export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; error?: string }
+export interface Lookup { addrs?: string[]; cname?: string; nx?: boolean; error?: string }
+export interface Answer { name: string; lan: Lookup; public?: Lookup }
+export interface DNSAnswers { server: string; public?: string; answers: Answer[] }
 export interface ProposeResult { number: number; url: string; branch: string }
 
 /** Signed out (the session ran out): sign in again, back to this page. */
@@ -151,4 +163,38 @@ export function useRepo(every = 12000) {
   }, [every, nonce])
   const refresh = useCallback(() => setNonce(n => n + 1), [])
   return { repo, refresh }
+}
+
+/** Asks the server how the LAN's DNS (Blocky) and the internet answer each
+ *  name, again every `every` ms and whenever the names change. */
+export function useDNS(names: string[], every = 20000) {
+  const [answers, setAnswers] = useState<Map<string, Answer>>(new Map())
+  const [meta, setMeta] = useState<{ server?: string; public?: string; error?: string }>({})
+  const key = [...new Set(names)].sort().join(' ')
+  useEffect(() => {
+    let alive = true
+    let timer: number
+    const list = key ? key.split(' ') : []
+    const tick = async () => {
+      if (list.length) {
+        try {
+          const all: Answer[] = []
+          let m: { server?: string; public?: string } = {}
+          for (let i = 0; i < list.length; i += 100) {
+            const q = list.slice(i, i + 100).map(n => 'name=' + encodeURIComponent(n)).join('&')
+            const r = await getJSON<DNSAnswers>('/api/dns?' + q)
+            all.push(...r.answers)
+            m = { server: r.server, public: r.public }
+          }
+          if (alive) { setAnswers(new Map(all.map(a => [a.name, a]))); setMeta(m) }
+        } catch (e) {
+          if (alive) setMeta(x => ({ ...x, error: (e as Error).message }))
+        }
+      }
+      if (alive) timer = window.setTimeout(tick, every)
+    }
+    tick()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [key, every])
+  return { answers, ...meta }
 }
