@@ -1,0 +1,58 @@
+description: tofu-controller, which plans and applies OpenTofu stacks from git on an interval, so settings in systems with no Kubernetes operator (GitHub, Cloudflare, ...) are put back when someone changes them by hand. Optional.
+enabled: false
+apps:
+  # Flux's source-controller alone (no other Flux controllers): it fetches
+  # the stacks' git repository for tofu-controller. Upstream's own manifests,
+  # pinned to a release.
+  flux-source-controller:
+    namespace: flux-system
+    path: components/tofu-controller/source-controller
+    helm: false
+    application:
+      spec:
+        syncPolicy:
+          # Owns the GitRepository CRD: never prune it (and every source).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+  tofu-controller:
+    namespace: tofu-system
+    chart:
+      repoURL: https://flux-iac.github.io/tofu-controller
+      name: tofu-controller
+      version: 0.17.0
+    releaseName: tofu-controller
+    defaults: components/tofu-controller/values/tofu-controller.yaml
+    # Its metrics, scraped when monitoring is enabled.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $mon := include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+      metrics:
+        enabled: {{ ternary "true" "false" (not (empty $mon)) }}
+        serviceMonitor:
+          enabled: {{ ternary "true" "false" (not (empty $mon)) }}
+    application:
+      spec:
+        syncPolicy:
+          # Owns the Terraform CRD: never prune it (and every stack).
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+  tofu-stacks:
+    namespace: tofu-system
+    path: components/tofu-controller/stacks
+    # Alert rules when monitoring is enabled.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $mon := include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+      monitoring:
+        enabled: {{ ternary "true" "false" (not (empty $mon)) }}
+    application:
+      spec:
+        # No resources-finalizer, and no prune: deleting a stack from values
+        # must not touch what it manages. (destroyResourcesOnDeletion is off
+        # too, so even deleting the object by hand only stops reconciling.)
+        # On a first install its CRDs (from the two apps above) may not exist
+        # yet: retry until they do.
+        syncPolicy:
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [CreateNamespace=true, SkipDryRunOnMissingResource=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 10m } }

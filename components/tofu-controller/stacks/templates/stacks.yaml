@@ -1,0 +1,51 @@
+{{- $stacks := dict }}
+{{- range $name, $s := .Values.stacks }}
+{{- if ne (toString (dig "enabled" true $s)) "false" }}
+{{- $_ := set $stacks $name $s }}
+{{- end }}
+{{- end }}
+{{- if $stacks }}
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: {{ .Values.source.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  url: {{ required "source.url is required when there are stacks" .Values.source.url | quote }}
+  ref:
+    branch: {{ .Values.source.branch | quote }}
+  interval: {{ .Values.source.interval }}
+  {{- with .Values.source.secretName }}
+  secretRef:
+    name: {{ . }}
+  {{- end }}
+  {{- if and .Values.source.provider (ne .Values.source.provider "generic") }}
+  provider: {{ .Values.source.provider }}
+  {{- end }}
+{{- range $name, $s := $stacks }}
+{{- $o := mergeOverwrite (deepCopy $.Values.stackDefaults) (omit $s "spec" "enabled") }}
+{{- $spec := dict
+  "path" (required (printf "stacks.%s.path is required" $name) $o.path)
+  "sourceRef" (dict "kind" "GitRepository" "name" $.Values.source.name)
+  "interval" $o.interval
+  "retryInterval" $o.retryInterval
+  "approvePlan" (toString $o.approvePlan)
+  "destroyResourcesOnDeletion" false
+}}
+{{- if $o.ownBackend }}
+{{- $_ := set $spec "backendConfig" (dict "disable" true) }}
+{{- end }}
+{{- with $o.envFrom }}
+{{- $_ := set $spec "runnerPodTemplate" (dict "spec" (dict "envFrom" .)) }}
+{{- end }}
+{{- $spec = mergeOverwrite $spec (deepCopy ($s.spec | default dict)) }}
+---
+apiVersion: infra.contrib.fluxcd.io/v1alpha2
+kind: Terraform
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
+{{- end }}

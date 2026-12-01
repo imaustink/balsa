@@ -1,0 +1,14 @@
+# Flux's source-controller, from its own repository at a pinned release:
+# its CRDs, a Deployment, a Service and RBAC for its own ServiceAccount. Not
+# the flux2 Helm chart: with only source-controller switched on, that chart
+# still binds cluster-admin to the kustomize-controller and helm-controller
+# ServiceAccounts, which nothing here runs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flux-system
+resources:
+  - https://github.com/fluxcd/source-controller//config/default?ref=v1.10.2
+images:
+  - name: fluxcd/source-controller
+    newName: ghcr.io/fluxcd/source-controller
+    newTag: v1.10.2

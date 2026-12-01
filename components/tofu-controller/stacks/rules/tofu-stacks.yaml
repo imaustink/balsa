@@ -1,0 +1,27 @@
+groups:
+  - name: tofu-stacks
+    rules:
+      - alert: TofuStackFailing
+        expr: gotk_reconcile_condition{namespace="__NAMESPACE__", kind="Terraform", type="Ready", status="False"} == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenTofu stack {{ $labels.name }} can't plan or apply"
+          description: >-
+            The last plan or apply of the Terraform object {{ $labels.name }}
+            failed, so drift in what it manages isn't being put back. A plan
+            that would destroy something guarded by prevent_destroy fails
+            too. See `kubectl -n __NAMESPACE__ describe terraform {{ $labels.name }}`
+            and the runner pod's log.
+      - alert: TofuStackStuck
+        expr: gotk_reconcile_condition{namespace="__NAMESPACE__", kind="Terraform", type="Ready", status="Unknown"} == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenTofu stack {{ $labels.name }} has been in progress for an hour"
+          description: >-
+            The Terraform object {{ $labels.name }} has been neither Ready nor
+            failed for an hour: a plan waiting for approval, a held state
+            lock, or a runner pod that can't start.

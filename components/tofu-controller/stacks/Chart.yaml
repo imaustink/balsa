@@ -1,0 +1,5 @@
+apiVersion: v2
+name: tofu-stacks
+description: The git repository tofu-controller reads, one Terraform object per OpenTofu stack in it, and alerts for stacks that fail.
+type: application
+version: 0.1.0

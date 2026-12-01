@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.17.0
+
+OpenTofu stacks, reconciled from git: for systems with no Kubernetes
+operator, a change made by hand is put back instead of only reported.
+
+- **New component: `tofu-controller`** (off by default). tofu-controller
+  0.17.0 plans each stack in your repository on an interval (15 minutes) and
+  applies any change: a new commit, or drift. It includes Flux's
+  source-controller 1.10.2 on its own, from upstream's manifests, to fetch
+  the repository.
+- **Stacks are values** of the `tofu-stacks` app: a path, Secrets for
+  credentials (`envFrom`), and `ownBackend` to keep a stack's own backend so
+  it can still be run by hand. `spec` passes any other tofu-controller
+  setting through.
+- **Safe by default:**
+  - removing a stack never destroys anything;
+  - runners run only in `tofu-system` and may only touch Secrets there;
+  - with monitoring, `TofuStackFailing` and `TofuStackStuck` alert.
+- Nothing changes unless you enable it.
+
 ## v0.16.0
 
 The console draws what the cluster's controllers talk to outside it.

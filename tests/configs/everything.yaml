@@ -42,6 +42,18 @@ components:
   console: { enabled: true }
   zot: { enabled: true }
   ack: { enabled: true }
+  tofu-controller:
+    enabled: true
+    apps:
+      tofu-stacks:
+        values:
+          source: { url: https://github.com/example/homelab, secretName: tofu-git, provider: github }
+          stacks:
+            github:
+              path: terraform/github
+              ownBackend: true
+              envFrom: [{ secretRef: { name: tofu-github } }]
+            retired: { enabled: false, path: terraform/retired }
   system-upgrade-controller:
     enabled: true
     apps:
