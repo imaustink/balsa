@@ -2,7 +2,9 @@
 # See charts/bootstrap/values.yaml.
 balsa: {}
 
-image: binwiederhier/ntfy
+# Pinned: an untagged image is `latest`, so any reschedule could bring in
+# a new ntfy nobody chose.
+image: binwiederhier/ntfy:v2.38.3
 
 # Defaults to ntfy.<balsa.domain>.
 host: ""

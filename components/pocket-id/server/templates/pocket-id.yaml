@@ -50,6 +50,10 @@ spec:
       labels:
         app: pocket-id
     spec:
+      {{- with (.Values.balsa).priorityClass }}{{ if .enabled }}
+      # The platform PriorityClass (cluster config `priorityClass`).
+      priorityClassName: {{ .name }}
+      {{- end }}{{ end }}
       containers:
         - name: pocket-id
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}

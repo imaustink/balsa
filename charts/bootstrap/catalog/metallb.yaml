@@ -9,6 +9,13 @@ apps:
       version: 0.16.2
     releaseName: metallb
     defaults: components/metallb/values/metallb.yaml
+    values: |
+      {{- with include "balsa.priorityClassName" . }}
+      controller:
+        priorityClassName: {{ . }}
+      speaker:
+        priorityClassName: {{ . }}
+      {{- end }}
     application:
       spec:
         # The webhook fills in the CRD's caBundle at runtime.

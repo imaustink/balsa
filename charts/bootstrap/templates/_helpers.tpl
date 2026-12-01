@@ -28,6 +28,16 @@ true
 {{- end -}}
 
 {{/*
+The platform PriorityClass's name, or "" when `priorityClass.enabled` is
+false. For catalog `values:` of platform components.
+*/}}
+{{- define "balsa.priorityClassName" -}}
+{{- with .Values.priorityClass -}}
+{{- if .enabled }}{{ .name }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Checks the cluster config: required keys, and that every component and app
 named under `components` exists (a typo would otherwise be silently ignored).
 */}}

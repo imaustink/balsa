@@ -18,6 +18,9 @@ apps:
       {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" .Values.domain) }}
       balsa:
         domain: {{ .Values.domain }}
+      {{- with include "balsa.priorityClassName" . }}
+      priorityClassName: {{ . }}
+      {{- end }}
       config:
         configFile: |-
           provider = "oidc"

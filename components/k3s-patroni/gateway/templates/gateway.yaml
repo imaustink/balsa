@@ -74,6 +74,10 @@ spec:
       annotations: {{ toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- with (.Values.balsa).priorityClass }}{{ if .enabled }}
+      # The platform PriorityClass (cluster config `priorityClass`).
+      priorityClassName: {{ .name }}
+      {{- end }}{{ end }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

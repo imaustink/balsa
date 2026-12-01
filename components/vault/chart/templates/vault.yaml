@@ -16,6 +16,11 @@ spec:
   serviceAccount: vault
   serviceType: ClusterIP
   podAntiAffinity: {{ .Values.podAntiAffinity }}
+  {{- with (.Values.balsa).priorityClass }}{{ if .enabled }}
+  # The platform PriorityClass (cluster config `priorityClass`).
+  vaultPodSpec:
+    priorityClassName: {{ .name }}
+  {{- end }}{{ end }}
   serviceRegistrationEnabled: true
   statsdDisabled: true
   veleroEnabled: false
