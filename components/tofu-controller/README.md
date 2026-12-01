@@ -82,6 +82,14 @@ components:
   a Secret in `tofu-system`.
 - **`approvePlan: ""`** only plans: changes wait for someone to approve the
   plan (`spec.approvePlan: <plan id>` on the object).
+- **Watch-only stacks** (`approvePlan: ""` and `spec: { planOnly: true }`)
+  are planned but never applied: for what a controller mustn't be able to
+  change, such as the identities the controllers run as, or an audit trail.
+  Apply those by hand; give the runner a read-only identity (on AWS,
+  `SecurityAudit` plus read access to the stack's state and its lock
+  object). Drift, or a merged change not yet applied, leaves the object
+  `PlannedWithChanges` (Ready `Unknown`), and `TofuStackStuck` fires after an
+  hour.
 - **`spec`** on a stack is merged into the `Terraform` object as is, for any
   other [tofu-controller setting](https://flux-iac.github.io/tofu-controller/References/terraform/).
 - **`enabled: false`** on a stack stops reconciling it.

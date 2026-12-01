@@ -51,3 +51,22 @@ spec:
   it in the secret store.
 - The controllers watch every namespace (`watchNamespace: ""`).
 - Region: `aws.region` in each app's values (default `us-east-1`).
+- **How fast drift is put back.** ACK re-reads each resource from AWS every
+  `reconcile.defaultResyncPeriod` seconds, 10 hours by the charts' default:
+  a policy edited by hand in the console stays wrong that long. For a few
+  dozen resources, 15 minutes costs a handful of API calls:
+
+  ```yaml
+  components:
+    ack:
+      apps:
+        ack-iam-controller: { values: { reconcile: { defaultResyncPeriod: 900 } } }
+        ack-s3-controller: { values: { reconcile: { defaultResyncPeriod: 900 } } }
+  ```
+
+- **Keep the guard rails out of ACK.** The identity ACK runs as, and
+  anything that guards against a compromised controller (an audit trail, a
+  bucket policy that blocks deletes), shouldn't be ACK resources: to manage
+  them, ACK's credentials would need the power to switch them off. Apply
+  those by hand (OpenTofu, say) and watch them for drift (the
+  `tofu-controller` component's `planOnly` stacks).
