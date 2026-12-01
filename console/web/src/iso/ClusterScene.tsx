@@ -133,46 +133,72 @@ function placePod(pod: Pod, unit: Unit, cx: number, cy: number, order: number, v
   }
 }
 
-/** A site's name over the pod it reaches: every host an app's Ingresses
- *  send to the same pods, on one tag. */
-export interface HostTag {
-  key: string; unit: Unit; pp: PodPlace
-  hosts: { host: string; tls: boolean; lan: boolean }[]
-  text: string // what the tag says: short names, two at most, then +n
-  lan: boolean // every host on it is LAN-only
-  x: number; y: number; w: number; h: number // the tag, in scene pixels
-  ax: number; ay: number // where its leader meets the pod
-  s: number // its scale: zoomed out, tags keep their size on screen
+/** A site: one host the Ingresses route, standing below the gate it comes
+ *  in by, with a beam on to each pod it reaches. */
+export interface Site {
+  host: string
+  name: string // without the cluster's domain
+  lan: boolean // LAN-only: every Ingress with it is
+  tls: boolean
+  targets: { unit: Unit; pods: PodPlace[] }[] // one host can reach more than one app
+  gate?: GatePlace
+  x: number; y: number // where it stands, in the world
 }
 
-const TAG_H = 15, TAG_GAP = 3, TAG_LIFT = 16
-/** The tag's text: hosts without the cluster's domain. */
-export function tagText(hosts: string[], domain?: string) {
-  const short = (h: string) => (domain && h.endsWith('.' + domain) ? h.slice(0, -domain.length - 1) : h)
-  const names = [...new Set(hosts.map(short))]
-  return names.slice(0, 2).join(' · ') + (names.length > 2 ? ` +${names.length - 2}` : '')
+/** A host without the cluster's domain. */
+export function siteName(host: string, domain?: string) {
+  return domain && host.endsWith('.' + domain) ? host.slice(0, -domain.length - 1) : host
 }
 
-/** Lifts tags so none overlap: nearest the viewer first, each placed as low
- *  as it can go above its pod without covering one already placed. `s`
- *  scales the gaps with the tags. */
-export function placeTags<T extends { x: number; y: number; w: number; h: number; ay: number }>(tags: T[], s = 1): T[] {
-  const placed: T[] = []
-  for (const t of [...tags].sort((a, b) => b.ay - a.ay)) {
-    let y = t.ay - TAG_LIFT * s - t.h
-    for (let moved = true; moved;) {
-      moved = false
-      for (const o of placed) {
-        // (less than a hundredth of a pixel isn't an overlap: rounding)
-        if (t.x < o.x + o.w + 4 * s && o.x < t.x + t.w + 4 * s && y < o.y + o.h + TAG_GAP * s - 0.01 && o.y < y + t.h + TAG_GAP * s - 0.01) {
-          const up = o.y - t.h - TAG_GAP * s
-          if (up < y) { y = up; moved = true }
-        }
-      }
-    }
-    placed.push({ ...t, y })
+// Sites in rows below the gates, inside the ring. Their labels keep their
+// size on screen as far out as the zoom the layout is made for (SITE_SCALE).
+const SITE_SCALE = 1.8, SITE_PLATE = 15, SITE_D0 = 5, SITE_ROW = 2.4
+// Screen pixels per world unit along a row (rows run left to right on screen).
+const ROW_PX = 2 * Math.cos(Math.PI / 6) * Math.SQRT1_2 * 30
+
+/** Places items in rows below the ring's gap, rows running left to right
+ *  on screen and stacking inward: each row as wide as it can be without
+ *  reaching a node. Items keep their order left to right (they're dealt
+ *  into columns), so sorted items keep their beams from crossing. */
+export function layoutSites<T>(items: T[], o: { R: number; nodes: { x: number; y: number; w: number }[]; spacing: number }): { item: T; x: number; y: number }[] {
+  if (!items.length) return []
+  const ux = -Math.cos(BACK), uy = -Math.sin(BACK) // inward
+  const tx = -Math.sin(BACK), ty = Math.cos(BACK) // to the right, on screen
+  const bx = o.R * Math.cos(BACK), by = o.R * Math.sin(BACK)
+  const clear = (x: number, y: number) => Math.hypot(x, y) < o.R - 0.5 &&
+    o.nodes.every(n => x < n.x - 1.1 || x > n.x + n.w + 1.1 || y < n.y - 1.1 || y > n.y + n.w + 1.1)
+  // Every row there could be, gates to far side: how many each holds.
+  const rows: { cx: number; cy: number; cap: number }[] = []
+  for (let d = SITE_D0; d < 2 * o.R - SITE_D0; d += SITE_ROW) {
+    const cx = bx + ux * d, cy = by + uy * d
+    let hw = 0
+    if (clear(cx, cy)) while (hw < 60 && clear(cx + tx * (hw + 0.25), cy + ty * (hw + 0.25)) && clear(cx - tx * (hw + 0.25), cy - ty * (hw + 0.25))) hw += 0.25
+    rows.push({ cx, cy, cap: clear(cx, cy) ? Math.floor((2 * hw) / o.spacing) + 1 : 0 })
   }
-  return placed
+  // The fewest rows in a run that hold them all, nearest the gates: rows
+  // squeezed between the nodes beside the gap give way to wider ones.
+  let pick = { from: 0, n: rows.length }
+  for (let n = 1; n <= rows.length && pick.n === rows.length; n++) {
+    for (let from = 0; from + n <= rows.length; from++) {
+      if (rows.slice(from, from + n).reduce((a, r) => a + r.cap, 0) >= items.length) { pick = { from, n }; break }
+    }
+  }
+  // As many in each row as an even share allows, the rest where there's room.
+  const used = rows.slice(pick.from, pick.from + pick.n).filter(r => r.cap > 0)
+  const counts = used.map(r => Math.min(r.cap, Math.ceil(items.length / used.length)))
+  for (let i = 0, left = items.length - counts.reduce((a, b) => a + b, 0); left > 0 && i < used.length; i++) {
+    const add = Math.min(left, used[i].cap - counts[i])
+    counts[i] += add
+    left -= add
+  }
+  // Dealt column by column: neighbours in the list stand near each other.
+  const grid: T[][] = used.map(() => [])
+  let k = 0
+  for (let col = 0; k < items.length && col < 200; col++) for (let r = 0; r < used.length && k < items.length; r++) if (col < counts[r]) grid[r].push(items[k++])
+  return grid.flatMap((row, r) => row.map((item, j) => {
+    const off = (j - (row.length - 1) / 2) * o.spacing
+    return { item, x: used[r].cx + tx * off, y: used[r].cy + ty * off }
+  }))
 }
 
 /** The top of a pod's main block, where beams and links meet it. */
@@ -411,7 +437,7 @@ function Cage({ x, y, w, z0, z1, hue, hot }: { x: number; y: number; w: number; 
 }
 
 export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders }: Props) {
-  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; tag?: HostTag; unit?: string; units?: string[]; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; site?: Site; unit?: string; units?: string[]; x: number; y: number } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
   const podByKey = useMemo(() => {
@@ -522,45 +548,66 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     return { at }
   }, [L])
 
-  // Each site's name, over a pod it reaches.
-  const hostSites = useMemo(() => {
-    const byKey = new Map<string, Omit<HostTag, 'text' | 'lan' | 'x' | 'y' | 'w' | 'h' | 'ax' | 'ay' | 's'>>()
+  // Every host the Ingresses route: a site, below the gate it comes in by.
+  const sites: Site[] = useMemo(() => {
+    const byHost = new Map<string, Omit<Site, 'x' | 'y'>>()
     const placed = L.placed.flatMap(n => n.pods)
     for (const u of units) for (const ing of u.ingresses) {
-      if (!ing.hosts?.length) continue
       const names = servedPods(u, ing.backends?.length ? ing.backends : undefined)
       const pods = placed.filter(pp => pp.pod.namespace === u.id && names.has(pp.pod.name))
-      if (!pods.length) continue
-      const key = u.id + '|' + pods.map(pp => pp.pod.name).sort().join(',')
-      const t = byKey.get(key) ?? { key, unit: u, pp: pods[0], hosts: [] }
-      for (const h of ing.hosts) if (!t.hosts.some(x => x.host === h)) t.hosts.push({ host: h, tls: ing.tls, lan: ing.lan })
-      byKey.set(key, t)
+      for (const host of ing.hosts ?? []) {
+        const st = byHost.get(host) ?? { host, name: siteName(host, snap.cluster.domain), lan: true, tls: false, targets: [] }
+        st.lan &&= ing.lan
+        st.tls ||= ing.tls
+        const t = st.targets.find(t => t.unit.id === u.id)
+        if (t) t.pods = [...new Set([...t.pods, ...pods])]
+        else st.targets.push({ unit: u, pods })
+        byHost.set(host, st)
+      }
     }
-    return [...byKey.values()].map(t => {
-      const [ax, ay] = P(...podTop(t.pp))
-      return { ...t, text: tagText(t.hosts.map(h => h.host), snap.cluster.domain), lan: t.hosts.every(h => h.lan), ax, ay }
-    })
-  }, [L, units, snap.cluster.domain])
-  // Laid out for the zoom the scene is drawn at: zoomed out, a tag keeps
-  // its size on screen (it'd be unreadable otherwise); zoomed in, it grows.
-  const tagScale = Math.max(1, 1 / pz.view.k)
-  const hostTags: HostTag[] = useMemo(() => placeTags(hostSites.map(t => {
-    const w = (t.text.length * 5.7 + 12) * tagScale
-    return { ...t, s: tagScale, w, h: TAG_H * tagScale, x: t.ax - w / 2, y: 0 }
-  }), tagScale), [hostSites, tagScale])
+    // Left to right by where their pods are, so beams fan out uncrossed.
+    const sx = (st: Omit<Site, 'x' | 'y'>) => {
+      const ps = st.targets.flatMap(t => t.pods).map(pp => P(...podTop(pp))[0])
+      return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : 0
+    }
+    const list = [...byHost.values()].sort((a, b) => sx(a) - sx(b) || a.host.localeCompare(b.host))
+    const longest = Math.max(0, ...list.map(st => st.name.length))
+    const spacing = ((longest * 5.7 + 20) * SITE_SCALE) / ROW_PX
+    return layoutSites(list, { R: L.R, nodes: L.placed, spacing }).map(({ item, x, y }) => ({
+      ...item, x, y, gate: item.lan ? lanGate : wanGate ?? lanGate,
+    }))
+  }, [L, units, snap.cluster.domain, lanGate?.s.name, wanGate?.s.name]) // eslint-disable-line react-hooks/exhaustive-deps
+  const siteScale = Math.min(SITE_SCALE, Math.max(1, 1 / pz.view.k))
+  // What a hovered site or gate, or the active units, light.
+  const siteOn = (st: Site) => hover?.site ? hover.site.host === st.host
+    : hover?.gate ? sameGate(hover.gate, st.gate)
+      : !!active && st.targets.some(t => active.has(t.unit.id))
+  const siteAt = (st: Site): [number, number, number] => [st.x, st.y, 0.25]
 
   const beams = useMemo(() => {
     const out: ReactNode[] = []
-    // The ingress to the pods behind each app's Ingress backends.
+    // Each site: from its gate, then on to every pod it reaches.
+    for (const st of sites) {
+      const on = siteOn(st)
+      const pods = st.targets.reduce((a, t) => a + t.pods.length, 0)
+      const rps = st.targets.reduce((a, t) => a + t.unit.rps / Math.max(1, t.unit.ingresses.flatMap(i => i.hosts ?? []).length), 0)
+      const hue = (u: Unit) => (u.kind === 'tenant' ? u.hue : 188)
+      out.push(<Beam key={'g' + st.host} from={st.gate?.top ?? edgeTop} to={siteAt(st)} lift={0.7} hue={hue(st.targets[0].unit)} active={on} rps={rps} />)
+      for (const t of st.targets) t.pods.forEach((pp, i) => out.push(
+        <Beam key={'s' + st.host + t.unit.id + i} from={siteAt(st)} to={podTop(pp)} lift={1.3} hue={hue(t.unit)}
+          active={on && (!!hover?.site || !!hover?.gate || !!active?.has(t.unit.id))} rps={pods ? rps / pods : 0} />,
+      ))
+    }
+    // An app whose Ingresses name no host: from the gate straight to its pods.
     for (const u of units) {
-      if (!u.ingresses.length || !u.pods.length) continue
+      if (!u.ingresses.length || !u.pods.length || u.ingresses.some(i => i.hosts?.length)) continue
       const backends = u.ingresses.flatMap(i => i.backends ?? [])
       const to = anchors.at(servedPods(u, backends.length ? backends : undefined), u.id)
       const rps = to.length ? u.rps / to.length : 0
       const gate = gateFor(u)
       const from = gate?.top ?? edgeTop
       // A gate hovered lights only the beams leaving it, not the app's other ways in.
-      const on = !!active?.has(u.id) && (!hover?.gate || sameGate(hover.gate, gate))
+      const on = !!active?.has(u.id) && !hover?.site && (!hover?.gate || sameGate(hover.gate, gate))
       to.forEach((t, i) => out.push(
         <Beam key={'i' + u.id + i} from={from} to={t} lift={1.4} hue={u.kind === 'tenant' ? u.hue : 188} active={on} rps={rps} />,
       ))
@@ -570,11 +617,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const u = g.unit
       if (g.ingress || !u) continue
       for (const [i, t] of anchors.at(servedPods(u, [g.s.name]), u.id).entries()) {
-        out.push(<Beam key={'l' + g.s.namespace + g.s.name + i} from={g.top} to={t} hue={u.hue} lift={1.2} active={!!active?.has(u.id) && (!hover?.gate || sameGate(hover.gate, g))} />)
+        out.push(<Beam key={'l' + g.s.namespace + g.s.name + i} from={g.top} to={t} hue={u.hue} lift={1.2} active={!!active?.has(u.id) && !hover?.site && (!hover?.gate || sameGate(hover.gate, g))} />)
       }
     }
     return out
-  }, [units, anchors, active, gates, hover?.gate]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [units, anchors, active, gates, sites, hover?.gate, hover?.site]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Backups: each backed-up pod to its controller, each controller to its
   // bucket. A CronJob is its own controller: its pods go straight out.
@@ -586,7 +633,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const want = pods?.length ? new Set(pods) : null
       return placed.filter(pp => pp.pod.namespace === ns && (want ? want.has(pp.pod.name) : !pp.pod.perNode))
     }
-    const lit = (...ns: string[]) => hover?.backup !== undefined || (!hover?.gate && ns.some(n => active?.has(n)))
+    const lit = (...ns: string[]) => hover?.backup !== undefined || (!hover?.gate && !hover?.site && ns.some(n => active?.has(n)))
     for (const u of ups) {
       const st = stations.find(s => s.t.id === u.target)
       if (!st) continue
@@ -611,13 +658,13 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         const named = new Set(l.pods ?? [])
         const from = placed.filter(pp => pp.pod.namespace === l.namespace && (named.size ? named.has(pp.pod.name) : !pp.pod.perNode))[0]
         if (!from) continue
-        const on = hover?.provider?.p.id === st.p.id || (!hover?.gate && !!active?.has(l.namespace))
+        const on = hover?.provider?.p.id === st.p.id || (!hover?.gate && !hover?.site && !!active?.has(l.namespace))
         out.push(<BackupLink key={'p' + st.p.id + l.namespace + l.controller + l.service} from={top(from)} to={st.top} state={linkOK(l) ? 'ok' : 'failing'}
           hue={providerHue(st.p.id)} active={on} lift={2} className="prov-link" />)
       }
     }
     return out
-  }, [ups, L, outside, stations.map(s => s.t.id + s.x + s.y).join(), pstations.map(s => s.p.id + s.x + s.y).join(), snap.providers, active, hover?.backup, hover?.provider, hover?.gate, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ups, L, outside, stations.map(s => s.t.id + s.x + s.y).join(), pstations.map(s => s.p.id + s.x + s.y).join(), snap.providers, active, hover?.backup, hover?.provider, hover?.gate, hover?.site, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fwd = forwardTargets(snap.router, snap.nodes ?? [], ingressLBs, otherLBs)
   for (const t of fwd) {
@@ -630,8 +677,14 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   // A gate lights its chain: an ingress gate every app it serves; another
   // LoadBalancer its app.
   const gateHover = (g: GatePlace) => g.ingress
-    ? { gate: g, units: units.filter(u => u.ingresses.length > 0 && u.pods.length > 0 && gateFor(u) === g).map(u => u.id) }
+    ? {
+      gate: g, units: [...new Set([
+        ...sites.filter(st => sameGate(st.gate, g)).flatMap(st => st.targets.map(t => t.unit.id)),
+        ...units.filter(u => u.ingresses.length > 0 && u.pods.length > 0 && !u.ingresses.some(i => i.hosts?.length) && gateFor(u) === g).map(u => u.id),
+      ])],
+    }
     : { gate: g, unit: g.unit?.id }
+  const siteHover = (st: Site) => ({ site: st, units: st.targets.map(t => t.unit.id) })
   const tip = (e: React.PointerEvent, h: Omit<NonNullable<typeof hover>, 'x' | 'y'>) => {
     const r = pz.ref.current!.getBoundingClientRect()
     setHover({ ...h, x: e.clientX - r.left, y: e.clientY - r.top })
@@ -730,8 +783,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
               const lz = out ? g.top[2] + 0.15 : 0
               const dy0 = out ? -16 : 20
               const u = g.unit
-              const over = hover?.gate
-              const lit = over ? sameGate(over, g) : (g.ingress ? (!!active && units.some(x => active.has(x.id) && gateFor(x) === g)) || (g.wan && wanRps > 0) : !!u && !!active?.has(u.id))
+              const over = hover?.gate ?? hover?.site?.gate
+              const lit = over ? sameGate(over, g) : (g.ingress ? sites.some(st => sameGate(st.gate, g) && siteOn(st)) || (g.wan && wanRps > 0) : !!u && !!active?.has(u.id))
               // Another gate hovered: this one isn't on its way in.
               const faded = (over && !sameGate(over, g)) || (!g.ingress && u && dimmed(u))
               const hue = g.ingress ? 188 : u?.hue ?? 188
@@ -754,34 +807,38 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
             <IsoLabel x={edgeTop[0]} y={edgeTop[1]} z={0} dy={72} className="lb-sub halo">each address a gate</IsoLabel>
           </g>
 
-          {/* beams fan out from the hub, under the front of the ring */}
+          {/* the sites: each host, below the gate it comes in by */}
+          <g className="sites">
+            {sites.map(st => {
+              const u = st.targets[0].unit
+              const hue = u.kind === 'tenant' ? u.hue : 188
+              const on = siteOn(st)
+              const faded = (!!hover?.site || !!hover?.gate || !!active) && !on
+              const [px, py] = P(st.x, st.y, 0.25)
+              const w = st.name.length * 5.7 + 14
+              return (
+                <g key={st.host} className={`site ${st.lan ? 'lan' : ''} ${faded ? 'dim' : ''} ${on ? 'on' : ''}`}
+                  style={{ '--hue': hue } as React.CSSProperties}
+                  onPointerEnter={e => tip(e, siteHover(st))} onPointerMove={e => tip(e, siteHover(st))}
+                  onPointerLeave={() => setHover(null)}
+                  onClick={e => { if (!pz.wasDrag()) { e.stopPropagation(); onSelect(u.id) } }}>
+                  <IsoBox x={st.x - 0.45} y={st.y - 0.45} z={0} w={0.9} d={0.9} h={0.18} hue={hue} sat={st.lan ? 45 : 85} light={st.lan ? 40 : 52} glow={on} className="site-tile" />
+                  <g transform={`translate(${px.toFixed(1)},${(py - 9 * siteScale).toFixed(1)}) scale(${siteScale.toFixed(3)})`}>
+                    <rect x={-w / 2} y={-SITE_PLATE} width={w} height={SITE_PLATE} rx={3} className="site-plate" />
+                    <text y={-SITE_PLATE / 2 + 3.2} className="site-text">{st.name}</text>
+                  </g>
+                </g>
+              )
+            })}
+          </g>
+
+          {/* beams fan out from the gates and sites, under the front of the ring */}
           <g className="beams">{beams}</g>
           <g className="backup-links">{backupLinks}</g>
 
           {front.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} />)}
           {L.pending && <NodeView n={L.pending} pending {...nodeProps} />}
 
-          {/* the sites, over the pods they reach */}
-          <g className="host-tags">
-            {hostTags.map(t => {
-              const hue = t.unit.kind === 'tenant' ? t.unit.hue : 188
-              const on = !!active?.has(t.unit.id) && (!hover?.gate || sameGate(hover.gate, gateFor(t.unit)))
-              return (
-                <g key={t.key} className={`host-tag ${t.lan ? 'lan' : ''} ${dimmed(t.unit) || (hover?.gate && !on) ? 'dim' : ''} ${on ? 'on' : ''}`}
-                  style={{ '--hue': hue } as React.CSSProperties}
-                  onPointerEnter={e => tip(e, { tag: t, unit: t.unit.id })} onPointerMove={e => tip(e, { tag: t, unit: t.unit.id })}
-                  onPointerLeave={() => setHover(null)}
-                  onClick={e => { if (!pz.wasDrag()) { e.stopPropagation(); onSelect(t.unit.id) } }}>
-                  <line x1={t.ax} y1={t.ay} x2={t.ax} y2={t.y + t.h} className="host-leader" />
-                  <circle cx={t.ax} cy={t.ay} r={1.6 * t.s} className="host-foot" />
-                  <g transform={`translate(${t.x.toFixed(1)},${t.y.toFixed(1)}) scale(${t.s.toFixed(3)})`}>
-                    <rect width={t.w / t.s} height={TAG_H} rx={3} className="host-plate" />
-                    <text x={t.w / t.s / 2} y={TAG_H / 2 + 3.2} className="host-text">{t.text}</text>
-                  </g>
-                </g>
-              )
-            })}
-          </g>
         </g>
       </svg>
 
@@ -791,9 +848,9 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.tag) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.site) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
-          {hover.tag && <HostTip t={hover.tag} />}
+          {hover.site && <SiteTip st={hover.site} />}
           {hover.pod && <PodTip pp={hover.pod} />}
           {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && sameGate(gateFor(u), hover.gate)).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
@@ -945,17 +1002,16 @@ function Gate({ x, y, z, h, hue, lit, span = 0.8, along = 'x' }: { x: number; y:
   )
 }
 
-function HostTip({ t }: { t: HostTag }) {
+function SiteTip({ st }: { st: Site }) {
+  const u = st.targets[0].unit
   return (
     <>
-      <div className="tt-title" style={{ color: `hsl(${t.unit.kind === 'tenant' ? t.unit.hue : 188} 100% 72%)` }}>{t.unit.label}</div>
-      {t.hosts.map(h => (
-        <div key={h.host} className="tt-row">
-          <span className="mono">{h.tls ? 'https' : 'http'}://{h.host}</span>
-          <b>{h.lan ? 'LAN only' : 'public'}</b>
-        </div>
+      <div className="tt-title" style={{ color: `hsl(${u.kind === 'tenant' ? u.hue : 188} 100% 72%)` }}>{st.tls ? 'https' : 'http'}://{st.host}</div>
+      <div className="tt-row"><span>from</span><b>{st.lan ? 'the LAN only' : 'the internet and the LAN'}{st.gate?.s.addresses?.[0] ? ` · ${st.gate.s.addresses[0]}` : ''}</b></div>
+      {st.targets.map(t => (
+        <div key={t.unit.id} className="tt-row"><span>to</span><b>{t.unit.label} · {t.pods.length} pod{t.pods.length === 1 ? '' : 's'}</b></div>
       ))}
-      <div className="tt-hint">to {t.pp.pod.name} · click to open the app</div>
+      <div className="tt-hint">click to open {st.targets.length > 1 ? st.targets[0].unit.label : 'the app'}</div>
     </>
   )
 }

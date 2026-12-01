@@ -17,9 +17,11 @@ along the ring, and each site's name over the pods it reaches.
 - **console: hovering a gate lights its chain.** An ingress gate lights the
   sites that come in by it and the pods they reach; everything else fades.
   A gate lights only the beams leaving it.
-- **console: site names on the grid.** Each Ingress host, over a pod it
-  reaches, without the cluster's domain; LAN-only sites dashed. Hover for
-  the full URLs; click to open the app.
+- **console: sites on the grid.** Each Ingress host is a component of its
+  own, in rows below the gates: a beam from the gate it comes in by, and on
+  to each pod it reaches (one host can reach more than one app). Named
+  without the cluster's domain; LAN-only sites dashed. Hover one to light
+  its way in and fade the rest; click to open the app.
 - **console: outside the cluster, as clouds.** Providers and backup buckets
   float as clouds over their pads instead of stacked disks.
 - **console: the apps panel** lists tenants or the platform, one at a time;

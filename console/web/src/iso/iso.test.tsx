@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUnits, stagedApps } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
-import { ClusterScene, heightFor, mainContainer, placeTags, podHeight, tagText, volumeHeight } from './ClusterScene'
+import { ClusterScene, heightFor, layoutSites, mainContainer, podHeight, siteName, volumeHeight } from './ClusterScene'
 import { Beam, boxFaces, faceMatrix, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, pts, T, trafficStyle } from './iso'
 import { SETTLE_MS, usePanZoom } from './usePanZoom'
 import { pod } from '../test/fixtures'
@@ -68,27 +68,34 @@ describe('iso shapes', () => {
   })
 })
 
-describe('site tags', () => {
-  it('say the hosts without the cluster domain, two at most', () => {
-    expect(tagText(['recipes.example.com'], 'example.com')).toBe('recipes')
-    expect(tagText(['a.example.com', 'b.other.net'], 'example.com')).toBe('a · b.other.net')
-    expect(tagText(['a.x.io', 'b.x.io', 'c.x.io', 'a.x.io'], 'x.io')).toBe('a · b +1')
-    expect(tagText(['site.example.com'])).toBe('site.example.com')
+describe('sites', () => {
+  it('are named without the cluster domain', () => {
+    expect(siteName('recipes.example.com', 'example.com')).toBe('recipes')
+    expect(siteName('b.other.net', 'example.com')).toBe('b.other.net')
+    expect(siteName('example.com.evil.io', 'example.com')).toBe('example.com.evil.io')
+    expect(siteName('site.example.com')).toBe('site.example.com')
   })
-  it.each([1, 1.8, 2.37])('never overlap, and always settle (scale %s)', s => {
-    // many tags over the same few pods: they stack upward
-    const tags = Array.from({ length: 30 }, (_, i) => ({ x: (i % 4) * 13.3, y: 0, w: 61.7 * s, h: 15 * s, ay: 100 + (i % 7) * 0.1 }))
-    const out = placeTags(tags, s)
-    expect(out).toHaveLength(30)
+  // A ring of 8 nodes, 3 wide, radius 12, with a gap at the back.
+  const nodes = Array.from({ length: 8 }, (_, i) => {
+    const a = (5 * Math.PI) / 4 + ((i + 1.5) * 2 * Math.PI) / 10
+    return { x: 12 * Math.cos(a) - 1.5, y: 12 * Math.sin(a) - 1.5, w: 3 }
+  })
+  it.each([1, 7, 30])('%s in rows: in order, apart, clear of the nodes', n => {
+    const items = Array.from({ length: n }, (_, i) => i)
+    const out = layoutSites(items, { R: 12, nodes, spacing: 2 })
+    expect(out.map(o => o.item).sort((a, b) => a - b)).toEqual(items)
+    const sx = (o: { x: number; y: number }) => P(o.x, o.y)[0], sy = (o: { x: number; y: number }) => P(o.x, o.y)[1]
     for (const a of out) {
-      expect(a.y + a.h).toBeLessThan(a.ay) // above its pod
+      for (const nd of nodes) expect(a.x < nd.x - 1 || a.x > nd.x + nd.w + 1 || a.y < nd.y - 1 || a.y > nd.y + nd.w + 1).toBe(true)
       for (const b of out) {
         if (a === b) continue
-        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y + 0.02 || b.y + b.h <= a.y + 0.02
-        expect(apart).toBe(true)
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(1.9)
+        // in one row, a later item stands to the right
+        if (Math.abs(sy(a) - sy(b)) < 1 && a.item < b.item) expect(sx(a)).toBeLessThan(sx(b))
       }
     }
   })
+  it('none: nothing', () => expect(layoutSites([], { R: 12, nodes, spacing: 2 })).toEqual([]))
 })
 
 describe('pod heights', () => {
@@ -339,6 +346,26 @@ describe('ClusterScene', () => {
     expect(one).toBeGreaterThan(0)
     expect(one).toBeLessThan(both)
     expect(document.querySelectorAll('.gate.lit')).toHaveLength(1) // the internet gate isn't lit
+  })
+
+  it('a site per host, below the gates; hovering one lights its gate, itself and its pods', () => {
+    show()
+    const hosts = [...new Set(units.flatMap(u => u.ingresses.flatMap(i => i.hosts ?? [])))]
+    const sites = [...document.querySelectorAll('.site')]
+    expect(sites).toHaveLength(hosts.length)
+    // named without the cluster domain
+    expect(sites.map(s => s.querySelector('.site-text')!.textContent).sort()).toEqual(hosts.map(h => siteName(h, snap.cluster.domain)).sort())
+    const u = units.find(x => x.ingresses.some(i => i.hosts?.length) && x.pods.length)!
+    const host = u.ingresses.find(i => i.hosts?.length)!.hosts![0]
+    const st = sites.find(s => s.querySelector('.site-text')!.textContent === siteName(host, snap.cluster.domain))!
+    fireEvent.pointerEnter(st, { clientX: 1, clientY: 1 })
+    expect(st).toHaveClass('on')
+    expect(document.querySelectorAll('.site.on')).toHaveLength(1)
+    expect(document.querySelectorAll('.site.dim')).toHaveLength(sites.length - 1)
+    expect(document.querySelectorAll('.gate.lit')).toHaveLength(1)
+    const lit = new Set([...document.querySelectorAll('.pod.lit')].map(e => e.getAttribute('data-pod')!.split('/')[0]))
+    expect(lit.has(u.id)).toBe(true)
+    expect(document.querySelector('.tooltip')!.textContent).toContain(host)
   })
 
   it('tooltips: a pod, the router, a gate, a staged app', () => {

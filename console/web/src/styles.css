@@ -849,16 +849,14 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 @media (prefers-reduced-motion: reduce) { .gate.lit .gate-field { animation: none; } }
 .lb-sub.halo { paint-order: stroke; stroke: rgba(0, 0, 0, .7); stroke-width: 3px; }
 .lb-label.gate-ip { font-size: 12px; }
-/* a site's name over the pod it reaches */
-.host-tag { --hue: 188; cursor: pointer; transition: opacity .2s; }
-.host-plate { fill: rgba(4, 10, 22, .88); stroke: hsl(var(--hue) 100% 66% / .8); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.host-text { font: 600 9.5px var(--mono); fill: hsl(var(--hue) 100% 82%); text-anchor: middle; letter-spacing: .02em; }
-.host-leader { stroke: hsl(var(--hue) 100% 70% / .55); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.host-foot { fill: hsl(var(--hue) 100% 75%); }
-.host-tag.lan .host-plate { stroke-dasharray: 3 2; stroke: hsl(var(--hue) 60% 62% / .7); }
-.host-tag.lan .host-text { fill: hsl(var(--hue) 40% 76%); }
-.host-tag.on .host-plate, .host-tag:hover .host-plate { stroke-width: 1.6; fill: rgba(6, 16, 32, .96); }
-.host-tag.dim { opacity: .12; }
+/* a site: one host, below the gate it comes in by */
+.site { --hue: 188; cursor: pointer; transition: opacity .2s; }
+.site-plate { fill: rgba(4, 10, 22, .9); stroke: hsl(var(--hue) 100% 66% / .85); stroke-width: 1; }
+.site-text { font: 600 9.5px var(--mono); fill: hsl(var(--hue) 100% 84%); text-anchor: middle; letter-spacing: .02em; }
+.site.lan .site-plate { stroke-dasharray: 3 2; stroke: hsl(var(--hue) 60% 62% / .75); }
+.site.lan .site-text { fill: hsl(var(--hue) 40% 78%); }
+.site.on .site-plate, .site:hover .site-plate { stroke-width: 1.6; fill: rgba(6, 16, 32, .97); }
+.site.dim { opacity: .14; }
 .zone-label.halo { paint-order: stroke; stroke: rgba(0, 0, 0, .7); stroke-width: 3px; text-anchor: middle; }
 
 /* ---------- DNS and firewall pages ---------- */
