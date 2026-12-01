@@ -26,8 +26,9 @@ components on and sets values. So:
 - **Nothing from one cluster:** no domains, hosts, IPs, account IDs or
   personal apps. Config repos check with their `tools/check-balsa`.
 - **Reconcile, don't just alert.** Prefer things that keep live state equal
-  to git and revert drift: Argo CD, operators, ACK for AWS, Crossplane for
-  other APIs, `host_pull` for hosts. A drift alert is for what can't be
+  to git and revert drift: Argo CD, operators, ACK for AWS, tofu-controller
+  re-applying OpenTofu stacks for APIs with no maintained operator (GitHub,
+  Cloudflare), `host_pull` for hosts. A drift alert is for what can't be
   reconciled.
 - **Document the pattern, not just the knob.** A component README says what
   it's for, what's on by default, and how a cluster bends it.
