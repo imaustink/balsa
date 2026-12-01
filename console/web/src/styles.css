@@ -857,6 +857,17 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .site.lan .site-text { fill: hsl(var(--hue) 40% 78%); }
 .site.on .site-plate, .site:hover .site-plate { stroke-width: 1.6; fill: rgba(6, 16, 32, .97); }
 .site.dim { opacity: .14; }
+.site-pad { fill: hsl(var(--hue) 100% 60% / .14); stroke: hsl(var(--hue) 100% 70% / .7); stroke-width: 1; }
+.site-core { fill: hsl(var(--hue) 100% 72% / .7); }
+.site-stem { stroke: hsl(var(--hue) 100% 72% / .7); stroke-width: 1.2; stroke-dasharray: 2 2; }
+.site-rule { stroke: hsl(var(--hue) 100% 66% / .45); stroke-width: 1; }
+.site-dot { fill: hsl(var(--hue) 100% 78% / .8); }
+.site-lock rect { fill: hsl(var(--hue) 100% 80%); }
+.site-lock path { fill: none; stroke: hsl(var(--hue) 100% 80%); stroke-width: 1.1; }
+.site.lan .site-pad { stroke-dasharray: 3 2; }
+.site.on .site-pad { fill: hsl(var(--hue) 100% 60% / .32); stroke-width: 1.6; animation: sitePulse 1.6s ease-in-out infinite; }
+@keyframes sitePulse { 50% { stroke-opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .site.on .site-pad { animation: none; } }
 .zone-label.halo { paint-order: stroke; stroke: rgba(0, 0, 0, .7); stroke-width: 3px; text-anchor: middle; }
 
 /* ---------- DNS and firewall pages ---------- */

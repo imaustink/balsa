@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Container, Forward, Node, Pod, Router, Service, Snapshot, Volume } from '../lib/api'
 import { fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
-import { Beam, CLOUD_Z, IsoBox, IsoCylinder, IsoLabel, IsoSlab, LabelStack, P, faceMatrix, pts, trafficStyle } from './iso'
+import { Beam, CLOUD_Z, IsoBox, IsoCylinder, IsoLabel, IsoSlab, LabelStack, P, T, faceMatrix, pts, trafficStyle } from './iso'
 import { uplinks, jobState } from '../lib/backups'
 import { BackupLink, BackupStation, BackupTip, type StationPlace } from './BackupStation'
 import { ProviderStation, ProviderTip, type ProviderPlace } from './ProviderStation'
@@ -152,7 +152,7 @@ export function siteName(host: string, domain?: string) {
 
 // Sites in rows below the gates, inside the ring. Their labels keep their
 // size on screen as far out as the zoom the layout is made for (SITE_SCALE).
-const SITE_SCALE = 1.8, SITE_PLATE = 15, SITE_D0 = 6.5, SITE_ROW = 3.1
+const SITE_SCALE = 1.8, SITE_PLATE = 15, SITE_BAR = 6, SITE_STEM = 12, SITE_D0 = 6.5, SITE_ROW = 3.1
 // Screen pixels per world unit along a row (rows run left to right on screen).
 const ROW_PX = 2 * Math.cos(Math.PI / 6) * Math.SQRT1_2 * 30
 
@@ -175,12 +175,13 @@ export function layoutSites<T>(items: T[], o: { R: number /* the gates' radius: 
     if (clear(cx, cy)) while (hw < 60 && clear(cx + tx * (hw + 0.25), cy + ty * (hw + 0.25)) && clear(cx - tx * (hw + 0.25), cy - ty * (hw + 0.25))) hw += 0.25
     rows.push({ cx, cy, cap: clear(cx, cy) ? Math.floor((2 * hw) / o.spacing) + 1 : 0 })
   }
-  // The fewest rows in a run that hold them all, nearest the gates: rows
-  // squeezed between the nodes beside the gap give way to wider ones.
+  // A run of rows that holds them all, ending as near the gates as it can
+  // (then the fewest rows): rows squeezed between the nodes beside the gap
+  // give way to wider ones below, but the block stays up by the gates.
   let pick = { from: 0, n: rows.length }
-  for (let n = 1; n <= rows.length && pick.n === rows.length; n++) {
-    for (let from = 0; from + n <= rows.length; from++) {
-      if (rows.slice(from, from + n).reduce((a, r) => a + r.cap, 0) >= items.length) { pick = { from, n }; break }
+  for (let end = 1; end <= rows.length && pick.n === rows.length; end++) {
+    for (let from = end - 1; from >= 0; from--) {
+      if (rows.slice(from, end).reduce((a, r) => a + r.cap, 0) >= items.length) { pick = { from, n: end - from }; break }
     }
   }
   // As many in each row as an even share allows, the rest where there's room.
@@ -575,7 +576,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     }
     const list = [...byHost.values()].sort((a, b) => sx(a) - sx(b) || a.host.localeCompare(b.host))
     const longest = Math.max(0, ...list.map(st => st.name.length))
-    const spacing = ((longest * 5.7 + 20) * SITE_SCALE) / ROW_PX
+    // The widest window (name, padlock, padding), and a gap.
+    const spacing = ((longest * 5.7 + 26 + 12) * SITE_SCALE) / ROW_PX
     return layoutSites(list, { R: gateR, nodes: L.placed, spacing }).map(({ item, x, y }) => ({
       ...item, x, y, gate: item.lan ? lanGate : wanGate ?? lanGate,
     }))
@@ -585,7 +587,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const siteOn = (st: Site) => hover?.site ? hover.site.host === st.host
     : hover?.gate ? sameGate(hover.gate, st.gate)
       : !!active && st.targets.some(t => active.has(t.unit.id))
-  const siteAt = (st: Site): [number, number, number] => [st.x, st.y, 0.25]
+  // A site is a little browser window on a stem over a pad: traffic comes
+  // in at the window's top and leaves for the pods from the pad.
+  const siteAt = (st: Site): [number, number, number] => [st.x, st.y, 0.05]
+  const siteTop = (st: Site): [number, number, number] => [st.x, st.y, 0.05 + ((SITE_STEM + SITE_BAR + SITE_PLATE) * siteScale) / T]
 
   const beams = useMemo(() => {
     const out: ReactNode[] = []
@@ -595,7 +600,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const pods = st.targets.reduce((a, t) => a + t.pods.length, 0)
       const rps = st.targets.reduce((a, t) => a + t.unit.rps / Math.max(1, t.unit.ingresses.flatMap(i => i.hosts ?? []).length), 0)
       const hue = (u: Unit) => (u.kind === 'tenant' ? u.hue : 188)
-      out.push(<Beam key={'g' + st.host} from={st.gate?.top ?? edgeTop} to={siteAt(st)} lift={0.7} hue={hue(st.targets[0].unit)} active={on} rps={rps} />)
+      out.push(<Beam key={'g' + st.host} from={st.gate?.top ?? edgeTop} to={siteTop(st)} lift={0.5} hue={hue(st.targets[0].unit)} active={on} rps={rps} />)
       for (const t of st.targets) t.pods.forEach((pp, i) => out.push(
         <Beam key={'s' + st.host + t.unit.id + i} from={siteAt(st)} to={podTop(pp)} lift={1.3} hue={hue(t.unit)}
           active={on && (!!hover?.site || !!hover?.gate || !!active?.has(t.unit.id))} rps={pods ? rps / pods : 0} />,
@@ -624,7 +629,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       }
     }
     return out
-  }, [units, anchors, active, gates, sites, hover?.gate, hover?.site]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [units, anchors, active, gates, sites, siteScale, hover?.gate, hover?.site]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Backups: each backed-up pod to its controller, each controller to its
   // bucket. A CronJob is its own controller: its pods go straight out.
@@ -817,18 +822,35 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
               const hue = u.kind === 'tenant' ? u.hue : 188
               const on = siteOn(st)
               const faded = (!!hover?.site || !!hover?.gate || !!active) && !on
-              const [px, py] = P(st.x, st.y, 0.25)
-              const w = st.name.length * 5.7 + 14
+              const [px, py] = P(st.x, st.y, 0.05)
+              const lock = st.tls ? 10 : 0
+              const w = st.name.length * 5.7 + 16 + lock
+              const H = SITE_BAR + SITE_PLATE
+              // the pad: a ring on the floor, a world ellipse
+              const rx = 0.42 * T * Math.SQRT2 * Math.cos(Math.PI / 6), ry = 0.42 * T * Math.SQRT2 * 0.5
               return (
                 <g key={st.host} className={`site ${st.lan ? 'lan' : ''} ${faded ? 'dim' : ''} ${on ? 'on' : ''}`}
                   style={{ '--hue': hue } as React.CSSProperties}
                   onPointerEnter={e => tip(e, siteHover(st))} onPointerMove={e => tip(e, siteHover(st))}
                   onPointerLeave={() => setHover(null)}
                   onClick={e => { if (!pz.wasDrag()) { e.stopPropagation(); onSelect(u.id) } }}>
-                  <IsoBox x={st.x - 0.45} y={st.y - 0.45} z={0} w={0.9} d={0.9} h={0.18} hue={hue} sat={st.lan ? 45 : 85} light={st.lan ? 40 : 52} glow={on} className="site-tile" />
-                  <g transform={`translate(${px.toFixed(1)},${(py - 9 * siteScale).toFixed(1)}) scale(${siteScale.toFixed(3)})`}>
-                    <rect x={-w / 2} y={-SITE_PLATE} width={w} height={SITE_PLATE} rx={3} className="site-plate" />
-                    <text y={-SITE_PLATE / 2 + 3.2} className="site-text">{st.name}</text>
+                  <ellipse cx={px} cy={py} rx={rx} ry={ry} className="site-pad" />
+                  <ellipse cx={px} cy={py} rx={rx * 0.45} ry={ry * 0.45} className="site-core" />
+                  <g transform={`translate(${px.toFixed(1)},${py.toFixed(1)}) scale(${siteScale.toFixed(3)})`}>
+                    <line x1={0} y1={0} x2={0} y2={-SITE_STEM} className="site-stem" />
+                    {/* the window: a title bar with its three dots, then the address */}
+                    <g transform={`translate(0,${-SITE_STEM})`}>
+                      <rect x={-w / 2} y={-H} width={w} height={H} rx={3} className="site-plate" />
+                      <path d={`M${-w / 2 + 0.5},${-H + SITE_BAR} h${w - 1}`} className="site-rule" />
+                      {[0, 1, 2].map(i => <circle key={i} cx={-w / 2 + 5 + i * 4} cy={-H + SITE_BAR / 2 + 0.3} r={1.1} className="site-dot" />)}
+                      {st.tls && (
+                        <g className="site-lock" transform={`translate(${-w / 2 + 6},${-SITE_PLATE / 2 - 3.4})`}>
+                          <rect x={0} y={2.8} width={6} height={4.4} rx={0.8} />
+                          <path d="M1.4,2.9 v-1.1 a1.6,1.6 0 0 1 3.2,0 v1.1" />
+                        </g>
+                      )}
+                      <text x={lock / 2} y={-SITE_PLATE / 2 + 3.4} className="site-text">{st.name}</text>
+                    </g>
                   </g>
                 </g>
               )
