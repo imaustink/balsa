@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.21.0
+
+A read-only Vault role, for checking Vault's configuration against git.
+
+- **vault: `auditRole`** (off by default). It reads auth methods and their
+  roles, secret engines, policies and audit devices, but **no secret values**
+  (no KV paths). It's how you list what Vault holds before turning on
+  `purgeUnmanagedConfig`, without the root token.
+  - Its policy, Kubernetes auth role and ServiceAccount are named
+    `auditRole.name` (default `audit`). Its tokens last 10 minutes, at most
+    30.
+  - Log in like the ops role: `tools/vault-token --role audit`.
+- Nothing changes unless you enable it.
+
 ## v0.20.0
 
 k3s's CoreDNS no longer runs as a single pod.

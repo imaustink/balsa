@@ -136,6 +136,20 @@ spec:
             capabilities = ["read"]
           }
       {{- end }}
+      {{- if .Values.auditRole.enabled }}
+      - name: {{ .Values.auditRole.name }}
+        rules: |
+          path "sys/auth" { capabilities = ["read"] }
+          path "sys/mounts" { capabilities = ["read"] }
+          path "sys/policies/acl" { capabilities = ["list"] }
+          path "sys/policies/acl/*" { capabilities = ["read"] }
+          # Listing audit devices is a root-protected path: sudo here grants
+          # only that read, not enabling or disabling one.
+          path "sys/audit" { capabilities = ["read", "sudo"] }
+          path "auth/+/role" { capabilities = ["list"] }
+          path "auth/+/role/*" { capabilities = ["read"] }
+          path "auth/+/config" { capabilities = ["read"] }
+      {{- end }}
       {{- with .Values.extraPolicies }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
@@ -162,6 +176,15 @@ spec:
             audience: vault
             policies: ["vault-snapshot"]
             ttl: 15m
+          {{- end }}
+          {{- if .Values.auditRole.enabled }}
+          - name: {{ .Values.auditRole.name }}
+            bound_service_account_names: [{{ .Values.auditRole.name | quote }}]
+            bound_service_account_namespaces: [{{ $ns | quote }}]
+            audience: vault
+            policies: [{{ .Values.auditRole.name | quote }}]
+            ttl: {{ .Values.auditRole.ttl }}
+            max_ttl: {{ .Values.auditRole.maxTTL }}
           {{- end }}
           {{- with .Values.extraKubernetesRoles }}
           {{- toYaml . | nindent 10 }}
