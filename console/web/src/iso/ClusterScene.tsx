@@ -152,7 +152,7 @@ export function siteName(host: string, domain?: string) {
 
 // Sites in rows below the gates, inside the ring. Their labels keep their
 // size on screen as far out as the zoom the layout is made for (SITE_SCALE).
-const SITE_SCALE = 1.8, SITE_PLATE = 15, SITE_D0 = 5, SITE_ROW = 2.4
+const SITE_SCALE = 1.8, SITE_PLATE = 15, SITE_D0 = 6.5, SITE_ROW = 3.1
 // Screen pixels per world unit along a row (rows run left to right on screen).
 const ROW_PX = 2 * Math.cos(Math.PI / 6) * Math.SQRT1_2 * 30
 
@@ -160,7 +160,7 @@ const ROW_PX = 2 * Math.cos(Math.PI / 6) * Math.SQRT1_2 * 30
  *  on screen and stacking inward: each row as wide as it can be without
  *  reaching a node. Items keep their order left to right (they're dealt
  *  into columns), so sorted items keep their beams from crossing. */
-export function layoutSites<T>(items: T[], o: { R: number; nodes: { x: number; y: number; w: number }[]; spacing: number }): { item: T; x: number; y: number }[] {
+export function layoutSites<T>(items: T[], o: { R: number /* the gates' radius: rows start below them */; nodes: { x: number; y: number; w: number }[]; spacing: number }): { item: T; x: number; y: number }[] {
   if (!items.length) return []
   const ux = -Math.cos(BACK), uy = -Math.sin(BACK) // inward
   const tx = -Math.sin(BACK), ty = Math.cos(BACK) // to the right, on screen
@@ -461,7 +461,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   // LAN's, then the other LoadBalancers, alternating outward. Beams start
   // at the gate the traffic comes in by: public sites from the internet's,
   // LAN-only sites from the LAN's.
-  const routerD = L.R + L.w * 0.72 + 3.6
+  // The gates stand just outside the ring, following its curve; the router
+  // above them; the sites in the open between the gates and the ring.
+  const gateR = L.R + L.w * 0.62 + 4.5
+  const routerD = gateR + 5.2
   const fwdIPs = new Set((snap.router?.forwards ?? []).filter(f => f.enabled).map(f => f.forwardIP))
   const gates: GatePlace[] = useMemo(() => {
     const wan = (s: Service) => (s.addresses ?? []).some(a => fwdIPs.has(a))
@@ -472,8 +475,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     return list.map((s, i) => {
       const k = Math.ceil(i / 2), side: GatePlace['side'] = i === 0 ? 'c' : i % 2 ? 'l' : 'r'
       // l: clockwise from BACK, which is left on screen.
-      const a = BACK + ((side === 'l' ? -1 : 1) * k * L.gateGap) / L.R
-      const x = L.R * Math.cos(a), y = L.R * Math.sin(a)
+      const a = BACK + ((side === 'l' ? -1 : 1) * k * L.gateGap) / gateR
+      const x = gateR * Math.cos(a), y = gateR * Math.sin(a)
       // The ring's direction here; a gate spans whichever axis is nearer it.
       const along: GatePlace['along'] = Math.abs(Math.sin(a)) >= Math.abs(Math.cos(a)) ? 'x' : 'y'
       return {
@@ -481,7 +484,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         x, y, z: 0, side, along, row: k % 2 ? 'out' : 'in', top: [x, y, GATE_H + 0.2] as [number, number, number],
       }
     })
-  }, [lbs.map(s => s.namespace + s.name + (s.addresses?.[0] ?? '')).join(), [...fwdIPs].join(), unitById, L.R, L.gateGap]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lbs.map(s => s.namespace + s.name + (s.addresses?.[0] ?? '')).join(), [...fwdIPs].join(), unitById, gateR, L.gateGap]) // eslint-disable-line react-hooks/exhaustive-deps
   const ingressGates = gates.filter(g => g.ingress)
   const wanGate = ingressGates.find(g => g.wan)
   const lanGate = ingressGates.find(g => !g.wan) ?? ingressGates[0]
@@ -490,7 +493,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const router = { x: routerD * Math.cos(BACK) - 1.2, y: routerD * Math.sin(BACK) - 1.2, z: 0.8, w: 2.4 }
   const routerTop: [number, number, number] = [router.x + 1.2, router.y + 1.2, router.z + 0.7]
   // Where beams start when there's no gate for them.
-  const edgeTop: [number, number, number] = [L.R * Math.cos(BACK), L.R * Math.sin(BACK), 1]
+  const edgeTop: [number, number, number] = [gateR * Math.cos(BACK), gateR * Math.sin(BACK), 1]
   const stagedNew = staged.filter(s => !s.deleting)
   const holoA = (3 * Math.PI) / 2, holoD = L.R + L.w + 3
   const holoW = Math.max(3.4, stagedNew.length * 1.9 + 0.6)
@@ -573,7 +576,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     const list = [...byHost.values()].sort((a, b) => sx(a) - sx(b) || a.host.localeCompare(b.host))
     const longest = Math.max(0, ...list.map(st => st.name.length))
     const spacing = ((longest * 5.7 + 20) * SITE_SCALE) / ROW_PX
-    return layoutSites(list, { R: L.R, nodes: L.placed, spacing }).map(({ item, x, y }) => ({
+    return layoutSites(list, { R: gateR, nodes: L.placed, spacing }).map(({ item, x, y }) => ({
       ...item, x, y, gate: item.lan ? lanGate : wanGate ?? lanGate,
     }))
   }, [L, units, snap.cluster.domain, lanGate?.s.name, wanGate?.s.name]) // eslint-disable-line react-hooks/exhaustive-deps
