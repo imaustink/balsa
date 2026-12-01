@@ -7,6 +7,11 @@ TLS certificates from Let's Encrypt, with [cert-manager](https://cert-manager.io
 | `cert-manager` | The controller, webhook and CRDs | chart `cert-manager` (jetstack), defaults in [values/cert-manager.yaml](values/cert-manager.yaml) |
 | `cert-manager-config` | The ClusterIssuers, and the Route 53 credentials for DNS-01 | [config/](config/) |
 
+The webhook runs **2 pods** on different nodes with a PodDisruptionBudget:
+the API server refuses every cert-manager request while the webhook is
+unreachable, so one pod would make a single node's loss stop issuance and
+renewals. `webhook.replicaCount: 1` in your values goes back to one.
+
 ## Issuers
 
 - **`letsencrypt-prod`**: HTTP-01, solved through the ingress controller

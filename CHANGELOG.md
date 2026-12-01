@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.18.0
+
+Losing or draining a node no longer needs someone to step in, and drains
+respect PodDisruptionBudgets instead of timing out into a forced reboot.
+
+- **longhorn: pods on a dead node start elsewhere.** `longhorn-config` sets
+  `node-down-pod-deletion-policy: delete-both-statefulset-and-deployment-pod`:
+  once Longhorn sees a node is down, it deletes the pods there that use its
+  volumes. Before, StatefulSet pods stayed Terminating until someone
+  force-deleted them.
+- **longhorn: drains move a volume's last replica.** `node-drain-policy:
+  block-for-eviction-if-contains-last-replica`: a drain on a node holding a
+  volume's only healthy replica (every `longhorn-single` volume) copies it to
+  another node and then finishes. Before, the drain blocked for good. Each
+  drain now copies that data across disks.
+  Your `settings` merge with these two; `null` keeps Longhorn's own default.
+- **kured: no forced reboots.** `forceReboot: false`, `drainTimeout: 60m`.
+  A drain that can't finish (a PodDisruptionBudget allowing no disruptions)
+  now means kured uncordons the node and tries again later, instead of
+  rebooting after 10 minutes anyway. CloudNativePG primaries and Longhorn's
+  last replicas move off by themselves (above). Memory limit 64Mi to 128Mi.
+- **Admission webhooks run 2 pods**, on different nodes:
+  - cert-manager's webhook, with a PodDisruptionBudget;
+  - External Secrets' webhook, with a PodDisruptionBudget
+    (new `components/external-secrets/values/external-secrets.yaml`);
+  - the CloudNativePG operator, which serves its webhooks (leader election
+    keeps one reconciling).
+
+  Each refuses its resources while unreachable, so with one pod, losing a
+  node stopped certificate renewals or failed Argo CD syncs of apps with an
+  ExternalSecret.
+- **vault: a PodDisruptionBudget** (`podDisruptionBudget.maxUnavailable: 1`),
+  so a drain never takes two Raft members.
+
+Upgrading: nothing to do. Clusters that want the old behaviour set kured's
+`configuration.forceReboot: true` and `drainTimeout: 10m`, `null` for the
+two Longhorn settings, and `replicaCount: 1` for the webhooks.
+
 ## v0.17.0
 
 OpenTofu stacks, reconciled from git: for systems with no Kubernetes

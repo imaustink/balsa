@@ -7,3 +7,22 @@ crds:
   # Never delete the CRDs (and with them every Certificate) if the release is
   # removed.
   keep: true
+
+# The webhook validates and mutates every cert-manager resource, and the API
+# server refuses those requests while it's unreachable (failurePolicy Fail):
+# with one pod, losing its node stops certificate issuance and renewal, and
+# every Argo CD sync that touches a Certificate. Two pods, on different nodes,
+# with a PodDisruptionBudget so a drain never takes both.
+webhook:
+  replicaCount: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/instance: cert-manager
+          app.kubernetes.io/component: webhook

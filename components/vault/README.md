@@ -17,7 +17,8 @@ Settings: [`chart/values.yaml`](chart/values.yaml); your overrides go in
 
 - **3 pods with integrated Raft storage**, one per node. Each Raft volume is a
   single-replica Longhorn volume (`longhorn-single`): Raft already keeps three
-  copies.
+  copies. A PodDisruptionBudget (`podDisruptionBudget.maxUnavailable: 1`)
+  keeps drains from taking down more than the one member Raft can lose.
 - **Auto-unseal** from the Secret `vault/vault-unseal-keys` (5 shares,
   threshold 3), written at init by the Bank-Vaults unsealer. **Anyone who can
   read Secrets in the `vault` namespace can read everything in Vault.**

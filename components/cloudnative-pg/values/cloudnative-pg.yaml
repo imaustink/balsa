@@ -7,3 +7,18 @@ config:
     # restarting every pod on each operator upgrade. Each restart remounts the
     # instance's volume, which is when slow disks are most likely to fail.
     ENABLE_INSTANCE_MANAGER_INPLACE_UPDATES: "true"
+
+# The operator serves CloudNativePG's admission webhooks (failurePolicy Fail
+# on Cluster, Backup, ScheduledBackup, Database, Pooler): with one pod,
+# losing its node blocks every change to them. Two pods on different nodes;
+# leader election (--leader-elect, the chart's default) keeps one reconciling.
+# The chart has no PodDisruptionBudget; the spread keeps a drain from taking
+# both.
+replicaCount: 2
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: cloudnative-pg

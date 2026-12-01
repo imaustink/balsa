@@ -58,8 +58,20 @@ singleReplicaClass:
 diskProfile: ""
 
 # Longhorn Settings, as name: value. Applied as partial Setting objects (only
-# `value`); Longhorn owns the rest. They override diskProfile's.
-settings: {}
+# `value`); Longhorn owns the rest. They override diskProfile's. Yours merge
+# with these defaults; set one to null to leave it at Longhorn's own default.
+settings:
+  # A node that dies with pods using Longhorn volumes: once Longhorn sees the
+  # node is down, delete those pods so they start elsewhere. Longhorn's
+  # default (do-nothing) leaves StatefulSet pods Terminating forever and
+  # Deployment pods stuck on Multi-Attach, until someone force-deletes them.
+  node-down-pod-deletion-policy: delete-both-statefulset-and-deployment-pod
+  # A drain (kured, kubectl drain) on a node holding a volume's only healthy
+  # replica: copy that replica to another node first, then let the drain
+  # finish. Longhorn's default (block-if-contains-last-replica) blocks the
+  # drain for as long as the replica is there, which for a 1-replica volume
+  # (longhorn-single) is forever.
+  node-drain-policy: block-for-eviction-if-contains-last-replica
 
 # Objects of your own, deployed in the same Application, rendered as is.
 extraObjects: []

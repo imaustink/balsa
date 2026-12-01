@@ -78,6 +78,17 @@ mount, even if the UI is green.
   because the chart owns the CRDs: a chart version that dropped one must never
   make Argo CD delete it, and every volume with it.
 - Longhorn Settings in `settings` are partial objects: only `value` is set.
+  Yours merge with balsa's two defaults; `null` leaves one at Longhorn's own
+  default:
+  - `node-down-pod-deletion-policy: delete-both-statefulset-and-deployment-pod`.
+    When a node dies, Longhorn deletes the pods on it that use its volumes,
+    so they start elsewhere. Without this, StatefulSet pods stay Terminating
+    until someone force-deletes them.
+  - `node-drain-policy: block-for-eviction-if-contains-last-replica`. A drain
+    copies a volume's only healthy replica (every `longhorn-single` volume)
+    to another node before it finishes, instead of blocking. That costs a
+    copy of the data across disks on each drain; kured's drains wait for it
+    (kured component).
 - Don't manage individual Volume or Node objects with Argo CD. They're named
   after PVs and change when a volume is recreated, and pruning one deletes the
   volume. Apply those by hand, server-side.

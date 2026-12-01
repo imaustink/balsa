@@ -21,11 +21,15 @@ after a kernel or libc update). kured then:
    `NoPrimary`, `PostgresDown`, `ReplicaNotStreaming`, `ReplicationLag`,
    `TooFewReplicas`, `FailsafeActive`, `Paused`). Only these: an unrelated
    alert shouldn't hold back patching;
-4. cordons and drains the node, for at most 10 minutes. Longhorn's
-   last-replica PodDisruptionBudgets and Postgres primaries' PDBs allow no
-   disruptions and would block a drain forever, so after 10 minutes it reboots
-   anyway: CloudNativePG fails the primary over, Longhorn reattaches the
-   volume when the node is back;
+4. cordons and drains the node, respecting PodDisruptionBudgets. The two
+   that allow no disruptions clear up by themselves: CloudNativePG switches a
+   primary over to a replica once its node is cordoned, and Longhorn (with
+   the longhorn component's `node-drain-policy`,
+   `block-for-eviction-if-contains-last-replica`) copies the last replica of
+   a volume to another node before letting go of it. If the drain isn't done
+   after `drainTimeout` (60 minutes), kured uncordons the node, releases the
+   lock and tries again later; it never reboots a node it couldn't drain
+   (`forceReboot: false`);
 5. reboots, uncordons when the node is back, and keeps the lock 20 more
    minutes so replicas resync and alerts clear before the next node.
 
@@ -43,7 +47,8 @@ Override in `<config.path>/kured/values.yaml`, under `configuration`:
 | `startTime` / `endTime` | `3:00` / `5:00` |
 | `timeZone` | the cluster config's `timezone` |
 | `alertFilterRegexp` | the alerts above (alerts of components you don't run never fire) |
-| `drainTimeout` | `10m` |
+| `drainTimeout` | `60m` |
+| `forceReboot` | `false`: `true` reboots after `drainTimeout` even if the drain didn't finish, overriding PDBs |
 | `lockReleaseDelay` | `20m` |
 
 ## Operating it

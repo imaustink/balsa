@@ -1,0 +1,16 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+# Raft keeps working with one member down, not two. Without this a drain of
+# two nodes (or one while another member is already unhealthy) loses quorum
+# and Vault stops serving, and with it every ExternalSecret refresh.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vault
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vault
+      vault_cr: vault
+{{- end }}
