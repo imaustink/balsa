@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.23.0
+
+The k3s-patroni module looks after the db hosts' OS too, and keeps
+per-role connection limits.
+
+- **New role and playbook: `db_base` / `db-base.yml`.** The db hosts' OS
+  settings, safe to run on a schedule (`host_pull`, mode `apply`):
+  - **sshd hardening** (`db_ssh_hardening`, on): the same drop-in as
+    `node_base`'s;
+  - **an exact `authorized_keys`** (`db_authorized_keys`; empty, the default,
+    leaves it alone);
+  - **a journal cap** (`db_journal_max_use`; empty leaves journald's default);
+  - **etcd, Patroni and PostgreSQL held back from unattended-upgrades**
+    (`db_hold_datastore_packages`, on), so an Ubuntu update can't restart
+    them on all three hosts in the same window;
+  - **leftovers that stay gone** (`db_absent_users`, `db_absent_paths`,
+    `db_absent_snaps`).
+
+  `datastore.yml` and `site.yml` don't run it: add `db-base.yml` yourself.
+- **`postgres_ha`: `pg_role_connection_limits`.** A CONNECTION LIMIT per
+  login role, kept by whichever host is primary: what the ext-postgres-operator
+  can't set, since it isn't a superuser. Missing roles are skipped. Empty by
+  default.
+- **README:** checking k3s nodes' config for drift with `host_pull`
+  (`k3s.yml` in `check`).
+
 ## v0.22.1
 
 Small resilience fixes left over from v0.20.0.
