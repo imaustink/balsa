@@ -21,6 +21,8 @@ type Snapshot struct {
 	// Requests per second through the ingress controller (Traefik's
 	// metrics), between the last two reads. Nil: unknown.
 	Traffic *Traffic `json:"traffic,omitempty"`
+	// What's backed up, by whom, and to where. Nil: no backup system found.
+	Backups *Backups `json:"backups,omitempty"`
 	// Parts of the snapshot that couldn't be read (no metrics-server, no
 	// Argo CD, ...), by name. The rest is still good.
 	Warnings []string `json:"warnings,omitempty"`

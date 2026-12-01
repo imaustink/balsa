@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { parse } from 'yaml'
 import type { AppFile, ProposeResult, RepoState, Snapshot } from '../lib/api'
 import { canWriteForwards } from '../lib/forwards'
@@ -117,8 +117,21 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
   const findNode = (id: string) => { let f: Node | undefined; if (tree) walk(tree, n => { if (n.id === id) f = n }); return f }
 
   // "Expose a port", from the inspector: straight to a new port.
+  // Once: the repo refreshing after a stage mustn't open it again.
+  const focused = useRef(false)
   useEffect(() => {
-    if (focusSection === 'ports' && editing && tree) onAdd('port', findNode('lb') ?? tree)
+    if (focused.current || !focusSection || !editing || !tree) return
+    focused.current = true
+    if (focusSection === 'ports') onAdd('port', findNode('lb') ?? tree)
+    // Backups: the first one there is, or a new one on the database or the
+    // first volume.
+    if (focusSection === 'backup') {
+      let have: Node | undefined
+      walk(tree, n => { if (!have && n.kind === 'backup') have = n })
+      const on = findNode('postgres') ?? findNode('volume:0')
+      if (have) onEdit(have)
+      else if (on) onAdd('backup', on)
+    }
   }, [focusSection, editing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const leaveRaw = () => {

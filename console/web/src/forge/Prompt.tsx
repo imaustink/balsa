@@ -7,7 +7,8 @@ import { IconPlus, IconTrash } from '../ui/icons'
 import { buildTree, KINDS, lbPorts, nodeOfIssue, walk, type Inet, type InetRow, type Node } from './components'
 import { Field, IssueLine, Seg, Stepper, Toggle } from './controls'
 import { KindIcon } from './icons'
-import { effHost, suggestAddress, validate, type Ctx as VCtx, type Spec } from './spec'
+import { DB_BACKUP, VOLUME_GROUP, effHost, suggestAddress, validate, type Ctx as VCtx, type Spec } from './spec'
+import { describeSchedule } from '../lib/backups'
 
 interface Props {
   mode: 'add' | 'edit'
@@ -100,7 +101,7 @@ export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsF
 }
 
 // Fields whose issues the editor shows under the field itself.
-const FIELD_SHOWN = new Set(['name', 'image', 'port', 'replicas', 'host', 'hostname', 'sso', 'oidc', 'health', 'lb', 'database'])
+const FIELD_SHOWN = new Set(['name', 'image', 'port', 'replicas', 'host', 'hostname', 'sso', 'oidc', 'health', 'lb', 'database', 'dbbackup', 'volbackup'])
 
 interface EditorProps {
   kind: Node['kind']; node?: Node
@@ -214,7 +215,7 @@ function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editi
     }
     case 'postgres': return (
       <>
-        <p className="sec-note">CloudNativePG, nightly backups and WAL archiving to S3. <span className="mono">DATABASE_URL</span> lands in the app's environment.</p>
+        <p className="sec-note">CloudNativePG. <span className="mono">DATABASE_URL</span> lands in the app's environment. {d.database.backup.enabled ? 'Backed up to the backup bucket: its Backup says when.' : 'Not backed up: add a Backup to it.'}</p>
         <div className="row2">
           <Field label="Size" issues={of('database')}><input autoFocus value={d.database.size} onChange={e => set('database', { ...d.database, size: e.target.value })} /></Field>
           <Field label="Instances" hint="2+: a standby on another node"><Stepper value={d.database.instances} min={1} max={5} onChange={v => set('database', { ...d.database, instances: v })} /></Field>
@@ -235,6 +236,8 @@ function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editi
         </>
       )
     }
+    // Only this backup's issues reach the prompt.
+    case 'backup': return node ? <BackupEditor d={d} setD={setD} snap={snap} nodeId={node.id} issues={issues} /> : null
     case 'env': return (
       <>
         {d.env.map((e, i) => (
@@ -321,6 +324,62 @@ function LBEditor({ d, setD, snap, issues }: { d: Spec; setD: (f: (s: Spec) => S
         <Toggle on={lb.preserveSourceIP} onChange={v => setLB({ preserveSourceIP: v })} />
         <div><b>Keep client IPs</b><span>externalTrafficPolicy: Local. Only nodes running the app announce the address.</span></div>
       </label>
+    </>
+  )
+}
+
+const DB_SCHEDULES: [string, string][] = [
+  ['0 30 2 * * *', 'nightly, 02:30'],
+  ['0 0 */6 * * *', 'every 6 hours'],
+  ['0 0 * * * *', 'hourly'],
+  ['0 30 2 * * 0', 'weekly, Sunday 02:30'],
+]
+
+/** A backup of the database (schedule, how long it keeps them) or of a
+ *  volume (the Longhorn job group it joins). */
+function BackupEditor({ d, setD, snap, nodeId, issues }: { d: Spec; setD: (f: (s: Spec) => Spec) => void; snap: Snapshot; nodeId: string; issues: ReturnType<typeof validate> }) {
+  const b = snap.backups
+  const bucket = b?.targets[0]
+  const where = bucket ? `${bucket.provider}, s3://${bucket.bucket}` : 'the backup bucket (backups.s3 in the cluster config)'
+  const name = d.name.trim() || 'app'
+  if (nodeId === 'backup:postgres') {
+    const bk = d.database.backup
+    const set = (patch: Partial<typeof bk>) => setD(s => ({ ...s, database: { ...s.database, backup: { ...s.database.backup, ...patch } } }))
+    const preset = DB_SCHEDULES.some(([c]) => c === bk.schedule)
+    return (
+      <>
+        <Field label="When" hint={preset ? undefined : describeSchedule(bk.schedule)} issues={issues}>
+          <div className="chips">
+            {DB_SCHEDULES.map(([c, label]) => <button key={c} className={`chip ${bk.schedule === c ? 'on' : ''}`} onClick={() => set({ schedule: c })}>{label}</button>)}
+          </div>
+        </Field>
+        <div className="row2">
+          <Field label="Schedule" hint="cron, six fields: seconds first"><input className="mono" value={bk.schedule} onChange={e => set({ schedule: e.target.value })} /></Field>
+          <Field label="Keep for" hint="30d, 4w, 6m"><input autoFocus value={bk.retention} placeholder={DB_BACKUP.retention} onChange={e => set({ retention: e.target.value.trim() })} /></Field>
+        </div>
+        <p className="sec-note">A base backup on this schedule, and the write-ahead log archived as it's written, so it restores to any moment in the last {bk.retention || DB_BACKUP.retention}. To {where}, under <span className="mono">cnpg/{name}</span>.</p>
+      </>
+    )
+  }
+  const i = +nodeId.split(':')[2]
+  const v = d.volumes[i]
+  const [group, setGroup] = useState(v?.backup ?? VOLUME_GROUP)
+  if (!v) return null
+  const jobs = [...new Map((b?.jobs ?? []).filter(j => j.controller === 'longhorn' && j.via).map(j => [j.via!, j])).values()]
+  return (
+    <>
+      <Field label="Recurring job group" hint="empty: backup, balsa's nightly job" issues={issues}>
+        {/* Empty while typing means the default group: the backup stays. */}
+        <input autoFocus className="mono" value={group} placeholder={VOLUME_GROUP} onChange={e => {
+          const g = e.target.value.trim().toLowerCase()
+          setGroup(g)
+          setD(s => ({ ...s, volumes: s.volumes.map((x, j) => j === i ? { ...x, backup: g || VOLUME_GROUP } : x) }))
+        }} />
+      </Field>
+      {jobs.length > 0 && (
+        <div className="sec-note">Longhorn's backup jobs here: {jobs.map(j => <span key={j.via} className="mono">{j.via} ({describeSchedule(j.schedule ?? '')}{j.retention ? `, keeps ${j.retention}` : ''}) </span>)}</div>
+      )}
+      <p className="sec-note">Group <span className="mono">backup</span> is balsa's <span className="mono">nightly-backups</span> (longhorn-config). The volume <span className="mono">{name}-{v.name}</span> goes to {where}, under <span className="mono">longhorn/</span>.</p>
     </>
   )
 }

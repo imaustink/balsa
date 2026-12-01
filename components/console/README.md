@@ -177,6 +177,7 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_DNS_SERVER` | Blocky's Service, with the blocky component | the LAN's DNS server, `host:port`, for live answers (see [DNS](#dns)) |
 | `BALSA_DNS_PUBLIC` | `1.1.1.1` | a public resolver, for what the internet sees; `none` not to ask |
 | `BALSA_DNS_FILE` | `<config.path>/blocky/values.yaml`, with the blocky component | Blocky's values file in the config repo, which the DNS page edits |
+| `BALSA_BACKUP_BUCKET`, `BALSA_BACKUP_ENDPOINT` | `backups.s3` | the backup bucket and its endpoint, for drawing where backups go (see [backups](#backups)) |
 | `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
 
 ## The forge
@@ -196,6 +197,7 @@ hangs off it or off a component that makes sense to carry it:
 | Internet forward | a Port on the load balancer | one each | a router port forward file (see [the router](#port-forwards-from-the-console)) |
 | Postgres | App | one | `database` |
 | Volume | App | any | `volumes` |
+| Backup | Postgres, or a Volume | one each | `database.backup`; `volumes.<name>.backup` |
 | Variables | App | one, holding them all | `env` |
 | Secret | App | any | `secretEnv` |
 | Health check | App | one | `health.path` |
@@ -326,6 +328,34 @@ comments and anything it doesn't know:
 Edits collect into one pull request. Records set elsewhere (inline in the
 cluster config) aren't seen; keep them in the values file. Upstreams,
 blocklists and client groups are shown, and edited in the file itself.
+
+## Backups
+
+The grid draws the backup bucket out past the ring, named after its
+provider (Cloudflare R2, AWS S3, Backblaze B2, MinIO, ... from
+`backups.s3.endpoint`). Links run from each backed-up pod to the controller
+that copies it out, and from the controller to the bucket, colored by how
+the last run went: green, amber when late or not yet run, red when failing.
+Hover the bucket for what goes there; click it for every backup, with its
+schedule, what it keeps, where in the bucket, its last success and its
+error. Focusing an app lights its own; its inspector lists them too.
+
+It finds them in the cluster, read only:
+
+- **Longhorn**: each `backup` RecurringJob, and the volumes in its groups
+  (their last backup, failed Backups, the BackupTarget's reachability).
+- **CloudNativePG**: each Cluster that archives to object storage (the
+  Barman Cloud plugin's ObjectStore, or `barmanObjectStore`), its
+  ScheduledBackup, its Backups, and WAL archiving's condition.
+- **CronJobs** annotated `balsa.imaustink.github.io/backup: <path in the
+  bucket>` (or `s3://bucket/path`), with `.../backup-retention` and
+  `.../backup-source` (a label selector for the pods whose data it is).
+  Vault's snapshots carry them.
+
+A failing backup, or one more than twice its interval late, is listed under
+**Needs attention**. In the forge, a **Backup** goes on a Postgres database
+(schedule, how long to keep them) or a volume (the Longhorn job group it
+joins; `backup`, balsa's `nightly-backups`, by default).
 
 ## Notes
 

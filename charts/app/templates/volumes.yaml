@@ -8,6 +8,13 @@ metadata:
   namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "app.labels" $ | nindent 4 }}
+    {{- with $v.backup }}
+    {{- /* Longhorn copies these labels to the volume, which puts it in the
+           recurring job group: `true` is the group "backup" (longhorn's
+           nightly-backups). */}}
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/{{ eq (toString .) "true" | ternary "backup" . }}: enabled
+    {{- end }}
   annotations:
     # The data: never pruned or deleted by Argo CD.
     argocd.argoproj.io/sync-options: Prune=false,Delete=false

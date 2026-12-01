@@ -180,6 +180,7 @@ volumes:
   data:
     size: 10Gi
     mountPath: /data
+    backup: true
 resources:
   requests: { cpu: 500m, memory: 2Gi }
   limits: { memory: 3Gi }
@@ -571,6 +572,8 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 		Volume{Namespace: "pocket-id", Name: "pocket-id-data", Size: "1Gi", StorageClass: "longhorn", Phase: "Bound"},
 	)
 
+	s.Backups = demoPlatformBackups(s, now)
+
 	// Tenant apps, from their files.
 	names := make([]string, 0, len(d.apps))
 	for n := range d.apps {
@@ -762,10 +765,46 @@ func (d *Demo) tenant(s *Snapshot, a *demoApp, now time.Time, addPod func(Pod, i
 			addPod(p, int(hash(p.Name)%uint64(demoSchedulable)))
 		}
 		s.Volumes = append(s.Volumes, Volume{Namespace: ns, Name: name + "-postgres-1", Size: getStr(db, "size", "5Gi"), StorageClass: "longhorn", Phase: "Bound"})
+		if bk := getMap(db, "backup"); bk["enabled"] != false {
+			job := BackupJob{
+				Controller: "cloudnative-pg", ControllerNamespace: "cnpg-system", Kind: "database", Namespace: ns, Name: name + "-postgres",
+				Target: demoBucket, Path: "cnpg/" + name, Schedule: getStr(bk, "schedule", "0 30 2 * * *"), Retention: getStr(bk, "retention", "30d"), Continuous: true,
+			}
+			for i := int64(1); i <= getNum(db, "instances", 1); i++ {
+				job.Pods = append(job.Pods, fmt.Sprintf("%s-postgres-%d", name, i))
+			}
+			if age > 20*time.Second {
+				job.LastSuccess = demoLastRun(now, 2, 31)
+			}
+			s.Backups.Jobs = append(s.Backups.Jobs, job)
+		}
 	}
-	for vname, v := range getMap(spec, "volumes") {
-		vm, _ := v.(map[string]any)
+	vnames := make([]string, 0)
+	for vname := range getMap(spec, "volumes") {
+		vnames = append(vnames, vname)
+	}
+	sort.Strings(vnames)
+	for _, vname := range vnames {
+		vm, _ := getMap(spec, "volumes")[vname].(map[string]any)
 		s.Volumes = append(s.Volumes, Volume{Namespace: ns, Name: name + "-" + vname, Size: getStr(vm, "size", "1Gi"), StorageClass: "longhorn", Phase: "Bound"})
+		if b := vm["backup"]; b == true || (b != nil && b != false && fmt.Sprint(b) != "") {
+			job := BackupJob{
+				Controller: "longhorn", ControllerNamespace: "longhorn-system", Kind: "volume", Namespace: ns, Name: name + "-" + vname,
+				Target: demoBucket, Path: "longhorn/", Schedule: "0 5 * * *", Retention: "7 backups", Via: "nightly-backups",
+			}
+			if g, ok := b.(string); ok && g != "backup" {
+				job.Via = g
+			}
+			for _, p := range s.Pods {
+				if p.Namespace == ns && p.App == name {
+					job.Pods = append(job.Pods, p.Name)
+				}
+			}
+			if age > 20*time.Second {
+				job.LastSuccess = demoLastRun(now, 5, 3)
+			}
+			s.Backups.Jobs = append(s.Backups.Jobs, job)
+		}
 	}
 
 	svc := Service{Namespace: ns, Name: name, Type: "ClusterIP", ClusterIP: fmt.Sprintf("10.43.%d.%d", hash(name)%250, hash(name+"ip")%250+2),
@@ -872,4 +911,42 @@ func (d *Demo) events(now time.Time) []Event {
 	}
 	sort.Slice(ev, func(i, j int) bool { return ev[i].Time.After(ev[j].Time) })
 	return ev
+}
+
+const demoBucket = "example-backups"
+
+// demoLastRun is the last time a daily job at hh:mm (UTC) finished.
+func demoLastRun(now time.Time, hh, mm int) *time.Time {
+	now = now.UTC()
+	t := time.Date(now.Year(), now.Month(), now.Day(), hh, mm, 0, 0, time.UTC)
+	if t.After(now) {
+		t = t.Add(-24 * time.Hour)
+	}
+	return &t
+}
+
+// demoPlatformBackups: the bucket, and what the platform backs up to it
+// (Vault's snapshots, Pocket ID's volume).
+func demoPlatformBackups(s *Snapshot, now time.Time) *Backups {
+	b := &Backups{
+		Targets: []BackupTarget{{ID: demoBucket, Provider: "Cloudflare R2", Endpoint: "https://0123456789abcdef.r2.cloudflarestorage.com", Bucket: demoBucket}},
+	}
+	vault := BackupJob{
+		Controller: "cronjob", ControllerNamespace: "vault", Kind: "snapshot", Namespace: "vault", Name: "vault-snapshot",
+		Target: demoBucket, Path: "vault/", Schedule: "30 4 * * *", Retention: "newest 30", LastSuccess: demoLastRun(now, 4, 31),
+	}
+	pocket := BackupJob{
+		Controller: "longhorn", ControllerNamespace: "longhorn-system", Kind: "volume", Namespace: "pocket-id", Name: "pocket-id-data",
+		Target: demoBucket, Path: "longhorn/", Schedule: "0 5 * * *", Retention: "7 backups", Via: "nightly-backups", LastSuccess: demoLastRun(now, 5, 1),
+	}
+	for _, p := range s.Pods {
+		if p.Namespace == "vault" && p.App == "vault" {
+			vault.Pods = append(vault.Pods, p.Name)
+		}
+		if p.Namespace == "pocket-id" && !p.PerNode {
+			pocket.Pods = append(pocket.Pods, p.Name)
+		}
+	}
+	b.Jobs = []BackupJob{pocket, vault}
+	return b
 }

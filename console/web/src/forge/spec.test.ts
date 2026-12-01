@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { lb, pool, service, spec, vctx } from '../test/fixtures'
-import { effHost, emptySpec, fromValues, render, suggestAddress, toValues, validate, type Spec } from './spec'
+import { effHost, emptySpec, fromValues, render, suggestAddress, toValues, validate, type Spec, DB_BACKUP } from './spec'
 
 const FULL = {
   name: 'wiki', image: 'ghcr.io/x/wiki:2.5', port: 3000, replicas: 2, host: 'docs', exposure: 'lan', sso: 'oidc',
@@ -22,13 +22,13 @@ describe('fromValues and toValues', () => {
       oidcCallbacks: '/cb, /cb2', oidcGroups: 'admins', healthPath: '/healthz',
       env: [{ key: 'LOG_LEVEL', value: 'info' }, { key: 'N', value: '3' }], secretEnv: ['wiki/config'],
       lb: { enabled: true, address: '192.0.2.201', pool: 'p', ports: ['game'], preserveSourceIP: true },
-      database: { enabled: true, instances: 2, size: '10Gi' }, cpu: '100m', memory: '128Mi', memoryLimit: '256Mi',
+      database: { enabled: true, instances: 2, size: '10Gi', backup: { ...DB_BACKUP } }, cpu: '100m', memory: '128Mi', memoryLimit: '256Mi',
     })
     expect(s.ports).toEqual([
       { name: 'game', port: 7777, protocol: 'UDP', servicePort: 77, extra: {} },
       { name: 'metrics', port: 9100, protocol: 'TCP', servicePort: '', extra: { appProtocol: 'http' } },
     ])
-    expect(s.volumes).toEqual([{ name: 'data', size: '5Gi', mountPath: '/data', extra: { storageClass: 'longhorn' } }])
+    expect(s.volumes).toEqual([{ name: 'data', size: '5Gi', mountPath: '/data', backup: '', extra: { storageClass: 'longhorn' } }])
   })
   it('round trips', () => {
     const v = toValues(fromValues(FULL))
@@ -42,7 +42,7 @@ describe('fromValues and toValues', () => {
     ['an unknown sso', { sso: 'magic' }, { sso: 'none' }],
     ['proxy sso', { sso: 'proxy' }, { sso: 'proxy' }],
     ['lists that aren’t', { ports: 'x', secretEnv: 'y', env: [1], volumes: 'z', oidc: 'q' }, { ports: [], secretEnv: [], env: [], volumes: [] }],
-    ['a disabled database keeps its size', { database: { size: '3Gi' } }, { database: { enabled: false, instances: 1, size: '3Gi' } }],
+    ['a disabled database keeps its size', { database: { size: '3Gi' } }, { database: { enabled: false, instances: 1, size: '3Gi', backup: { ...DB_BACKUP } } }],
   ])('%s', (_, v, want) => expect(fromValues(v)).toMatchObject(want))
   it('leaves out what’s default or empty', () => {
     const v = toValues({ ...emptySpec(), name: ' web ', image: ' nginx ', hostMode: 'none', env: [{ key: ' ', value: 'x' }], secretEnv: [' '] })
@@ -55,7 +55,7 @@ describe('fromValues and toValues', () => {
     ['oidc with the default callback', { sso: 'oidc', oidcCallbacks: '/auth/callback', oidcGroups: '' }, { sso: 'oidc' }],
     ['a service port equal to the port', { ports: [{ name: 'g', port: 1, protocol: 'TCP', servicePort: 1 }] }, { ports: [{ name: 'g', port: 1 }] }],
     ['an LB with defaults', { lb: { enabled: true, address: '', pool: '', ports: [], preserveSourceIP: false } }, { loadBalancer: { enabled: true } }],
-    ['a database with defaults', { database: { enabled: true, instances: 1, size: '' } }, { database: { enabled: true } }],
+    ['a database with defaults', { database: { enabled: true, instances: 1, size: '', backup: { ...DB_BACKUP } } }, { database: { enabled: true } }],
     ['a limit only', { memory: '', memoryLimit: '1Gi' }, { resources: { limits: { memory: '1Gi' } } }],
   ])('toValues: %s', (_, o, want) => {
     expect(JSON.parse(JSON.stringify(toValues(spec(o as Partial<Spec>))))).toMatchObject(want)
@@ -81,7 +81,7 @@ oidc: { callbackPaths: [ /cb ], env: { CLIENT: x } }
 sso: oidc
 database:
   enabled: true
-  backup: { schedule: "0 3 * * *" } # nightly
+  backup: { schedule: "0 0 3 * * *", remoteKey: backups/other } # nightly
 custom: keep me
 `
   it('an untouched file stays byte for byte', () => {
@@ -96,7 +96,7 @@ custom: keep me
     expect(y).toContain('# nightly')
     const o = parse(y)
     expect(o.replicas).toBe(3)
-    expect(o.database).toEqual({ enabled: true, backup: { schedule: '0 3 * * *' }, size: '20Gi' })
+    expect(o.database).toEqual({ enabled: true, backup: { schedule: '0 0 3 * * *', remoteKey: 'backups/other' }, size: '20Gi' })
     expect(o.oidc).toEqual({ callbackPaths: ['/cb'], env: { CLIENT: 'x' } })
   })
   it('removing a sub-owned map keeps the keys the form doesn’t own', () => {
@@ -104,7 +104,8 @@ custom: keep me
     const o = parse(render({ ...s, sso: 'none', database: { ...s.database, enabled: false } }, BASE))
     expect(o.sso).toBeUndefined()
     expect(o.oidc).toEqual({ env: { CLIENT: 'x' } })
-    expect(o.database).toEqual({ backup: { schedule: '0 3 * * *' } })
+    // The schedule is the form's (it goes with the database); remoteKey isn't.
+    expect(o.database).toEqual({ backup: { remoteKey: 'backups/other' } })
   })
   it('removing a whole owned map deletes it', () => {
     const base = 'name: a\nimage: b\nloadBalancer:\n  enabled: true\n  ports: [x]\n'
@@ -122,7 +123,7 @@ custom: keep me
     expect(parse(y)).toEqual({ name: 'a', image: 'b', replicas: 2, database: { enabled: true } })
     // but a changed port, or a size, is written
     expect(parse(render({ ...fromValues(parse(base)), port: 3000 }, base)).port).toBe(3000)
-    expect(parse(render({ ...fromValues(parse(base)), database: { enabled: true, instances: 1, size: '9Gi' } }, base)).database.size).toBe('9Gi')
+    expect(parse(render({ ...fromValues(parse(base)), database: { enabled: true, instances: 1, size: '9Gi', backup: { ...DB_BACKUP } } }, base)).database.size).toBe('9Gi')
     // and an explicit default stays
     expect(render(fromValues(parse('name: a\nimage: b\nport: 8080\n')), 'name: a\nimage: b\nport: 8080\n')).toBe('name: a\nimage: b\nport: 8080\n')
   })
@@ -161,7 +162,7 @@ describe('validate', () => {
     ['port too big', { port: 70000 }, 'error port'],
     ['replicas too many', { replicas: 51 }, 'error replicas: Between 0 and 50'],
     ['replicas below zero', { replicas: -1 }, 'error replicas'],
-    ['replicas and volumes', { replicas: 2, volumes: [{ name: 'data', size: '1Gi', mountPath: '/d' }] }, 'warn replicas: Volumes are ReadWriteOnce'],
+    ['replicas and volumes', { replicas: 2, volumes: [{ name: 'data', size: '1Gi', mountPath: '/d', backup: '' }] }, 'warn replicas: Volumes are ReadWriteOnce'],
     ['a bad host', { hostMode: 'sub', host: 'Bad_Host' }, 'error host: Lowercase letters'],
     ['a bad hostname', { hostMode: 'full', hostname: 'nodot' }, 'error hostname: A full hostname'],
     ['sign-in without a website', { sso: 'proxy' }, 'error sso: Sign-in needs a website'],
@@ -184,12 +185,12 @@ describe('validate', () => {
     ['an LB address that isn’t one', { lb: { enabled: true, address: 'x', pool: '', ports: ['http'], preserveSourceIP: false } }, 'error lb: x isn’t an IPv4'],
     ['an LB address outside the pools', { lb: { enabled: true, address: '198.51.100.1', pool: '', ports: ['http'], preserveSourceIP: false } }, 'error lb: 198.51.100.1 isn’t in any MetalLB pool'],
     ['an LB address in another pool', { lb: { enabled: true, address: '192.0.2.201', pool: 'other', ports: ['http'], preserveSourceIP: false } }, 'error lb: 192.0.2.201 isn’t in pool other'],
-    ['a bad database size', { database: { enabled: true, instances: 1, size: 'big' } }, 'error database: Size like 5Gi'],
-    ['too many instances', { database: { enabled: true, instances: 6, size: '1Gi' } }, 'error database: 1 to 5 instances'],
-    ['a bad volume name', { volumes: [{ name: 'Data', size: '1Gi', mountPath: '/d' }] }, 'error volumes.0: Volume names'],
-    ['a volume twice', { volumes: [{ name: 'd', size: '1Gi', mountPath: '/d' }, { name: 'd', size: '1Gi', mountPath: '/e' }] }, 'error volumes.1: d is used twice'],
-    ['a bad volume size', { volumes: [{ name: 'd', size: 'x', mountPath: '/d' }] }, 'error volumes.0: d: size like 1Gi'],
-    ['a relative mount path', { volumes: [{ name: 'd', size: '1Gi', mountPath: 'd' }] }, 'error volumes.0: d: mount path must be absolute'],
+    ['a bad database size', { database: { enabled: true, instances: 1, size: 'big', backup: { ...DB_BACKUP } } }, 'error database: Size like 5Gi'],
+    ['too many instances', { database: { enabled: true, instances: 6, size: '1Gi', backup: { ...DB_BACKUP } } }, 'error database: 1 to 5 instances'],
+    ['a bad volume name', { volumes: [{ name: 'Data', size: '1Gi', mountPath: '/d', backup: '' }] }, 'error volumes.0: Volume names'],
+    ['a volume twice', { volumes: [{ name: 'd', size: '1Gi', mountPath: '/d', backup: '' }, { name: 'd', size: '1Gi', mountPath: '/e', backup: '' }] }, 'error volumes.1: d is used twice'],
+    ['a bad volume size', { volumes: [{ name: 'd', size: 'x', mountPath: '/d', backup: '' }] }, 'error volumes.0: d: size like 1Gi'],
+    ['a relative mount path', { volumes: [{ name: 'd', size: '1Gi', mountPath: 'd', backup: '' }] }, 'error volumes.0: d: mount path must be absolute'],
     ['bad cpu', { cpu: '1 core' }, 'error resources: CPU like 100m'],
     ['bad memory', { memory: '1 GB' }, 'error resources: Memory like 128Mi'],
     ['bad memory limit', { memoryLimit: 'lots' }, 'error resources: Memory limit'],

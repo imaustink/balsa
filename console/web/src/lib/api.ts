@@ -67,7 +67,16 @@ export interface Snapshot {
   ingresses: Ingress[] | null; volumes: Volume[] | null; pools: Pool[] | null; events: KEvent[] | null
   warnings?: string[]
   router?: Router; traffic?: Traffic
+  backups?: Backups
 }
+export interface BackupTarget { id: string; provider: string; endpoint?: string; bucket: string; error?: string }
+export interface BackupJob {
+  controller: string; controllerNamespace: string; kind: 'volume' | 'database' | 'snapshot' | string
+  namespace: string; name: string; pods?: string[]; target?: string; path?: string
+  schedule?: string; retention?: string; via?: string; continuous?: boolean
+  lastSuccess?: string; lastFailure?: string; error?: string
+}
+export interface Backups { targets: BackupTarget[]; jobs: BackupJob[] }
 export interface AppFile { name: string; path: string; sha: string; content: string }
 export interface FileChange { path: string; delete?: boolean; content?: string }
 export interface Proposal {

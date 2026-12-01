@@ -24,6 +24,12 @@ kind: CronJob
 metadata:
   name: vault-snapshot
   namespace: {{ $ns }}
+  annotations:
+    # For the balsa console: a backup, where it goes in the backup bucket,
+    # what it keeps, and whose data it is.
+    balsa.imaustink.github.io/backup: {{ printf "%s/" $s.prefix | quote }}
+    balsa.imaustink.github.io/backup-retention: {{ printf "newest %v" $s.keep | quote }}
+    balsa.imaustink.github.io/backup-source: app.kubernetes.io/name=vault
 spec:
   schedule: {{ $s.schedule | quote }}
   # Explicit: without it, k3s uses the nodes' time zone.

@@ -323,6 +323,26 @@ svg .holo-text.bad { fill: var(--bad); }
 .cage.hot { stroke-opacity: 1; stroke-dasharray: none; animation: blink 1.4s infinite; }
 .pod.dim .cage, .pod.dim .cpu-strip { display: none; }
 .cpu-strip { pointer-events: none; }
+/* backups: buckets at a provider, and the links out to them */
+.backup-box { cursor: pointer; }
+.bk-led { fill: hsl(152 100% 60%); animation: blink 2.6s steps(2) infinite; }
+.bk-led.warn { fill: var(--warn); }
+.backup-station.bk-failing .bk-led.warn { fill: var(--bad); }
+.fwd-label.late { fill: var(--warn); }
+.bk-link .bk-flow { stroke-width: 1.2; stroke-dasharray: 3 5; opacity: .5; animation: flow 1.6s linear infinite; }
+.bk-link.feed .bk-flow { stroke-width: .9; stroke-dasharray: 2 6; opacity: .22; }
+.bk-link.active .bk-flow { opacity: 1; stroke-width: 1.6; }
+.bk-link.feed.active .bk-flow { opacity: .8; }
+.bk-link.bk-failing .bk-flow { animation: none; stroke-dasharray: 6 4; opacity: .85; }
+.bk-link circle { opacity: .55; }
+.backup-links { pointer-events: none; }
+.bk-state { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+.bk-row .link { white-space: nowrap; }
+.vol.bk-row { flex-wrap: wrap; }
+.vol.bk-row .app-msg { flex-basis: 100%; }
+.bk-link.active circle { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .bk-link .bk-flow, .bk-led { animation: none; } }
+
 /* the router */
 .router-box { cursor: help; }
 .router-led { fill: hsl(150 100% 60%); animation: blink 2.2s steps(2) infinite; }

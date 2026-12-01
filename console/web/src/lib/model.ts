@@ -1,5 +1,6 @@
 import { parse } from 'yaml'
-import type { App, AppFile, Ingress, Pod, Proposal, Service, Snapshot, Volume } from './api'
+import type { App, AppFile, Backups, Ingress, Pod, Proposal, Service, Snapshot, Volume } from './api'
+import { jobState, jobWhat, jobsIn } from './backups'
 
 export type Health = 'healthy' | 'progressing' | 'degraded' | 'unknown' | 'staged'
 
@@ -137,7 +138,7 @@ export interface Issue { unit: Unit; level: 'bad' | 'stuck'; what: string }
 
 const STUCK_MS = 10 * 60 * 1000
 
-export function issues(units: Unit[], now = Date.now()): { list: Issue[]; busy: Unit[] } {
+export function issues(units: Unit[], now = Date.now(), backups?: Backups): { list: Issue[]; busy: Unit[] } {
   const list: Issue[] = []
   const busy: Unit[] = []
   for (const u of units) {
@@ -154,6 +155,14 @@ export function issues(units: Unit[], now = Date.now()): { list: Issue[]; busy: 
       const p = stuck[0]
       list.push({ unit: u, level: 'stuck', what: `${stuck.length === 1 ? p.name : `${stuck.length} pods`} ${p.status} for ${ago(p.created, now)}${p.reason ? `: ${p.reason}` : ''}` })
     } else if (u.health === 'progressing') busy.push(u)
+    else {
+      // Nothing wrong with the app itself: are its backups keeping up?
+      const jobs = jobsIn(backups, u.id)
+      const failing = jobs.find(j => jobState(j, now) === 'failing')
+      const late = jobs.find(j => jobState(j, now) === 'late')
+      if (failing) list.push({ unit: u, level: 'bad', what: `backup of ${jobWhat(failing)} failing: ${failing.error}` })
+      else if (late) list.push({ unit: u, level: 'stuck', what: `backup of ${jobWhat(late)} late: last ${ago(late.lastSuccess!, now)} ago` })
+    }
   }
   return { list, busy }
 }

@@ -14,6 +14,7 @@ interface Props {
   onSelect: (id: string | null) => void
   onOpenStaged: () => void
   onOpenRouter: () => void
+  onOpenBackups?: () => void
 }
 
 /** True on a phone-sized screen, where the panels fold into a sheet. */
@@ -29,7 +30,7 @@ export function useNarrow(px = 760) {
   return narrow
 }
 
-export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged, onOpenRouter }: Props) {
+export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged, onOpenRouter, onOpenBackups }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState(false)
   const narrow = useNarrow()
@@ -43,7 +44,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   const running = pods.filter(p => p.status === 'running').length
   const apps = (snap.apps ?? []).filter(a => a.kind !== 'root')
   const healthy = apps.filter(a => a.health === 'Healthy' && a.sync === 'Synced').length
-  const { list: attention, busy } = issues(units, Date.parse(snap.time))
+  const { list: attention, busy } = issues(units, Date.parse(snap.time), snap.backups)
   const tenants = units.filter(u => u.kind === 'tenant')
   const prs = new Set(staged.map(s => s.proposal.number)).size
   const cordoned = nodes.filter(n => n.unschedulable)
@@ -142,7 +143,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   return (
     <div className="grid-view">
       <ClusterScene snap={snap} units={units} staged={staged} focus={focus} filter={filter} onSelect={select}
-        onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} />
+        onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} onSelectBackups={onOpenBackups} />
 
       {narrow ? (
         <>

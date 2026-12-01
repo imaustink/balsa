@@ -7,7 +7,13 @@ import { styleOf } from '../lib/yaml'
 // doesn't know about are left alone in the file.
 
 export interface PortSpec { name: string; port: number | ''; protocol: 'TCP' | 'UDP'; servicePort: number | ''; extra?: Record<string, unknown> }
-export interface VolumeSpec { name: string; size: string; mountPath: string; extra?: Record<string, unknown> }
+/** backup: the Longhorn recurring job group it joins ('' none; 'backup' is
+ *  the chart's `true`). */
+export interface VolumeSpec { name: string; size: string; mountPath: string; backup: string; extra?: Record<string, unknown> }
+/** A database's backups (charts/app database.backup). On by default. */
+export interface DBBackup { enabled: boolean; schedule: string; retention: string }
+export const DB_BACKUP: DBBackup = { enabled: true, schedule: '0 30 2 * * *', retention: '30d' }
+export const VOLUME_GROUP = 'backup'
 export interface EnvSpec { key: string; value: string }
 
 export interface Spec {
@@ -27,7 +33,7 @@ export interface Spec {
   secretEnv: string[]
   ports: PortSpec[]
   lb: { enabled: boolean; address: string; pool: string; ports: string[]; preserveSourceIP: boolean }
-  database: { enabled: boolean; instances: number; size: string }
+  database: { enabled: boolean; instances: number; size: string; backup: DBBackup }
   volumes: VolumeSpec[]
   cpu: string
   memory: string
@@ -40,7 +46,7 @@ export const emptySpec = (): Spec => ({
   oidcCallbacks: '/auth/callback', oidcGroups: '', healthPath: '',
   env: [], secretEnv: [], ports: [],
   lb: { enabled: false, address: '', pool: '', ports: [], preserveSourceIP: false },
-  database: { enabled: false, instances: 1, size: '5Gi' },
+  database: { enabled: false, instances: 1, size: '5Gi', backup: { ...DB_BACKUP } },
   volumes: [], cpu: '', memory: '', memoryLimit: '',
 })
 
@@ -76,10 +82,14 @@ export function fromValues(v: Obj): Spec {
     ports: Array.isArray(lb.ports) ? lb.ports.map(String) : [], preserveSourceIP: lb.preserveSourceIP === true,
   }
   const db = obj(v.database)
-  sp.database = { enabled: db.enabled === true, instances: n(db.instances, 1), size: s(db.size, '5Gi') }
+  const bk = obj(db.backup)
+  sp.database = {
+    enabled: db.enabled === true, instances: n(db.instances, 1), size: s(db.size, '5Gi'),
+    backup: { enabled: bk.enabled !== false, schedule: s(bk.schedule, DB_BACKUP.schedule), retention: s(bk.retention, DB_BACKUP.retention) },
+  }
   sp.volumes = Object.entries(obj(v.volumes)).map(([name, raw]) => {
-    const { size, mountPath, ...extra } = obj(raw)
-    return { name, size: s(size, '1Gi'), mountPath: s(mountPath), extra }
+    const { size, mountPath, backup, ...extra } = obj(raw)
+    return { name, size: s(size, '1Gi'), mountPath: s(mountPath), backup: backup === true ? VOLUME_GROUP : typeof backup === 'string' ? backup : '', extra }
   })
   const res = obj(v.resources)
   sp.cpu = s(obj(res.requests).cpu)
@@ -129,8 +139,18 @@ export function toValues(sp: Spec): Obj {
     }) : undefined,
     database: sp.database.enabled ? prune({
       enabled: true, instances: sp.database.instances !== 1 ? sp.database.instances : undefined, size: sp.database.size.trim() || undefined,
+      // Only what differs from the chart's defaults.
+      backup: prune({
+        enabled: sp.database.backup.enabled ? undefined : false,
+        schedule: sp.database.backup.enabled && sp.database.backup.schedule.trim() !== DB_BACKUP.schedule ? sp.database.backup.schedule.trim() : undefined,
+        retention: sp.database.backup.enabled && sp.database.backup.retention.trim() !== DB_BACKUP.retention ? sp.database.backup.retention.trim() : undefined,
+      }),
     }) : undefined,
-    volumes: sp.volumes.length ? Object.fromEntries(sp.volumes.map(vo => [vo.name.trim(), { ...(vo.extra ?? {}), size: vo.size.trim(), mountPath: vo.mountPath.trim() }])) : undefined,
+    volumes: sp.volumes.length ? Object.fromEntries(sp.volumes.map(vo => {
+      const out: Obj = { ...(vo.extra ?? {}), size: vo.size.trim(), mountPath: vo.mountPath.trim() }
+      if (vo.backup.trim()) out.backup = vo.backup.trim() === VOLUME_GROUP ? true : vo.backup.trim()
+      return [vo.name.trim(), out]
+    })) : undefined,
     resources: prune({
       requests: prune({ cpu: sp.cpu.trim() || undefined, memory: sp.memory.trim() || undefined }),
       limits: prune({ memory: sp.memoryLimit.trim() || undefined }),
@@ -148,7 +168,7 @@ const OWNED: { [k: string]: Owned } = {
   exposure: true, sso: true, oidc: { callbackPaths: true, groups: true }, health: { path: true },
   env: true, secretEnv: true, ports: true,
   loadBalancer: { enabled: true, address: true, pool: true, ports: true, preserveSourceIP: true },
-  database: { enabled: true, instances: true, size: true }, volumes: true,
+  database: { enabled: true, instances: true, size: true, backup: { enabled: true, schedule: true, retention: true } }, volumes: true,
   resources: { requests: { cpu: true, memory: true }, limits: { memory: true } },
 }
 
@@ -345,6 +365,11 @@ export function validate(sp: Spec, ctx: Ctx): Issue[] {
   if (sp.database.enabled) {
     if (!QTY.test(sp.database.size)) err('database', 'Size like 5Gi.')
     if (sp.database.instances < 1 || sp.database.instances > 5) err('database', '1 to 5 instances.')
+    const b = sp.database.backup
+    if (b.enabled) {
+      if (b.schedule.trim().split(/\s+/).length !== 6) err('dbbackup', 'Six fields, seconds first: 0 30 2 * * * is 02:30 every day.')
+      if (!/^[1-9]\d*[dwm]$/.test(b.retention.trim())) err('dbbackup', 'Keep backups for a number of days, weeks or months: 30d, 4w, 6m.')
+    }
   }
   const vn = new Set<string>()
   sp.volumes.forEach((v, i) => {
@@ -353,6 +378,7 @@ export function validate(sp: Spec, ctx: Ctx): Issue[] {
     vn.add(v.name.trim())
     if (!QTY.test(v.size.trim())) err(`volumes.${i}`, `${v.name || 'volume'}: size like 1Gi.`)
     if (!v.mountPath.startsWith('/')) err(`volumes.${i}`, `${v.name || 'volume'}: mount path must be absolute.`)
+    if (v.backup.trim() && !DNS.test(v.backup.trim())) err(`volbackup.${i}`, 'A recurring job group: a DNS label, like backup.')
   })
   if (sp.cpu && !CPU.test(sp.cpu)) err('resources', 'CPU like 100m or 0.5.')
   if (sp.memory && !QTY.test(sp.memory)) err('resources', 'Memory like 128Mi.')

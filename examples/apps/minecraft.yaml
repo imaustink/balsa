@@ -19,6 +19,7 @@ volumes:
   data:
     size: 10Gi
     mountPath: /data
+    backup: true         # Longhorn's nightly backups to backups.s3
 resources:
   requests: { cpu: 500m, memory: 2Gi }
   limits: { memory: 3Gi }

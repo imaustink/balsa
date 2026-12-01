@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { DB_BACKUP } from './spec'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Router } from '../lib/api'
@@ -237,7 +238,7 @@ describe('Prompt: each component', () => {
     await user.type(size, '20Gi')
     await user.click(button('+'))
     await user.click(button('Add postgres'))
-    expect(saved()[0].database).toEqual({ enabled: true, instances: 2, size: '20Gi' })
+    expect(saved()[0].database).toEqual({ enabled: true, instances: 2, size: '20Gi', backup: { ...DB_BACKUP } })
   })
   it('volume: name, size, path; and a note with replicas', async () => {
     const { user, saved } = adding('volume', 'app', { ...base(), replicas: 2 })
@@ -256,7 +257,7 @@ describe('Prompt: each component', () => {
     await user.clear(size)
     await user.type(size, '10Gi')
     await user.click(button('Add volume'))
-    expect(saved()[0].volumes).toEqual([{ name: 'media', size: '10Gi', mountPath: '/srv' }])
+    expect(saved()[0].volumes).toEqual([{ name: 'media', size: '10Gi', mountPath: '/srv', backup: '' }])
   })
   it('variables: add rows, remove one; empty names aren’t kept', async () => {
     const { user, saved } = adding('env', 'app', base())
@@ -308,11 +309,12 @@ describe('Prompt: each component', () => {
 
 describe('Prompt: removing', () => {
   it('asks first, with what it means', async () => {
-    const sp: Spec = { ...base(), database: { enabled: true, instances: 1, size: '5Gi' } }
+    const sp: Spec = { ...base(), database: { enabled: true, instances: 1, size: '5Gi', backup: { ...DB_BACKUP } } }
     const { user, onRemove } = show({ mode: 'edit', nodeId: 'postgres', spec: sp, remove: true, removeNote: 'The data is kept.' })
     await user.click(button('Remove'))
     expect(onRemove).not.toHaveBeenCalled()
-    expect(screen.getByText(/Remove this postgres\? The data is kept\./)).toBeInTheDocument()
+    // Its backup hangs off it.
+    expect(screen.getByText(/Remove this postgres, and what hangs off it\? The data is kept\./)).toBeInTheDocument()
     await user.click(button('Remove it'))
     expect(onRemove).toHaveBeenCalled()
   })
