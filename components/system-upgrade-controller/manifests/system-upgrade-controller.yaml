@@ -221,6 +221,10 @@ spec:
         image: rancher/system-upgrade-controller:v0.14.2
         imagePullPolicy: IfNotPresent
         name: system-upgrade-controller
+        # balsa: requests, so it isn't BestEffort (peak ~80Mi on a Pi).
+        resources:
+          requests: { cpu: 10m, memory: 64Mi }
+          limits: { memory: 192Mi }
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
