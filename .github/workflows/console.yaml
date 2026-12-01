@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths: [console/**, .github/workflows/console.yaml]
     tags: ["console-v*"]
+  # The release workflow starts this on a console-v* tag it creates.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,7 +43,7 @@ jobs:
     # ghcr.io/<owner>/balsa-console: edge on main, <version> on console-v*
     # tags, pr-<n> on pull requests from this repo (not forks), to try a
     # change on a cluster before it merges.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: check
     runs-on: ubuntu-latest
     permissions:
