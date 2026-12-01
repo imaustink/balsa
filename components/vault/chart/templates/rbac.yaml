@@ -55,3 +55,12 @@ kind: ServiceAccount
 metadata:
   name: {{ .Values.ops.name }}
   namespace: {{ .Release.Namespace }}
+{{- if .Values.auditRole.enabled }}
+---
+# Identity for the read-only audit role: like ops, no Kubernetes permissions.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.auditRole.name }}
+  namespace: {{ .Release.Namespace }}
+{{- end }}

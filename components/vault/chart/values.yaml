@@ -53,6 +53,17 @@ ops:
   ttl: 15m
   maxTTL: 1h
 
+# A read-only role for checking Vault's configuration against git without the
+# root token: auth methods and their roles, secret engines, policies and
+# audit devices. No secret values (no KV data or metadata). It's how you list
+# what's there before turning on purgeUnmanagedConfig. Same login as ops:
+#   tools/vault-token --role <name>
+auditRole:
+  enabled: false
+  name: audit
+  ttl: 10m
+  maxTTL: 30m
+
 # Sign in with Pocket ID (UI method "OIDC", or `vault login -method=oidc`).
 # Members of adminGroup get the ops policy. The pocket-id component creates the
 # client and writes its secret to <clientSecretName>; until it exists the

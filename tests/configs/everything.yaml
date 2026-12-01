@@ -43,6 +43,11 @@ components:
   console: { enabled: true }
   zot: { enabled: true }
   ack: { enabled: true }
+  vault:
+    apps:
+      vault:
+        values:
+          auditRole: { enabled: true }
   tofu-controller:
     enabled: true
     apps:

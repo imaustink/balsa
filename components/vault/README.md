@@ -72,6 +72,12 @@ Never paste secret values on a command line: `vault kv put secret/myapp/db
 password=-` reads from stdin. Then reference it from an ExternalSecret (see
 the external-secrets component).
 
+**Checking what Vault holds against git** (before turning on
+`purgeUnmanagedConfig`, say) needs no root token: `auditRole.enabled: true`
+adds a read-only role (named `auditRole.name`, default `audit`) that reads
+auth methods and their roles, secret engines, policies and audit devices,
+and no secret values. `tools/vault-token --role audit` gets its token.
+
 The OIDC client secret comes from the pocket-id component (Secret
 `vault/vault-oidc`). It's optional for the configurer, so everything else is
 applied before it exists. Once it does, restart the configurer:
