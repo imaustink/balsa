@@ -77,6 +77,18 @@ spec:
         ports:
         - containerPort: 80
           name: http
+        # ntfy delivers the alerts: a hung server would fail silently.
+        # /v1/health answers {"healthy":true} without auth.
+        readinessProbe:
+          httpGet: { path: /v1/health, port: http }
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet: { path: /v1/health, port: http }
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 5
         volumeMounts:
         - name: config
           mountPath: "/etc/ntfy"

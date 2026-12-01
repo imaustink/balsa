@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.22.1
+
+Small resilience fixes left over from v0.20.0.
+
+- **ntfy: liveness and readiness probes** on `/v1/health`, so a hung ntfy
+  (which delivers the alerts) is restarted instead of failing silently.
+  Rolls the ntfy pod once.
+- **Requests for the last BestEffort pods balsa ships:** the
+  system-upgrade-controller (10m/64Mi, 192Mi limit; only its Deployment, no
+  Plan changes) and vault's nightly snapshot job (50m/64Mi, 256Mi limit).
+
 ## v0.22.0
 
 A daily scan for objects that nothing in git accounts for.
