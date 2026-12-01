@@ -1,0 +1,24 @@
+description: Blocky, the LAN's DNS server, configured from git. Its API is behind the Pocket ID sign-in, with a Grafana dashboard and alerts. Optional.
+enabled: false
+requires: [metallb]
+apps:
+  blocky:
+    namespace: blocky-system
+    path: components/blocky/chart
+    # The sign-in in front of its API when oauth2-proxy is enabled, and the
+    # monitor, alert rules and dashboard when monitoring is.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $sso := include "balsa.enabled" (dict "root" . "name" "oauth2-proxy" "entry" (index $cat "oauth2-proxy" | default dict)) }}
+      {{- $mon := include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+      ingress:
+        enabled: {{ ternary "true" "false" (not (empty $sso)) }}
+      sso:
+        enabled: {{ ternary "true" "false" (not (empty $sso)) }}
+      monitoring:
+        enabled: {{ ternary "true" "false" (not (empty $mon)) }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]

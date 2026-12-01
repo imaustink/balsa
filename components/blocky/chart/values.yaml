@@ -1,0 +1,121 @@
+# Filled in by the bootstrap chart from the cluster config (domain, ingress).
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+image: ghcr.io/0xerr0r/blocky:v0.37.0
+
+# Blocky keeps nothing on disk: every replica reads the same config and
+# answers on its own, so more replicas only mean more availability. They're
+# spread across nodes.
+replicas: 2
+
+# Blocky's config.yml (https://0xerr0r.github.io/blocky/latest/configuration/),
+# merged over these defaults: maps merge, lists replace, and a key set to null
+# is removed. `ports` is the chart's (it maps them onto the Services) and
+# can't be changed here.
+config:
+  upstreams:
+    # Start answering at once, and check the upstreams in the background.
+    init:
+      strategy: fast
+    # DNS-over-TLS by IP, so resolving the upstreams needs no other resolver.
+    # `#name` is the name on the server's certificate.
+    groups:
+      default:
+        - tcp-tls:1.1.1.1:853#cloudflare-dns.com
+        - tcp-tls:1.0.0.1:853#cloudflare-dns.com
+        - tcp-tls:9.9.9.9:853#dns.quad9.net
+        - tcp-tls:149.112.112.112:853#dns.quad9.net
+    strategy: parallel_best
+    timeout: 2s
+  caching:
+    prefetching: true
+  prometheus:
+    enable: true
+    path: /metrics
+  # The Go profiler would be on the same port as the API.
+  pprof:
+    enable: false
+  # No query log: nothing written per query. See the README for turning it on.
+  queryLog:
+    type: none
+  log:
+    level: info
+
+# Where the LAN reaches it: a LoadBalancer Service (MetalLB) on port 53, UDP
+# and TCP. Give it a fixed address: DHCP hands that address to clients.
+loadBalancer:
+  address: ""            # e.g. 192.0.2.53; empty: MetalLB picks one
+  pool: ""               # the MetalLB pool to take it from; default: any auto-assign pool
+  # externalTrafficPolicy: Local. Blocky then sees each client's own address,
+  # which client groups, clientLookup and the per-client metrics need. The
+  # address is announced only from nodes running a replica.
+  preserveSourceIP: true
+
+# Blocky's HTTP API (https://0xerr0r.github.io/blocky/latest/interfaces/) at
+# https://<host>: pause blocking, refresh lists, flush the cache, and its API
+# docs at /. The API has no authentication of its own, so it's only served
+# behind a sign-in.
+ingress:
+  # Default: on when the sso is (oauth2-proxy enabled). Turning it on
+  # without sso publishes an unauthenticated API to the LAN.
+  enabled: false
+  host: ""               # default: blocky.<domain>
+  # Let's Encrypt can't reach a LAN-only name over HTTP: DNS-01.
+  clusterIssuer: letsencrypt-dns01
+  # Traefik middlewares, in order. The forward-auth one is added when sso is on.
+  middlewares:
+    - default-redirect-https@kubernetescrd
+    - kube-system-lan-only@kubernetescrd
+  annotations: {}
+
+# Sign-in in front of the API through oauth2-proxy (set from the cluster
+# config: on when the oauth2-proxy component is).
+sso:
+  enabled: false
+  # Where oauth2-proxy runs: the /oauth2 route for this host goes there.
+  proxy:
+    namespace: oauth2-proxy
+    service: oauth2-proxy
+    port: 80
+  # A tile on Pocket ID's apps page (a client with no secret: only a link).
+  tile:
+    enabled: true
+    name: Blocky
+    path: /
+    groups: [homelab-admins]
+
+# Who may reach the HTTP port (API and metrics). DNS is open to all.
+networkPolicy:
+  enabled: true
+  # NetworkPolicy peers allowed in on the HTTP port, besides Prometheus.
+  # Default: k3s's bundled Traefik.
+  httpFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+
+# ServiceMonitor, alert rules and a Grafana dashboard (set from the cluster
+# config: on when the monitoring component is).
+monitoring:
+  enabled: false
+  namespace: monitoring  # where Prometheus runs, for the network policy
+  rules: true
+  dashboard: true
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    # Large blocklists live in memory; raise this if you add many.
+    memory: 512Mi
+
+nodeSelector: {}
+tolerations: []
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

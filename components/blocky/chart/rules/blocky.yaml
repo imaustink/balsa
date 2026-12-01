@@ -1,0 +1,44 @@
+# Blocky answers the LAN's DNS: when no replica is up, nothing on the LAN
+# resolves names.
+groups:
+  - name: blocky
+    rules:
+      - alert: BlockyDown
+        expr: absent(up{job="blocky", namespace="__NAMESPACE__"} == 1)
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "Blocky: no replica is answering"
+          description: >-
+            No Blocky replica in __NAMESPACE__ has been scraped successfully for
+            3 minutes. Clients that use only Blocky can't resolve names.
+      - alert: BlockyReplicaDown
+        expr: up{job="blocky", namespace="__NAMESPACE__"} == 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Blocky: {{ $labels.pod }} is down"
+          description: >-
+            {{ $labels.pod }} hasn't been scraped for 15 minutes. The other
+            replicas still answer.
+      - alert: BlockyUpstreamErrors
+        expr: |
+          sum(rate(blocky_error_total{namespace="__NAMESPACE__"}[10m]))
+            / sum(rate(blocky_query_total{namespace="__NAMESPACE__"}[10m])) > 0.05
+          and sum(rate(blocky_query_total{namespace="__NAMESPACE__"}[10m])) > 0.05
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Blocky: {{ $value | humanizePercentage }} of queries fail"
+          description: >-
+            More than 5% of queries have ended in an error for 15 minutes:
+            usually the upstream resolvers are unreachable.
+      - alert: BlockyListDownloadsFailing
+        expr: sum(increase(blocky_failed_downloads_total{namespace="__NAMESPACE__"}[2h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Blocky: allow/deny list downloads are failing"
+          description: >-
+            A list failed to download in the last 2 hours. Blocky keeps the
+            last copy it has; a replica that restarts meanwhile starts without
+            it.

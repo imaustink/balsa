@@ -51,6 +51,11 @@ components:
   #     kube-vip:
   #       values: { address: 192.0.2.5, interface: eth0 }
   # ntfy: { enabled: true }            # push notifications; Alertmanager sends alerts there
+  # blocky:                            # the LAN's DNS server (see components/blocky)
+  #   enabled: true
+  #   apps:
+  #     blocky:
+  #       values: { loadBalancer: { address: 192.0.2.53 } }
   # zot: { enabled: true }             # container registry (see components/zot for its values)
   # ack: { enabled: true }             # AWS S3/IAM from Kubernetes resources
   # system-upgrade-controller: { enabled: true }   # k3s/OS upgrades as Plans

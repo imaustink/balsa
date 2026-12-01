@@ -55,6 +55,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [console](components/console/) | A live isometric view of the cluster; provisions apps by opening pull requests | off |
 | [kube-vip](components/kube-vip/) | A floating IP for the Kubernetes API | off |
 | [ntfy](components/ntfy/) | Push notifications (an Alertmanager receiver) | off |
+| [blocky](components/blocky/) | The LAN's DNS server, configured from git; its API behind the sign-in | off |
 | [zot](components/zot/) | Container registry with SSO | off |
 | [ack](components/ack/) | AWS Controllers for Kubernetes (S3, IAM) | off |
 | [system-upgrade-controller](components/system-upgrade-controller/) | k3s and OS upgrades as Plans | off |

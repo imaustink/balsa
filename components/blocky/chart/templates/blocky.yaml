@@ -1,0 +1,193 @@
+{{- $dns := include "blocky.dnsPort" . | int }}
+{{- $http := include "blocky.httpPort" . | int }}
+{{- $config := include "blocky.config" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+data:
+  config.yml: |
+    {{- $config | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  # Start the new pod before stopping an old one: DNS keeps answering.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      {{- include "blocky.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "blocky.labels" . | nindent 8 }}
+      annotations:
+        # Blocky reads its config once: a change rolls the pods.
+        checksum/config: {{ $config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 100
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "blocky.selector" . | nindent 14 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: blocky
+          image: {{ .Values.image }}
+          env:
+            - name: BLOCKY_CONFIG_FILE
+              value: /etc/blocky/config.yml
+          ports:
+            - { name: dns-udp, containerPort: {{ $dns }}, protocol: UDP }
+            - { name: dns-tcp, containerPort: {{ $dns }}, protocol: TCP }
+            - { name: http, containerPort: {{ $http }}, protocol: TCP }
+          # Blocky answers healthcheck.blocky itself, without the upstreams: a
+          # replica stays ready while the internet is down, and still answers
+          # what it can (its cache, customDNS, conditional).
+          readinessProbe:
+            exec:
+              command: [/app/blocky, healthcheck, --port, "{{ $dns }}"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: [/app/blocky, healthcheck, --port, "{{ $dns }}"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - name: config
+              mountPath: /etc/blocky
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: blocky
+---
+# In-cluster: DNS on 53, and the API and metrics on {{ $http }}.
+apiVersion: v1
+kind: Service
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    {{- include "blocky.selector" . | nindent 4 }}
+  ports:
+    - { name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP }
+    - { name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP }
+    - { name: http, port: {{ $http }}, targetPort: http, protocol: TCP }
+---
+# The LAN's DNS server: port 53 only. The API isn't on it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: blocky-lb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dns
+  {{- with .Values.loadBalancer }}
+  {{- if or .address .pool }}
+  annotations:
+    {{- with .address }}
+    metallb.io/loadBalancerIPs: {{ . | quote }}
+    {{- end }}
+    {{- with .pool }}
+    metallb.io/address-pool: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  {{- if .Values.loadBalancer.preserveSourceIP }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    {{- include "blocky.selector" . | nindent 4 }}
+  ports:
+    - { name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP }
+    - { name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP }
+{{- if gt (int .Values.replicas) 1 }}
+---
+# Node drains (kured, upgrades) take one replica at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "blocky.selector" . | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# DNS from anywhere. The HTTP port (the API, which has no authentication, and
+# the metrics) only from the ingress controller and Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "blocky.selector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: {{ $dns }}, protocol: UDP }
+        - { port: {{ $dns }}, protocol: TCP }
+    {{- $from := .Values.networkPolicy.httpFrom }}
+    {{- if .Values.monitoring.enabled }}
+    {{- $from = append $from (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Values.monitoring.namespace))) }}
+    {{- end }}
+    {{- with $from }}
+    - ports:
+        - { port: {{ $http }}, protocol: TCP }
+      from:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+{{- end }}

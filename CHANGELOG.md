@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.12.0
+
+DNS for the LAN.
+
+- **blocky: a new component** (off by default). [Blocky](https://0xerr0r.github.io/blocky/)
+  answers the LAN's DNS on a fixed MetalLB address, port 53. Its whole
+  config is `config:` in values, so DNS changes go through git like
+  everything else. Two replicas, spread across nodes, with nothing on disk
+  and a PodDisruptionBudget. Upstreams are DNS-over-TLS (Cloudflare, Quad9) by
+  IP. There is no query log by default. With oauth2-proxy enabled, its HTTP
+  API is at `https://blocky.<domain>`: LAN-only, behind the Pocket ID sign-in,
+  with a tile on the apps page. With monitoring enabled, it adds a
+  ServiceMonitor, alerts (`BlockyDown` and others) and a Grafana dashboard.
+  Image `ghcr.io/0xerr0r/blocky:v0.37.0`.
+
 ## v0.11.0
 
 The console signs you in itself.

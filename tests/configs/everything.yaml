@@ -34,6 +34,11 @@ components:
       kube-vip:
         values: { address: 192.0.2.5 }
   ntfy: { enabled: true }
+  blocky:
+    enabled: true
+    apps:
+      blocky:
+        values: { loadBalancer: { address: 192.0.2.53 } }
   console: { enabled: true }
   zot: { enabled: true }
   ack: { enabled: true }
