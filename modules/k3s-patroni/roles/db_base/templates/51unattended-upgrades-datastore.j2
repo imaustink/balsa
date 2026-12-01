@@ -1,0 +1,6 @@
+// Managed by balsa (db_base, db_hold_datastore_packages).
+Unattended-Upgrade::Package-Blacklist {
+{% for p in db_held_package_patterns %}
+    {{ p | to_json }};
+{% endfor %}
+};

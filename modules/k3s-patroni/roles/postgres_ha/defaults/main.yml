@@ -72,3 +72,11 @@ pg_ssl_key_file: /etc/ssl/private/ssl-cert-snakeoil.key
 # The ext-postgres-operator admin role (components/k3s-patroni). Created when
 # operator_password is passed.
 operator_role: k8s_dbadmin
+
+# CONNECTION LIMIT per login role, kept by whichever host is primary: what
+# the ext-postgres-operator can't set (it isn't a superuser). Role name to
+# limit; a role that doesn't exist (its PostgresUser being recreated) is
+# skipped. For example, a little above an app's pools:
+#   pg_role_connection_limits:
+#     myapp-AbC123: 25
+pg_role_connection_limits: {}

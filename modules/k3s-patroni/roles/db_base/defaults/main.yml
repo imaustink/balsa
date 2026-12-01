@@ -1,0 +1,35 @@
+# OS settings for the db hosts that aren't the datastore itself: SSH, the
+# journal, which packages unattended-upgrades may touch, and leftovers that
+# must stay gone. node_base does the same for the k3s nodes; it isn't used on
+# the db hosts because it also edits a Pi's kernel cmdline and can reboot.
+# Safe to apply on a schedule (host_pull, mode apply).
+
+# sshd: keys only, no root login, no X11 forwarding, through a drop-in that
+# sorts first (/etc/ssh/sshd_config.d/00-hardening.conf; sshd keeps the first
+# value it reads, so it wins over cloud-init's). The same as node_base's
+# node_ssh_hardening. Make sure your key works before applying it.
+db_ssh_hardening: true
+
+# The login user's authorized_keys, exactly: a key not listed is removed at
+# the next run. Empty (the default) leaves the file alone.
+db_authorized_keys: []
+db_authorized_keys_user: "{{ ansible_user | default('ubuntu') }}"
+
+# Cap the systemd journal, e.g. "500M". journald's own default is 10% of the
+# filesystem, at most 4G, which a busy Patroni host fills. Empty leaves
+# journald's default.
+db_journal_max_use: ""
+
+# Keep etcd, Patroni and PostgreSQL out of unattended-upgrades. With it on,
+# an Ubuntu etcd or PostgreSQL update lands on all three hosts in the same
+# window and restarts the service on each; upgrade them by hand, one host at
+# a time, instead. Security updates for everything else still apply.
+db_hold_datastore_packages: true
+db_held_package_patterns: ["etcd-", "patroni", "postgresql-", "libpq5"]
+
+# Leftovers that must stay gone (removed if they come back): OS users (with
+# their home), files or directories, and snaps. For example an old exporter,
+# or the lxd snap of a stock Ubuntu image.
+db_absent_users: []
+db_absent_paths: []
+db_absent_snaps: []

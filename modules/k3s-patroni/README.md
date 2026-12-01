@@ -27,6 +27,7 @@ What's here:
 | [`datastore.yml`](datastore.yml) | db hosts: PostgreSQL + Patroni + a 3-member etcd (role `postgres_ha`), node_exporter (`db_monitoring`), nightly backup to S3 (`datastore_backup`) |
 | [`k3s.yml`](k3s.yml) | OS prep (`node_base`), then k3s servers on the datastore and agents (`k3s`) |
 | [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
+| [`db-base.yml`](db-base.yml) | the db hosts' OS settings (`db_base`): SSH hardening, an exact `authorized_keys`, a journal cap, etcd/Patroni/PostgreSQL held back from unattended-upgrades, leftovers that stay gone; safe to run on a schedule |
 | [`site.yml`](site.yml) | all of it, in order |
 | [`host-pull.yml`](host-pull.yml) | lets hosts apply their own config from git on a timer, in check or apply mode (`host_pull`) |
 | [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
@@ -164,6 +165,14 @@ Results go to node_exporter's textfile collector (`balsa_pull_*`), and the
 monitoring component alerts on drift (a check run that would change
 something), failures and a timer that stopped (`BalsaPullDrift`,
 `BalsaPullFailing`, `BalsaPullStale`).
+
+A typical db host runs `db-base.yml` (SSH, journal, held packages,
+leftovers) in `apply`, and `datastore.yml` in `check`. **k3s nodes** can run
+it too: `{ playbook: k3s.yml, mode: check }` checks a node's k3s flags and
+config against git every 15 minutes and alerts on drift through the same
+`BalsaPullDrift`, without restarting k3s (it changes nothing in `check`).
+That's the drift check for the cluster's own config; `node-base.yml` can go
+in `apply`.
 
 ```sh
 ssh db-a sudo balsa-pull status                     # last results and what would change
