@@ -806,7 +806,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
                     {g.s.addresses?.[0] ?? 'pending…'}
                   </IsoLabel>
                   <IsoLabel x={g.x} y={g.y} z={lz} dy={dy0 + 12} className="lb-sub halo">
-                    {g.ingress ? `${g.wan ? 'internet' : 'lan'} · ${g.s.name}` : `${u?.label ?? g.s.namespace} · ${lbPorts(g.s, 2)}`}
+                    {`${g.ingress ? `${g.wan ? 'internet' : 'lan'} · ${g.s.name}` : u?.label ?? g.s.namespace} · ${lbPorts(g.s, 2)}`}
                   </IsoLabel>
                 </g>
               )
