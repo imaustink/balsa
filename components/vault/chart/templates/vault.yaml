@@ -93,6 +93,14 @@ spec:
     cluster_addr: "https://${.Env.POD_NAME}:8201"
 
   externalConfig:
+    {{- with .Values.purgeUnmanagedConfig }}
+    purgeUnmanagedConfig:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with .Values.audit }}
+    audit:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     secrets:
       - path: {{ .Values.kv.path }}
         type: kv

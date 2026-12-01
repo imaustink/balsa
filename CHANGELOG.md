@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.14.2
+
+Vault: audit devices and purging unmanaged config.
+
+- **vault: `audit`.** Audit devices in Bank-Vaults `externalConfig` form, for
+  example a `file` device with `file_path: stdout` to log every request to
+  the pods' own logs. None by default.
+- **vault: `purgeUnmanagedConfig`.** Passed to the Bank-Vaults configurer, so
+  auth methods, policies and engines that aren't in `externalConfig` are
+  removed and Vault's configuration matches git. Off by default; before
+  turning it on, list what your Vault has, since anything made by hand goes.
+
 ## v0.14.1
 
 Console fixes found by a new test suite.

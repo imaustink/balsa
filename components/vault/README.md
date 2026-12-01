@@ -25,6 +25,8 @@ Settings: [`chart/values.yaml`](chart/values.yaml); your overrides go in
   is what clients trust).
 - **Configuration as code:** the KV v2 engine, policies and auth roles under
   `externalConfig` are applied by the Bank-Vaults configurer and kept in sync.
+  `purgeUnmanagedConfig` (off by default) also removes what isn't declared;
+  `audit` adds audit devices (none by default).
   - `external-secrets`: read-only on the KV engine, for External Secrets.
   - `ops` (`ops.name`): read and write the KV engine, no deletes, nothing
     else. For people and scripts instead of the root token.
