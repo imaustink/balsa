@@ -60,7 +60,22 @@ components:
     `githubAppPrivateKey`, the same as Argo CD's repository credentials;
   - one per stack for its providers and backend (`envFrom`); every key
     becomes an environment variable (`GITHUB_TOKEN`, `AWS_ACCESS_KEY_ID`,
-    `CLOUDFLARE_API_TOKEN`, ...).
+    `CLOUDFLARE_API_TOKEN`, ...). **Not `TF_VAR_*`:** tofu-controller
+    refuses those in the environment ("manual setting of env var
+    TF_VAR_... detected"). Pass OpenTofu variables through `spec.varsFrom`
+    instead, with keys named like the variables:
+
+    ```yaml
+    spec:
+      varsFrom:
+        - kind: Secret
+          name: tofu-github
+          varsKeys: [github_app_id, github_app_installation_id, github_app_pem]
+    ```
+
+    A secret-store key that already uses `TF_VAR_` names can keep them: an
+    ExternalSecret `rewrite` (`regexp: { source: "^TF_VAR_(.*)", target:
+    "$1" }`) drops the prefix.
 - **State.** `ownBackend: true` uses the stack's own `backend` block (S3,
   ...), so it can still be run by hand. With locking on, a run by hand and a
   controller run can't collide. Otherwise tofu-controller keeps the state in

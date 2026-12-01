@@ -33,7 +33,9 @@ stackDefaults:
   ownBackend: false
   # Environment for the runner pod: provider and backend credentials, from
   # Secrets in this namespace (sync them with external-secrets-config's
-  # extractSecrets). Every key of each Secret becomes a variable.
+  # extractSecrets). Every key of each Secret becomes an environment variable.
+  # Not TF_VAR_*: tofu-controller refuses them; pass OpenTofu variables with
+  # spec.varsFrom (see the README).
   #   - secretRef: { name: tofu-github }
   envFrom: []
 
