@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
 
 // Isometric projection: world x runs to the lower right, y to the lower
 // left, z up. One world unit is T pixels along an axis.
@@ -123,6 +123,73 @@ export function IsoCylinder({ x, y, z = 0, r, h, hue, variant = 'solid' }: { x: 
         <path key={k} d={`M${cx - rx},${cyTop + (cyBot - cyTop) * k} A${rx},${ry} 0 0 0 ${cx + rx},${cyTop + (cyBot - cyTop) * k}`} fill="none" stroke={stroke} strokeOpacity={0.35} />
       ))}
       <ellipse cx={cx} cy={cyTop} rx={rx} ry={ry} fill={solid ? `hsl(${hue} 90% 52%)` : `hsl(${hue} 100% 70% / 0.12)`} stroke={stroke} strokeWidth={1.2} />
+    </g>
+  )
+}
+
+// A cloud's puffs, in pixels around its center: [dx, dy, r]. The base is
+// flat, from BASE[0] to BASE[1] across and BASE[2] to BASE[3] down.
+const PUFFS: [number, number, number][] = [[-21, 5, 10], [-7, -5, 15], [11, -1, 12], [24, 6, 8]]
+const BASE = [-31, 32, 3, 15] as const
+/** How high a cloud floats over its pad: its center, in world units. Links
+ *  end at CLOUD_Z - 0.5, its underside. */
+export const CLOUD_Z = 2
+
+// The puffs and base as bare shapes: a <clipPath> takes no <g>.
+function cloudShapes(dy: number) {
+  return [
+    ...PUFFS.map(([x, y, r], i) => <circle key={i} cx={x} cy={y + dy} r={r} />),
+    <rect key="base" x={BASE[0]} y={BASE[2] + dy} width={BASE[1] - BASE[0]} height={BASE[3] - BASE[2]} rx={6} />,
+  ]
+}
+const cloudShape = (dy: number, props: SVGProps<SVGGElement>) => <g {...props}>{cloudShapes(dy)}</g>
+
+/** A cloud floating over a point: something outside the cluster. A flat
+ *  hologram with an extruded underside, scanlines and a few traces in it,
+ *  tethered by light to the pad below. `children` are drawn on its face, in
+ *  pixels around its center. */
+export function IsoCloud({ x, y, z = CLOUD_Z, pad = 0.5, hue, scale = 1.4, children }: {
+  x: number; y: number; z?: number; pad?: number; hue: number; scale?: number; children?: ReactNode
+}) {
+  const id = useId().replace(/:/g, '')
+  const [cx, cy] = P(x, y, z)
+  const [, py] = P(x, y, pad)
+  const lit = `hsl(${hue} 100% 72%)`
+  const depth = 6
+  return (
+    <g className="cloud">
+      {/* its light on the pad, and tethers up to it */}
+      <ellipse cx={cx} cy={py} rx={30 * scale} ry={15 * scale} fill={`hsl(${hue} 100% 60% / 0.12)`} stroke={lit} strokeOpacity={0.3} strokeDasharray="2 3" />
+      {[-18, 0, 18].map(dx => (
+        <line key={dx} x1={cx + dx * scale} y1={py} x2={cx + dx * scale} y2={cy + (BASE[3] + depth - 2) * scale} className="cloud-tether" stroke={lit} />
+      ))}
+      <g className="cloud-float">
+      <g transform={`translate(${cx.toFixed(1)},${cy.toFixed(1)}) scale(${scale})`}>
+        <defs>
+          <clipPath id={`${id}c`}>{cloudShapes(0)}</clipPath>
+          <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1="0" y1="-20" x2="0" y2={BASE[3]}>
+            <stop offset="0" stopColor={`hsl(${hue} 95% 46%)`} />
+            <stop offset="1" stopColor={`hsl(${hue} 90% 16%)`} />
+          </linearGradient>
+        </defs>
+        {/* the underside: an outline of the union, then its fill over the strokes inside */}
+        {cloudShape(depth, { fill: 'none', stroke: lit, strokeWidth: 2, strokeOpacity: 0.5 })}
+        {cloudShape(depth, { fill: `hsl(${hue} 80% 10%)` })}
+        {cloudShape(0, { fill: 'none', stroke: lit, strokeWidth: 2.4 })}
+        {cloudShape(0, { fill: `url(#${id}g)` })}
+        <g clipPath={`url(#${id}c)`}>
+          {Array.from({ length: 13 }, (_, i) => -20 + i * 3).map(sy => (
+            <line key={sy} x1={-34} x2={34} y1={sy} y2={sy} stroke="#000" strokeOpacity={0.28} strokeWidth={1} />
+          ))}
+          <path d="M-24,10 h10 l4,-5 h9 M8,11 h7 l4,-6 h8" fill="none" stroke={lit} strokeOpacity={0.55} strokeWidth={1} />
+          {[[-24, 10], [-1, 5], [8, 11], [27, 5]].map(([tx, ty]) => <circle key={tx} cx={tx} cy={ty} r={1.3} fill={lit} />)}
+          <rect className="cloud-scan" x={-34} y={-22} width={68} height={5} fill={`hsl(${hue} 100% 80% / 0.18)`} />
+        </g>
+        {/* a highlight along the top */}
+        <path d="M-18.3,-9.1 A12,12 0 0 1 -4.9,-16.8" fill="none" stroke="#fff" strokeOpacity={0.55} strokeWidth={1.4} strokeLinecap="round" />
+        {children}
+      </g>
+      </g>
     </g>
   )
 }

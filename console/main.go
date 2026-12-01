@@ -112,6 +112,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 	var (
 		listen     = flags.String("listen", env("LISTEN", ":8080"), "address to serve on")
 		demo       = flags.Bool("demo", env("BALSA_DEMO", "") == "true", "serve a pretend cluster and repo")
+		fixture    = flags.String("fixture", env("BALSA_FIXTURE", ""), "serve a cluster and repo captured by capture-fixture.sh from this folder")
 		kubeconfig = flags.String("kubeconfig", "", "kubeconfig when running outside the cluster")
 		static     = flags.String("static", "", "serve the frontend from this directory instead of the embedded build")
 		interval   = flags.Duration("interval", 4*time.Second, "how often to read the cluster while someone is looking")
@@ -141,7 +142,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		return stepError{"sign-in", err}
 	}
 	s.auth = a
-	if a.mode == "none" && !*demo {
+	if a.mode == "none" && !*demo && *fixture == "" {
 		log.Warn("no sign-in (set OIDC_ISSUER, or BALSA_AUTH=proxy behind oauth2-proxy): anyone who can reach the console can use it")
 	}
 	if v := env("BALSA_LAN_CIDRS", ""); v != "" {
@@ -151,7 +152,20 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		s.argo = "https://argocd." + s.domain
 	}
 
-	if *demo {
+	if *fixture != "" {
+		f, err := newFixture(*fixture)
+		if err != nil {
+			return stepError{"fixture", err}
+		}
+		if v := env("BALSA_DEMO_MERGE_IN", ""); v != "" {
+			if f.mergeIn, err = time.ParseDuration(v); err != nil {
+				return stepError{"BALSA_DEMO_MERGE_IN", err}
+			}
+		}
+		s.src, s.git, s.repo = f, f, f.repoInfo
+		s.argo = firstNonEmpty(env("BALSA_ARGOCD_URL", ""), f.argo)
+		log.Info("fixture mode: a captured cluster and repo", "from", *fixture)
+	} else if *demo {
 		d := newDemo()
 		// For tests: proposals merge sooner, or the repo is read-only.
 		if v := env("BALSA_DEMO_MERGE_IN", ""); v != "" {

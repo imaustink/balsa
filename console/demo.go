@@ -611,6 +611,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	}
 	s.Traffic.RPS = round(s.Traffic.RPS)
 
+	demoMounts(s)
 	s.Events = d.events(now)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
@@ -643,6 +644,30 @@ func demoContainers(p Pod) []Container {
 		side("copyutil", "quay.io/argoproj/argocd:v3.2.0", 1, p.Memory/5)
 	}
 	return out
+}
+
+// demoMounts gives each volume to the pod that mounts it: a StatefulSet's
+// pod by its claim's name (<template>-<pod>), otherwise its namespace's first
+// workload.
+func demoMounts(s *Snapshot) {
+	for _, v := range s.Volumes {
+		at := -1
+		for i, p := range s.Pods {
+			if p.Namespace != v.Namespace || p.PerNode {
+				continue
+			}
+			if strings.HasSuffix(v.Name, "-"+p.Name) || v.Name == p.Name {
+				at = i
+				break
+			}
+			if at < 0 && !strings.Contains(v.Name, "postgres") == !strings.Contains(p.Name, "postgres") {
+				at = i
+			}
+		}
+		if at >= 0 {
+			s.Pods[at].Volumes = append(s.Pods[at].Volumes, v.Name)
+		}
+	}
 }
 
 // demoEndpoints points each Service at its pods, as a selector would.

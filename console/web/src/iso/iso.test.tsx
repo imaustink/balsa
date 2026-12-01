@@ -2,9 +2,9 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUnits, stagedApps } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
-import { ClusterScene, heightFor, podHeight } from './ClusterScene'
+import { ClusterScene, heightFor, mainContainer, placeTags, podHeight, tagText, volumeHeight } from './ClusterScene'
 import { Beam, boxFaces, faceMatrix, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, pts, T, trafficStyle } from './iso'
-import { usePanZoom } from './usePanZoom'
+import { SETTLE_MS, usePanZoom } from './usePanZoom'
 import { pod } from '../test/fixtures'
 
 describe('iso geometry', () => {
@@ -68,6 +68,29 @@ describe('iso shapes', () => {
   })
 })
 
+describe('site tags', () => {
+  it('say the hosts without the cluster domain, two at most', () => {
+    expect(tagText(['recipes.example.com'], 'example.com')).toBe('recipes')
+    expect(tagText(['a.example.com', 'b.other.net'], 'example.com')).toBe('a · b.other.net')
+    expect(tagText(['a.x.io', 'b.x.io', 'c.x.io', 'a.x.io'], 'x.io')).toBe('a · b +1')
+    expect(tagText(['site.example.com'])).toBe('site.example.com')
+  })
+  it.each([1, 1.8, 2.37])('never overlap, and always settle (scale %s)', s => {
+    // many tags over the same few pods: they stack upward
+    const tags = Array.from({ length: 30 }, (_, i) => ({ x: (i % 4) * 13.3, y: 0, w: 61.7 * s, h: 15 * s, ay: 100 + (i % 7) * 0.1 }))
+    const out = placeTags(tags, s)
+    expect(out).toHaveLength(30)
+    for (const a of out) {
+      expect(a.y + a.h).toBeLessThan(a.ay) // above its pod
+      for (const b of out) {
+        if (a === b) continue
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y + 0.02 || b.y + b.h <= a.y + 0.02
+        expect(apart).toBe(true)
+      }
+    }
+  })
+})
+
 describe('pod heights', () => {
   it('log of memory, within bounds; per-node stubs; unknown memory', () => {
     expect(heightFor(8 << 20)).toBeCloseTo(0.38)
@@ -76,6 +99,20 @@ describe('pod heights', () => {
     expect(podHeight(pod({ perNode: true }))).toBe(0.14)
     expect(podHeight(pod({ memory: 0 }))).toBe(0.55)
     expect(podHeight(pod({ memory: -1, status: 'pending' }))).toBe(0.4)
+  })
+  it('volumes: a little taller the bigger; unknown sizes are small', () => {
+    expect(volumeHeight('')).toBe(0.22)
+    expect(volumeHeight('junk')).toBe(0.22)
+    expect(volumeHeight('1Gi')).toBeGreaterThan(0.22)
+    expect(volumeHeight('100Gi')).toBeGreaterThan(volumeHeight('5Gi'))
+    expect(volumeHeight('500G')).toBeGreaterThan(volumeHeight('500M'))
+    expect(volumeHeight('100Ti')).toBeCloseTo(0.6)
+  })
+  it("a pod's main container: the biggest that isn't a sidecar", () => {
+    const c = (name: string, memory: number, sidecar = false) => ({ name, image: '', sidecar, ready: true, restarts: 0, state: 'running' as const, cpu: 1, memory })
+    expect(mainContainer([c('sc-dashboards', 80), c('grafana', 260), c('sc-datasources', 78)]).name).toBe('grafana')
+    expect(mainContainer([c('proxy', 900, true), c('app', 20)]).name).toBe('app')
+    expect(mainContainer([c('a', 5, true), c('b', 9, true)]).name).toBe('b')
   })
 })
 
@@ -119,49 +156,70 @@ describe('usePanZoom', () => {
     expect(result.current.wasDrag()).toBe(false)
     act(() => result.current.handlers.onPointerMove(pe({ clientX: 150, clientY: 130 })))
     expect(result.current.wasDrag()).toBe(true)
-    expect(result.current.view.x).toBeCloseTo(v0.x + 50)
-    expect(result.current.view.y).toBeCloseTo(v0.y + 30)
+    expect(result.current.live().x).toBeCloseTo(v0.x + 50)
+    expect(result.current.live().y).toBeCloseTo(v0.y + 30)
     act(() => result.current.handlers.onPointerUp(pe({})))
     act(() => { vi.runAllTimers() })
     expect(result.current.wasDrag()).toBe(false)
     // a right button doesn't pan
     act(() => result.current.handlers.onPointerDown(pe({ button: 2 })))
     act(() => result.current.handlers.onPointerMove(pe({ clientX: 400 })))
-    expect(result.current.view.x).toBeCloseTo(v0.x + 50)
+    expect(result.current.live().x).toBeCloseTo(v0.x + 50)
     vi.useRealTimers()
   })
   it('zooms with the wheel around the cursor, and with buttons; reset fits again', () => {
     const { result, el } = setup()
-    const k0 = result.current.view.k
+    const k0 = result.current.live().k
     act(() => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, clientX: 410, clientY: 320, cancelable: true })) })
-    expect(result.current.view.k).toBeGreaterThan(k0)
+    expect(result.current.live().k).toBeGreaterThan(k0)
     act(() => result.current.zoom(0.5))
-    expect(result.current.view.k).toBeLessThan(k0)
+    expect(result.current.live().k).toBeLessThan(k0)
     act(() => result.current.zoom(100))
-    expect(result.current.view.k).toBe(3)
+    expect(result.current.live().k).toBe(3)
     // after the user moved, a resize doesn't refit
-    const k = result.current.view.k
+    const k = result.current.live().k
     act(() => ro?.())
-    expect(result.current.view.k).toBe(k)
+    expect(result.current.live().k).toBe(k)
     act(() => result.current.reset())
-    expect(result.current.view.k).toBeCloseTo(k0)
+    expect(result.current.live().k).toBeCloseTo(k0)
     act(() => ro?.())
-    expect(result.current.view.k).toBeCloseTo(k0)
+    expect(result.current.live().k).toBeCloseTo(k0)
+  })
+  it('a gesture moves the painted layer at once, and redraws the scene once it rests', () => {
+    vi.useFakeTimers()
+    const { result, el } = setup()
+    const layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    ;(result.current.layer as { current: SVGSVGElement }).current = layer
+    const drawn = result.current.view
+    // happy-dom's WheelEvent drops clientX/Y
+    const wheel = () => Object.defineProperties(new WheelEvent('wheel', { deltaY: -100, cancelable: true }), { clientX: { value: 410 }, clientY: { value: 320 } })
+    for (let i = 0; i < 5; i++) act(() => { el.dispatchEvent(wheel()) })
+    expect(Number.isFinite(result.current.live().x)).toBe(true)
+    expect(result.current.view).toEqual(drawn) // not redrawn mid-gesture
+    expect(result.current.live().k).toBeGreaterThan(drawn.k)
+    const s = result.current.live().k / drawn.k
+    expect(layer.style.transform).toContain(`scale(${s})`)
+    act(() => { vi.advanceTimersByTime(SETTLE_MS - 10) })
+    expect(result.current.view).toEqual(drawn)
+    act(() => { vi.advanceTimersByTime(20) })
+    expect(result.current.view).toEqual(result.current.live())
+    expect(layer.style.transform).toBe('') // the drawing caught up
+    vi.useRealTimers()
   })
   it('pinches with two fingers; the finger left behind pans', () => {
     vi.useFakeTimers()
     const { result } = setup()
-    const k0 = result.current.view.k
+    const k0 = result.current.live().k
     const t = (id: number, x: number, y: number) => pe({ pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
     act(() => result.current.handlers.onPointerDown(t(1, 100, 100)))
     act(() => result.current.handlers.onPointerDown(t(2, 200, 100)))
     act(() => result.current.handlers.onPointerMove(t(2, 300, 100)))
-    expect(result.current.view.k).toBeCloseTo(Math.min(3, k0 * 2))
+    expect(result.current.live().k).toBeCloseTo(Math.min(3, k0 * 2))
     expect(result.current.wasDrag()).toBe(true)
     act(() => result.current.handlers.onPointerUp(t(2, 300, 100)))
-    const x = result.current.view.x
+    const x = result.current.live().x
     act(() => result.current.handlers.onPointerMove(t(1, 140, 100)))
-    expect(result.current.view.x).toBeCloseTo(x + 40)
+    expect(result.current.live().x).toBeCloseTo(x + 40)
     act(() => result.current.handlers.onPointerUp(t(1, 140, 100)))
     act(() => { vi.runAllTimers() })
     vi.useRealTimers()
@@ -185,6 +243,30 @@ describe('ClusterScene', () => {
     return { ...p, ...r }
   }
   const text = () => document.querySelector('.scene')!.textContent!
+
+  it("a pod's other containers and its volumes stand beside it, on its tile", () => {
+    const s = demoSnap()
+    const c = (name: string, memory: number, sidecar = false) => ({ name, image: '', sidecar, ready: true, restarts: 0, state: 'running' as const, cpu: 1, memory })
+    const p = s.pods!.find(x => !x.perNode && x.status === 'running')!
+    p.containers = [c('app', 200 << 20), c('proxy', 30 << 20, true), c('exporter', 20 << 20)]
+    p.volumes = ['data', 'gone']
+    s.volumes = [...(s.volumes ?? []), { namespace: p.namespace, name: 'data', size: '10Gi', phase: 'Bound' }]
+    const plain = s.pods!.find(x => x !== p && !x.perNode && !x.volumes?.length && (x.containers?.length ?? 0) <= 1)!
+    render(<ClusterScene snap={s} units={buildUnits(s, repo.apps)} staged={[]} focus={null} filter="all" onSelect={vi.fn()} onSelectStaged={vi.fn()} />)
+    const g = document.querySelector(`[data-pod="${p.namespace}/${p.name}"]`)!
+    expect(g).toHaveClass('grouped')
+    expect(g.querySelectorAll('.pod-tile')).toHaveLength(1)
+    expect(g.querySelectorAll('.pod-part')).toHaveLength(2) // proxy and exporter, apart
+    expect(g.querySelectorAll('.pod-vol')).toHaveLength(2)
+    expect(g.querySelectorAll('.pod-vol.unbound')).toHaveLength(1) // a claim the snapshot doesn't know
+    expect(g.querySelectorAll('.pod-mount')).toHaveLength(2)
+    const one = document.querySelector(`[data-pod="${plain.namespace}/${plain.name}"]`)!
+    expect(one).not.toHaveClass('grouped')
+    expect(one.querySelector('.pod-tile')).toBeNull()
+    // the tooltip lists the volumes
+    fireEvent.pointerMove(g.querySelector('.pod-vol path')!, { pointerType: 'mouse', clientX: 10, clientY: 10 })
+    expect(document.querySelector('.tooltip')?.textContent).toContain('data10Gi')
+  })
 
   it('draws every node, every pod, the router with its forwards, the gates, and staged apps', () => {
     show()
@@ -220,6 +302,43 @@ describe('ClusterScene', () => {
     fireEvent.click([...document.querySelectorAll('.gate-hit')].find(g => g.textContent!.includes('192.0.2.200'))!)
     expect(p.onSelect.mock.calls.length).toBe(n + 1) // only the scene's own click: null
     expect(p.onSelect).toHaveBeenLastCalledWith(null)
+  })
+
+  it('hovering an ingress gate lights the apps through it, and fades the rest', () => {
+    const { rerender, onSelect, onSelectStaged } = show()
+    const gates = () => [...document.querySelectorAll('.gate-hit')]
+    const wan = () => gates().find(g => g.textContent!.includes('192.0.2.4'))!
+    fireEvent.pointerEnter(wan(), { clientX: 1, clientY: 1 })
+    const through = units.filter(u => u.ingresses.length && !u.ingresses.every(i => i.lan) && u.pods.length)
+    const lit = new Set([...document.querySelectorAll('.pod.lit')].map(e => e.getAttribute('data-pod')!.split('/')[0]))
+    expect([...lit].sort()).toEqual(through.map(u => u.id).sort())
+    expect(document.querySelectorAll('.pod.dim').length).toBeGreaterThan(0)
+    expect(document.querySelectorAll('.beam.active').length).toBeGreaterThan(0)
+    expect(gates().filter(g => g.classList.contains('dim-soft'))).toHaveLength(gates().length - 1)
+    // a new snapshot rebuilds the gates: the hover still holds
+    rerender(<ClusterScene snap={{ ...snap }} units={[...units]} staged={staged} focus={null} filter="all" onSelect={onSelect} onSelectStaged={onSelectStaged} />)
+    expect(gates().filter(g => g.classList.contains('dim-soft'))).toHaveLength(gates().length - 1)
+    expect(document.querySelector('.tooltip')!.textContent).toMatch(new RegExp(`${through.length} public`))
+    fireEvent.pointerLeave(wan())
+    expect(document.querySelectorAll('.pod.dim')).toHaveLength(0)
+  })
+
+  it("hovering a gate lights only the beams leaving it, not its app's other ways in", () => {
+    // An app with its own LoadBalancer and an Ingress too: two ways in.
+    const s = demoSnap()
+    const lb = s.services!.find(x => x.type === 'LoadBalancer' && x.namespace === 'minecraft')!
+    s.ingresses = [...(s.ingresses ?? []), { ...s.ingresses![0], namespace: 'minecraft', name: 'mc-web', backends: [lb.name], lan: false }]
+    const us = buildUnits(s, repo.apps)
+    const props = { onSelect: vi.fn(), onSelectStaged: vi.fn() }
+    const { rerender } = render(<ClusterScene snap={s} units={us} staged={[]} focus="minecraft" filter="all" {...props} />)
+    const both = document.querySelectorAll('.beam.active').length // selected: every way in
+    rerender(<ClusterScene snap={s} units={us} staged={[]} focus={null} filter="all" {...props} />)
+    const gate = [...document.querySelectorAll('.gate-hit')].find(g => g.textContent!.includes(lb.addresses![0]))!
+    fireEvent.pointerEnter(gate, { clientX: 1, clientY: 1 })
+    const one = document.querySelectorAll('.beam.active').length
+    expect(one).toBeGreaterThan(0)
+    expect(one).toBeLessThan(both)
+    expect(document.querySelectorAll('.gate.lit')).toHaveLength(1) // the internet gate isn't lit
   })
 
   it('tooltips: a pod, the router, a gate, a staged app', () => {

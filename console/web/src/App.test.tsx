@@ -98,14 +98,14 @@ describe('App', () => {
 
   it('the grid: select an app, reconfigure it; the router panel', async () => {
     await boot()
-    const tenants = screen.getByText('TENANT APPS').closest('.panel') as HTMLElement
+    const tenants = screen.getByText('APPS').closest('.panel') as HTMLElement
     fireEvent.click(within(tenants).getByText('whoami'))
     const insp = document.querySelector('.inspector') as HTMLElement
     fireEvent.click(within(insp).getByRole('button', { name: /Reconfigure/ }))
     await tick()
     expect(location.hash).toBe('#/forge/whoami')
     await go('#/grid')
-    fireEvent.click(within(tenants.isConnected ? tenants : (screen.getByText('TENANT APPS').closest('.panel') as HTMLElement)).getByText('minecraft'))
+    fireEvent.click(within(tenants.isConnected ? tenants : (screen.getByText('APPS').closest('.panel') as HTMLElement)).getByText('minecraft'))
     fireEvent.click(within(document.querySelector('.inspector') as HTMLElement).getByRole('button', { name: /Expose a port/ }))
     await tick()
     expect(location.hash).toBe('#/forge/minecraft?s=ports')

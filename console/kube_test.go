@@ -105,3 +105,15 @@ func TestParseGVR(t *testing.T) {
 		t.Error("a bare resource should be an error")
 	}
 }
+
+func TestPodVolumes(t *testing.T) {
+	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "db-0", Namespace: "a"}, Spec: corev1.PodSpec{Volumes: []corev1.Volume{
+		{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "data-db-0"}}},
+		{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{}}},
+		{Name: "scratch", VolumeSource: corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{}}},
+	}}}
+	got := toPod(p, nil).Volumes
+	if len(got) != 2 || got[0] != "data-db-0" || got[1] != "db-0-scratch" {
+		t.Errorf("volumes = %v", got)
+	}
+}

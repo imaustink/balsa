@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildUnits, stagedApps } from '../lib/model'
+import { buildUnits, stagedApps, type Unit } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
 import { Apps } from './Apps'
-import { Grid, useNarrow } from './Grid'
+import { AppsPanel, Grid, useNarrow } from './Grid'
 import { Staged } from './Staged'
 import { renderHook, act } from '@testing-library/react'
 
@@ -111,7 +111,7 @@ describe('Grid', () => {
     expect(screen.getByText(/1 cordoned: pi-04/)).toBeInTheDocument()
     expect(screen.getByText('CPU')).toBeInTheDocument()
     expect(screen.getByText('req/s in')).toBeInTheDocument()
-    expect(screen.getAllByText('SIGNALS').length).toBe(1)
+    expect(screen.getAllByText('EVENTS').length).toBe(1)
     expect(document.querySelectorAll('.ev').length).toBeGreaterThan(0)
   })
 
@@ -122,10 +122,47 @@ describe('Grid', () => {
     const attn = screen.getByText('NEEDS ATTENTION').closest('.panel') as HTMLElement
     await user.click(within(attn).getByText('dashboard'))
     expect(p.onSelect).toHaveBeenCalledWith('dashboard')
-    const tenants = screen.getByText('TENANT APPS').closest('.panel') as HTMLElement
+    const tenants = screen.getByText('APPS').closest('.panel') as HTMLElement
     expect(within(tenants).getByText('minecraft').closest('button')).toHaveClass('on')
     await user.click(within(tenants).getByText('whoami'))
     expect(p.onSelect).toHaveBeenLastCalledWith('whoami')
+  })
+
+  it('the apps panel: one kind at a time, following the scene filter and the focus', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const rows = () => [...document.querySelectorAll('.apps-list .tenant-row b')].map(b => b.textContent)
+    const tenants = units.filter(u => u.kind === 'tenant'), platform = units.filter(u => u.kind !== 'tenant')
+    const { rerender } = render(<AppsPanel units={units} focus={null} filter="all" onSelect={onSelect} />)
+    expect(rows()).toEqual(tenants.map(u => u.label))
+    expect(screen.getByRole('tab', { name: new RegExp(`platform ${platform.length}`) })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /platform/ }))
+    expect(rows()).toEqual(platform.map(u => u.label).sort((a, b) => a.localeCompare(b)))
+    await user.click(screen.getByText(platform[0].label))
+    expect(onSelect).toHaveBeenCalledWith(platform[0].id)
+    // the scene's filter picks the list; so does something picked in the scene
+    rerender(<AppsPanel units={units} focus={null} filter="tenant" onSelect={onSelect} />)
+    expect(screen.getByRole('tab', { name: /tenants/ })).toHaveAttribute('aria-selected', 'true')
+    rerender(<AppsPanel units={units} focus={platform[1].id} filter="tenant" onSelect={onSelect} />)
+    expect(screen.getByRole('tab', { name: /platform/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText(platform[1].label).closest('button')).toHaveClass('on')
+  })
+
+  it('the apps panel: a long list scrolls and can be searched; trouble shows on the other tab', async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 14 }, (_, i) => ({ ...units.find(u => u.kind !== 'tenant')!, id: `ns-${i}`, label: `svc-${i}`, health: 'healthy' as Unit['health'] }))
+    many[3] = { ...many[3], health: 'degraded' }
+    render(<AppsPanel units={[...units.filter(u => u.kind === 'tenant'), ...many]} focus={null} filter="all" onSelect={vi.fn()} />)
+    expect(document.querySelector('.apps-search')).toBeNull() // tenants: short
+    expect(screen.getByRole('tab', { name: /platform/ }).querySelector('.tab-alert')).not.toBeNull()
+    await user.click(screen.getByRole('tab', { name: /platform/ }))
+    expect(document.querySelector('.apps-list.long')).not.toBeNull()
+    await user.type(screen.getByPlaceholderText('filter 14 platform apps'), 'svc-1')
+    expect(document.querySelectorAll('.apps-list .tenant-row')).toHaveLength(5) // 1, 10..13
+    await user.type(screen.getByPlaceholderText('filter 14 platform apps'), 'x')
+    expect(screen.getByText(/Nothing matches/)).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(document.querySelectorAll('.apps-list .tenant-row')).toHaveLength(14)
   })
 
   it('staged changes open the staged page; the filter switches', async () => {

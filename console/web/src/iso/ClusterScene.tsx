@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Forward, Node, Pod, Router, Service, Snapshot } from '../lib/api'
+import type { Container, Forward, Node, Pod, Router, Service, Snapshot, Volume } from '../lib/api'
 import { fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
-import { Beam, IsoBox, IsoCylinder, IsoLabel, IsoSlab, P, faceMatrix, pts, trafficStyle } from './iso'
+import { Beam, CLOUD_Z, IsoBox, IsoCylinder, IsoLabel, IsoSlab, LabelStack, P, faceMatrix, pts, trafficStyle } from './iso'
 import { uplinks, jobState } from '../lib/backups'
 import { BackupLink, BackupStation, BackupTip, type StationPlace } from './BackupStation'
 import { ProviderStation, ProviderTip, type ProviderPlace } from './ProviderStation'
@@ -18,6 +18,9 @@ const BACK = (5 * Math.PI) / 4
 const BUCKETS = Math.PI
 // Gates: an address traffic comes in by. Ingress ones stand on the hub.
 const GATE_H = 1.4
+// Along the ring, between gates: neighbours label on opposite sides of it,
+// so a label has two gates' room.
+const GATE_GAP = 3
 
 export type Filter = 'all' | 'tenant' | 'platform'
 
@@ -34,15 +37,25 @@ interface Props {
   onSelectProviders?: () => void
 }
 
-interface Seg { z: number; h: number; light: number }
+/** Something a pod brings with it, standing beside it on its tile: another
+ *  container (a sidecar), or a volume it mounts. */
+interface Part { kind: 'container' | 'volume'; name: string; x: number; y: number; w: number; h: number; c?: Container; v?: Volume }
 interface GatePlace {
   s: Service; ingress: boolean; wan: boolean; unit?: Unit
   x: number; y: number; z: number; top: [number, number, number]
-  side: 'c' | 'l' | 'r' // where it stands on the hub's back edges, as seen
+  side: 'c' | 'l' | 'r' // where it stands along the ring, as seen
+  along: 'x' | 'y' // the axis it spans: the nearer to the ring's direction
+  row: 'in' | 'out' // its label: inside the ring, or outside (neighbours differ)
 }
 interface PodPlace {
-  key: string; pod: Pod; unit: Unit; x: number; y: number; h: number; order: number
-  segs: Seg[] | null // stacked containers, bottom up
+  key: string; pod: Pod; unit: Unit; order: number
+  // The main block: its corner, width and height. Alone, it's centred on
+  // its cell; with parts, it stands at the back and they stand in front.
+  x: number; y: number; w: number; h: number
+  cell: { x: number; y: number } // the pod's square on its node
+  parts: Part[]
+  hidden: number // parts that didn't fit; in the tooltip
+  vols: Volume[] // every volume it mounts
   cage: number // memory limit height; 0: no limit
   memFrac: number // usage / limit
   cpuFrac: number // usage / limit (or requests); -1: no ceiling
@@ -63,34 +76,112 @@ export function podHeight(p: Pod) {
   return heightFor(p.memory)
 }
 
-function placePod(pod: Pod, unit: Unit, x: number, y: number, order: number): PodPlace {
-  const h = podHeight(pod)
-  const { memLimit, cpuCap } = podLimits(pod)
-  const cs = (pod.containers ?? []).filter(c => c.memory > 0)
-  let segs: Seg[] | null = null
-  if (!pod.perNode && cs.length > 1 && pod.memory > 0) {
-    // App containers at the bottom, sidecars on top; each as tall as its
-    // share of the pod's memory.
-    const sorted = [...cs].sort((a, b) => Number(!!a.sidecar) - Number(!!b.sidecar))
-    let z = 0
-    segs = sorted.map((c, i) => {
-      const sh = (h * c.memory) / pod.memory
-      const s = { z, h: sh, light: i % 2 ? -9 : 0 }
-      z += sh
-      return s
-    })
-  }
-  const cage = !pod.perNode && memLimit > 0 && pod.memory >= 0 ? Math.max(h, heightFor(memLimit)) : 0
+/** A volume's height: a little taller the more it holds. */
+export function volumeHeight(size?: string) {
+  const m = /^([\d.]+)\s*([KMGTPE])?i?$/.exec(size ?? '')
+  if (!m) return 0.22
+  const unit = m[2] ? 2 ** (10 * ('KMGTPE'.indexOf(m[2]) + 1)) : 1
+  const gib = (parseFloat(m[1]) * unit) / 2 ** 30
+  return 0.22 + Math.min(0.38, Math.max(0, Math.log2(gib + 1) / 12))
+}
+
+// A pod's cell is one unit square. With parts, the main block takes the
+// back corner; containers line its right side, volumes its front.
+const MAIN = 0.54, PART = 0.27, GAP = 0.05, LANE = MAIN + GAP + 0.07
+
+/** The container a pod is for: the biggest that isn't a sidecar. */
+export function mainContainer(cs: Container[]) {
+  const apps = cs.filter(c => !c.sidecar)
+  return [...(apps.length ? apps : cs)].sort((a, b) => b.memory - a.memory)[0]
+}
+
+function placePod(pod: Pod, unit: Unit, cx: number, cy: number, order: number, volumes: Map<string, Volume>): PodPlace {
+  const key = pod.namespace + '/' + pod.name
+  const cs = pod.containers ?? []
+  const vols = (pod.volumes ?? []).map(n => volumes.get(pod.namespace + '/' + n) ?? { namespace: pod.namespace, name: n, size: '', phase: 'Unknown' })
+  // Per-node agents stay low stubs, alone.
+  const main = !pod.perNode && cs.length > 1 ? mainContainer(cs) : undefined
+  const others = main ? cs.filter(c => c !== main).sort((a, b) => Number(!!a.sidecar) - Number(!!b.sidecar) || b.memory - a.memory) : []
+  const shownVols = pod.perNode ? [] : vols
+  // Three places down the side and three across the front; they share the corner.
+  const nc = Math.min(others.length, shownVols.length > 2 ? 2 : 3)
+  const nv = Math.min(shownVols.length, nc > 2 ? 2 : 3)
+  const parts: Part[] = [
+    ...others.slice(0, nc).map((c, i): Part => ({
+      kind: 'container', name: c.name, c, x: cx + LANE, y: cy + GAP + i * (PART + GAP), w: PART,
+      h: c.memory > 0 ? heightFor(c.memory) : 0.4,
+    })),
+    ...shownVols.slice(0, nv).map((v, i): Part => ({
+      kind: 'volume', name: v.name, v, x: cx + GAP + i * (PART + GAP), y: cy + LANE, w: PART, h: volumeHeight(v.size),
+    })),
+  ]
+  const grouped = parts.length > 0
+  // Alone, the pod is its whole tower; split, the main block is its own container.
+  const h = main ? (main.memory > 0 ? heightFor(main.memory) : podHeight(pod)) : podHeight(pod)
+  const pl = podLimits(pod)
+  const memLimit = main ? main.memoryLimit ?? 0 : pl.memLimit
+  const cpuCap = main ? main.cpuLimit || main.cpuRequest || 0 : pl.cpuCap
+  const memUsed = main ? main.memory : pod.memory, cpuUsed = main ? main.cpu : pod.cpu
+  const cage = !pod.perNode && memLimit > 0 && memUsed >= 0 ? Math.max(h, heightFor(memLimit)) : 0
+  const w = grouped ? MAIN : CUBE
   return {
-    key: pod.namespace + '/' + pod.name, pod, unit, x, y, h, order, segs, cage,
-    memFrac: memLimit > 0 ? Math.max(0, pod.memory) / memLimit : 0,
-    cpuFrac: !pod.perNode && cpuCap > 0 && pod.cpu >= 0 ? pod.cpu / cpuCap : -1,
+    key, pod, unit, order, h, w, cage, parts, vols, cell: { x: cx, y: cy },
+    hidden: others.length - nc + shownVols.length - nv,
+    x: grouped ? cx + GAP : cx + (1 - CUBE) / 2, y: grouped ? cy + GAP : cy + (1 - CUBE) / 2,
+    memFrac: memLimit > 0 ? Math.max(0, memUsed) / memLimit : 0,
+    cpuFrac: !pod.perNode && cpuCap > 0 && cpuUsed >= 0 ? cpuUsed / cpuCap : -1,
   }
 }
+
+/** A site's name over the pod it reaches: every host an app's Ingresses
+ *  send to the same pods, on one tag. */
+export interface HostTag {
+  key: string; unit: Unit; pp: PodPlace
+  hosts: { host: string; tls: boolean; lan: boolean }[]
+  text: string // what the tag says: short names, two at most, then +n
+  lan: boolean // every host on it is LAN-only
+  x: number; y: number; w: number; h: number // the tag, in scene pixels
+  ax: number; ay: number // where its leader meets the pod
+  s: number // its scale: zoomed out, tags keep their size on screen
+}
+
+const TAG_H = 15, TAG_GAP = 3, TAG_LIFT = 16
+/** The tag's text: hosts without the cluster's domain. */
+export function tagText(hosts: string[], domain?: string) {
+  const short = (h: string) => (domain && h.endsWith('.' + domain) ? h.slice(0, -domain.length - 1) : h)
+  const names = [...new Set(hosts.map(short))]
+  return names.slice(0, 2).join(' · ') + (names.length > 2 ? ` +${names.length - 2}` : '')
+}
+
+/** Lifts tags so none overlap: nearest the viewer first, each placed as low
+ *  as it can go above its pod without covering one already placed. `s`
+ *  scales the gaps with the tags. */
+export function placeTags<T extends { x: number; y: number; w: number; h: number; ay: number }>(tags: T[], s = 1): T[] {
+  const placed: T[] = []
+  for (const t of [...tags].sort((a, b) => b.ay - a.ay)) {
+    let y = t.ay - TAG_LIFT * s - t.h
+    for (let moved = true; moved;) {
+      moved = false
+      for (const o of placed) {
+        // (less than a hundredth of a pixel isn't an overlap: rounding)
+        if (t.x < o.x + o.w + 4 * s && o.x < t.x + t.w + 4 * s && y < o.y + o.h + TAG_GAP * s - 0.01 && o.y < y + t.h + TAG_GAP * s - 0.01) {
+          const up = o.y - t.h - TAG_GAP * s
+          if (up < y) { y = up; moved = true }
+        }
+      }
+    }
+    placed.push({ ...t, y })
+  }
+  return placed
+}
+
+/** The top of a pod's main block, where beams and links meet it. */
+const podTop = (pp: PodPlace): [number, number, number] => [pp.x + pp.w / 2, pp.y + pp.w / 2, SLAB_H + pp.h]
 
 /** Nodes stand in a ring around the ingress, with a gap at the back for the
  *  router: beams fan straight out instead of crossing the cluster. */
 function layout(snap: Snapshot, units: Unit[]) {
+  const volumes = new Map((snap.volumes ?? []).map(v => [v.namespace + '/' + v.name, v]))
   const unitOf = new Map<string, Unit>()
   const unitIdx = new Map<string, number>()
   units.forEach((u, i) => { unitOf.set(u.id, u); unitIdx.set(u.id, i) })
@@ -114,38 +205,49 @@ function layout(snap: Snapshot, units: Unit[]) {
       (unitIdx.get(a.namespace)! - unitIdx.get(b.namespace)!) || a.name.localeCompare(b.name))
     return sorted.map((pod, i) => {
       const c = i % sideN, r = Math.floor(i / sideN)
-      return placePod(pod, unitOf.get(pod.namespace)!, x0 + PAD + c + (1 - CUBE) / 2, y0 + PAD + r + (1 - CUBE) / 2, c + r)
+      return placePod(pod, unitOf.get(pod.namespace)!, x0 + PAD + c, y0 + PAD + r, c + r, volumes)
     }).sort((a, b) => a.order - b.order)
   }
 
-  const slots = nodes.length + (unscheduled.length ? 1 : 0) + 1
-  const step = (2 * Math.PI) / slots
   // The smallest ring on which neighbours keep a gap: squares in world
   // space, so it's the larger of the x and y distances that counts.
   const sizes = [...nodes.map(() => w), ...(unscheduled.length ? [Math.max(2, Math.ceil(Math.sqrt(unscheduled.length))) + PAD * 2] : [])]
-  const fits = (r: number) => sizes.every((s, i) => {
-    if (i === 0) return true
-    const a0 = BACK + i * step, a1 = BACK + (i + 1) * step
-    return Math.max(Math.abs(r * (Math.cos(a1) - Math.cos(a0))), Math.abs(r * (Math.sin(a1) - Math.sin(a0)))) >= (s + sizes[i - 1]) / 2 + 1
-  })
-  let R = (w * Math.SQRT2) / 2 + 4.6
-  while (!fits(R) && R < 200) R += 0.25
+  // The gap at the back, by the router, is where the gates stand, along the
+  // ring: it's as many slots wide as they need.
+  const gateN = (snap.services ?? []).filter(s => s.type === 'LoadBalancer').length
+  const need = Math.max(0, gateN - 1) * GATE_GAP + w * 1.5 + 2
+  let gap = 1, step = 0, R = 0
+  for (; gap <= 6; gap++) {
+    step = (2 * Math.PI) / (sizes.length + gap)
+    const fits = (r: number) => sizes.every((s, i) => {
+      if (i === 0) return true
+      const a0 = i * step, a1 = (i + 1) * step
+      return Math.max(Math.abs(r * (Math.cos(a1) - Math.cos(a0))), Math.abs(r * (Math.sin(a1) - Math.sin(a0)))) >= (s + sizes[i - 1]) / 2 + 1
+    })
+    R = (w * Math.SQRT2) / 2 + 4.6
+    while (!fits(R) && R < 200) R += 0.25
+    if ((gap + 1) * step * R >= need) break
+  }
+  gap = Math.min(gap, 6)
+  // The gap is centred on BACK; slot 0 is the first node after it.
   const at = (slot: number, size: number) => {
-    const a = BACK + slot * step
+    const a = BACK + (slot + (gap + 1) / 2) * step
     const cx = R * Math.cos(a), cy = R * Math.sin(a)
     return { cx, cy, x: cx - size / 2, y: cy - size / 2 }
   }
   const placed: NodePlace[] = nodes.map((node, i) => {
-    const p = at(i + 1, w)
+    const p = at(i, w)
     return { node, w, ...p, pods: place(byNode.get(node.name)!, p.x, p.y, side) }
   })
   let pending: NodePlace | null = null
   if (unscheduled.length) {
     const s = Math.max(2, Math.ceil(Math.sqrt(unscheduled.length)))
-    const p = at(nodes.length + 1, s + PAD * 2)
+    const p = at(nodes.length, s + PAD * 2)
     pending = { node: { name: 'unscheduled' } as Node, w: s + PAD * 2, ...p, pods: place(unscheduled, p.x, p.y, s) }
   }
-  return { placed, pending, R, w }
+  // How far apart the gates can stand, along the ring, in its gap.
+  const gateGap = gateN > 1 ? Math.min(GATE_GAP + 0.8, Math.max(2, ((gap + 1) * step * R - w * 1.5 - 2) / (gateN - 1))) : GATE_GAP
+  return { placed, pending, R, w, gateGap }
 }
 
 const statusClass = (p: Pod) => `pod s-${p.status}`
@@ -154,12 +256,12 @@ const fracHue = (f: number) => (f > 0.9 ? 352 : f > 0.75 ? 40 : 160)
 interface NodeViewProps {
   n: NodePlace
   pending?: boolean
-  active: string | null
+  active: ReadonlySet<string> | null // the units lit; the rest fade
   filter: Filter
 }
 
-const dimmedBy = (active: string | null, filter: Filter) => (u: Unit) =>
-  active ? u.id !== active : filter !== 'all' && (filter === 'tenant' ? u.kind !== 'tenant' : u.kind === 'tenant')
+const dimmedBy = (active: ReadonlySet<string> | null, filter: Filter) => (u: Unit) =>
+  active ? !active.has(u.id) : filter !== 'all' && (filter === 'tenant' ? u.kind !== 'tenant' : u.kind === 'tenant')
 
 /** One node and its pods. Memoized: hovering moves a tooltip, it doesn't
  *  redraw the cluster. */
@@ -184,7 +286,7 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter }: 
   return (
     <g className={cordoned ? 'node cordoned' : 'node'}>
       <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
-        active={!!active && n.pods.some(p => p.unit.id === active)} />
+        active={!!active && n.pods.some(p => active.has(p.unit.id))} />
       {label.length * 11.2 <= faceLen ? (
         <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.42)}>
           <FitText className="node-name" text={label} width={faceLen} title={node.name} />
@@ -207,7 +309,7 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter }: 
           <text x={barLen * 30 * 0.866 + 4} y={-1} className="node-bar-label">{name} {val >= 0 ? `${Math.round(val * 100)}%` : '—'}</text>
         </g>
       ))}
-      {n.pods.map(pp => <PodView key={pp.key} pp={pp} dim={dimmed(pp.unit)} lit={active === pp.unit.id} />)}
+      {n.pods.map(pp => <PodView key={pp.key} pp={pp} dim={dimmed(pp.unit)} lit={!!active?.has(pp.unit.id)} />)}
       {cordoned && (
         <g className="cordon-sign">
           <IsoLabel x={n.cx} y={n.cy} z={SLAB_H + 2.8} className="cordon-title">
@@ -221,7 +323,7 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter }: 
         </g>
       )}
       {n.pods.filter(pp => (pp.pod.status === 'crash' || pp.pod.status === 'error') && !dimmed(pp.unit)).map(pp => {
-        const [mx, my] = P(pp.x + CUBE / 2, pp.y + CUBE / 2, SLAB_H + Math.max(pp.h, pp.cage) + 0.55)
+        const [mx, my] = P(pp.x + pp.w / 2, pp.y + pp.w / 2, SLAB_H + Math.max(pp.h, pp.cage) + 0.55)
         return (
           <g key={'!' + pp.key} className="alarm-mark">
             <polygon points={`${mx},${my - 9} ${mx + 8},${my + 5} ${mx - 8},${my + 5}`} />
@@ -233,8 +335,11 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter }: 
   )
 })
 
-/** A pod: a tower as tall as its memory, split by container; a dashed cage
- *  up to its memory limit; a strip on its side filled to its CPU ceiling. */
+/** A pod: a tower as tall as its memory, with a dashed cage up to its memory
+ *  limit and a strip on its side filled to its CPU ceiling. A pod with more
+ *  than one container, or with volumes, stands on a tile of its own: its main
+ *  container at the back, the others down its right side, its volumes
+ *  (cylinders, wired to it across the tile) along its front. */
 function PodView({ pp, dim, lit }: { pp: PodPlace; dim: boolean; lit: boolean }) {
   const p = pp.pod, u = pp.unit
   const bad = p.status === 'crash' || p.status === 'error'
@@ -245,31 +350,56 @@ function PodView({ pp, dim, lit }: { pp: PodPlace; dim: boolean; lit: boolean })
   const cls = statusClass(p) + (p.perNode ? ' per-node' : '') + (dim ? ' dim' : '') + (lit ? ' lit' : '')
   const z0 = SLAB_H
   const common = { hue, sat, variant: p.status === 'pending' ? 'wire' as const : 'solid' as const, edge: wait ? 'hsl(42 100% 70%)' : undefined }
-  const { x, y } = pp
-  return (
-    <g className={cls} data-pod={pp.key}>
-      {pp.segs
-        ? pp.segs.map((s, i) => <IsoBox key={i} x={x} y={y} z={z0 + s.z} w={CUBE} d={CUBE} h={s.h} light={light + s.light} glow={i === 0 && (lit || bad)} {...common} />)
-        : <IsoBox x={x} y={y} z={z0} w={CUBE} d={CUBE} h={pp.h} light={light} glow={lit || bad} {...common} />}
+  const { x, y, w } = pp
+  const mainBlock = (
+    <g key="main">
+      <IsoBox x={x} y={y} z={z0} w={w} d={w} h={pp.h} light={light} glow={lit || bad} {...common} />
       {pp.cpuFrac >= 0 && pp.h > 0.3 && (() => {
         // On the right face, by the front corner.
-        const f = Math.min(1, pp.cpuFrac), y0 = y + CUBE - 0.15, y1 = y + CUBE - 0.05, zt = z0 + 0.04 + (pp.h - 0.08) * f
+        const f = Math.min(1, pp.cpuFrac), y0 = y + w - 0.15, y1 = y + w - 0.05, zt = z0 + 0.04 + (pp.h - 0.08) * f
         return (
           <g className="cpu-strip">
-            <polygon points={pts([P(x + CUBE, y0, z0 + 0.04), P(x + CUBE, y1, z0 + 0.04), P(x + CUBE, y1, z0 + pp.h - 0.04), P(x + CUBE, y0, z0 + pp.h - 0.04)])} fill="hsl(200 40% 6% / .7)" />
-            <polygon points={pts([P(x + CUBE, y0, z0 + 0.04), P(x + CUBE, y1, z0 + 0.04), P(x + CUBE, y1, zt), P(x + CUBE, y0, zt)])} fill={`hsl(${fracHue(pp.cpuFrac)} 100% 62%)`} />
+            <polygon points={pts([P(x + w, y0, z0 + 0.04), P(x + w, y1, z0 + 0.04), P(x + w, y1, z0 + pp.h - 0.04), P(x + w, y0, z0 + pp.h - 0.04)])} fill="hsl(200 40% 6% / .7)" />
+            <polygon points={pts([P(x + w, y0, z0 + 0.04), P(x + w, y1, z0 + 0.04), P(x + w, y1, zt), P(x + w, y0, zt)])} fill={`hsl(${fracHue(pp.cpuFrac)} 100% 62%)`} />
           </g>
         )
       })()}
-      {pp.cage > pp.h + 0.02 && <Cage x={x} y={y} z0={z0 + pp.h} z1={z0 + pp.cage} hue={fracHue(pp.memFrac)} hot={pp.memFrac > 0.9} />}
+      {pp.cage > pp.h + 0.02 && <Cage x={x} y={y} w={w} z0={z0 + pp.h} z1={z0 + pp.cage} hue={fracHue(pp.memFrac)} hot={pp.memFrac > 0.9} />}
+    </g>
+  )
+  if (!pp.parts.length) return <g className={cls} data-pod={pp.key}>{mainBlock}</g>
+  const { cell } = pp
+  const tile = pts([P(cell.x + 0.01, cell.y + 0.01, z0), P(cell.x + 0.99, cell.y + 0.01, z0), P(cell.x + 0.99, cell.y + 0.99, z0), P(cell.x + 0.01, cell.y + 0.99, z0)])
+  // Back to front, so nearer things cover farther ones.
+  const drawn = [
+    { d: x + y + w, el: mainBlock },
+    ...pp.parts.map(pt => ({
+      d: pt.x + pt.y + pt.w,
+      el: pt.kind === 'volume'
+        ? <g key={pt.name} className={`pod-vol ${pt.v?.phase === 'Bound' ? '' : 'unbound'}`}>
+            <IsoCylinder x={pt.x + pt.w / 2} y={pt.y + pt.w / 2} z={z0} r={pt.w / 2} h={pt.h} hue={hue} variant={pt.v?.phase === 'Bound' ? 'solid' : 'holo'} />
+          </g>
+        : <IsoBox key={pt.name} x={pt.x} y={pt.y} z={z0} w={pt.w} d={pt.w} h={pt.h} light={light - (pt.c?.sidecar ? 8 : 4)}
+            {...common} edge={pt.c && !pt.c.ready && pt.c.state !== 'running' ? 'hsl(42 100% 70%)' : common.edge} className="pod-part" />,
+    })),
+  ].sort((a, b) => a.d - b.d)
+  const [mx, my] = P(x + w / 2, y + w / 2, z0)
+  return (
+    <g className={cls + ' grouped'} data-pod={pp.key}>
+      <polygon points={tile} className="pod-tile" fill={`hsl(${hue} 100% 60% / .16)`} stroke={`hsl(${hue} 100% 66% / .7)`} />
+      {/* each volume wired to the pod, along the tile */}
+      {pp.parts.filter(pt => pt.kind === 'volume').map(pt => {
+        const [vx, vy] = P(pt.x + pt.w / 2, pt.y + pt.w / 2, z0)
+        return <line key={'w' + pt.name} x1={mx} y1={my} x2={vx} y2={vy} className="pod-mount" stroke={`hsl(${hue} 100% 70%)`} />
+      })}
+      {drawn.map(d => d.el)}
     </g>
   )
 }
 
 /** The headroom between a pod's memory use and its limit: the visible edges
  *  of a box, dashed. */
-function Cage({ x, y, z0, z1, hue, hot }: { x: number; y: number; z0: number; z1: number; hue: number; hot: boolean }) {
-  const w = CUBE
+function Cage({ x, y, w, z0, z1, hue, hot }: { x: number; y: number; w: number; z0: number; z1: number; hue: number; hot: boolean }) {
   const top = pts([P(x, y, z1), P(x + w, y, z1), P(x + w, y + w, z1), P(x, y + w, z1)])
   const edge = (ex: number, ey: number) => { const a = P(ex, ey, z0), b = P(ex, ey, z1); return `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${b[0].toFixed(1)},${b[1].toFixed(1)}` }
   return (
@@ -281,7 +411,7 @@ function Cage({ x, y, z0, z1, hue, hot }: { x: number; y: number; z0: number; z1
 }
 
 export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders }: Props) {
-  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; unit?: string; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; tag?: HostTag; unit?: string; units?: string[]; x: number; y: number } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
   const podByKey = useMemo(() => {
@@ -290,7 +420,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     return m
   }, [L])
 
-  // The ingress stands in the middle; load balancers around it; the router
+  // The gates stand in the middle; the router
   // out at the back, in the ring's gap; staged changes off to the back right.
   const lbs = (snap.services ?? []).filter(s => s.type === 'LoadBalancer')
   const traefik = lbs.find(s => s.namespace === 'kube-system' && s.name === 'traefik')
@@ -299,18 +429,13 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   // and a WAN one, say).
   const ingressLBs = lbs.filter(s => s === traefik || (s.pods ?? []).some(p => traefikPods.has(p)) || (s.namespace === 'kube-system' && s.name.startsWith('traefik')))
   const otherLBs = lbs.filter(s => !ingressLBs.includes(s))
-  // Big enough for the gates to keep their labels apart, small enough to stay
-  // inside the ring.
-  const hubW = Math.min(Math.max(4.8, 1.5 + 2.2 * Math.ceil((lbs.length - 1) / 2)), Math.max(4.8, (L.R - L.w * 0.72) * 1.3))
-  const edge = { x: -hubW / 2, y: -hubW / 2, z: 1.4, w: hubW, d: hubW }
-  const edgeTop: [number, number, number] = [0, 0, edge.z + 0.9]
-  // Every address traffic comes in by is a gate, and they all stand on the
-  // hub's two back edges, a V that points at the router: the internet's
-  // ingress gate at the point, then the LAN's, then the other LoadBalancers,
-  // outward. Ingress gates are wired to Traefik in the middle; the others
-  // aren't (their traffic goes straight to the app's pods). Beams start at
-  // the gate the traffic comes in by: public sites from the internet's,
+  // Every address traffic comes in by is a gate. They stand along the ring,
+  // in its gap by the router: the way in, between the machines. The
+  // internet's ingress gate in the middle, under the router; then the
+  // LAN's, then the other LoadBalancers, alternating outward. Beams start
+  // at the gate the traffic comes in by: public sites from the internet's,
   // LAN-only sites from the LAN's.
+  const routerD = L.R + L.w * 0.72 + 3.6
   const fwdIPs = new Set((snap.router?.forwards ?? []).filter(f => f.enabled).map(f => f.forwardIP))
   const gates: GatePlace[] = useMemo(() => {
     const wan = (s: Service) => (s.addresses ?? []).some(a => fwdIPs.has(a))
@@ -318,29 +443,28 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       ...[...ingressLBs].sort((a, b) => Number(wan(b)) - Number(wan(a))),
       ...[...otherLBs].sort((a, b) => Number(wan(b)) - Number(wan(a))),
     ]
-    const h = edge.w / 2, inset = 0.55
-    const step = Math.min(2.2, (edge.w - inset * 2 - 0.4) / Math.max(1, Math.ceil((list.length - 1) / 2)))
-    const z = edge.z + 0.35
     return list.map((s, i) => {
       const k = Math.ceil(i / 2), side: GatePlace['side'] = i === 0 ? 'c' : i % 2 ? 'l' : 'r'
-      const along = k * step
-      // l: the edge x = -h (runs down-left on screen); r: y = -h (down-right).
-      const x = side === 'l' ? -h + inset : -h + inset + along
-      const y = side === 'r' ? -h + inset : -h + inset + along
+      // l: clockwise from BACK, which is left on screen.
+      const a = BACK + ((side === 'l' ? -1 : 1) * k * L.gateGap) / L.R
+      const x = L.R * Math.cos(a), y = L.R * Math.sin(a)
+      // The ring's direction here; a gate spans whichever axis is nearer it.
+      const along: GatePlace['along'] = Math.abs(Math.sin(a)) >= Math.abs(Math.cos(a)) ? 'x' : 'y'
       return {
         s, ingress: ingressLBs.includes(s), wan: wan(s), unit: unitById.get(s.namespace),
-        x, y, z, side, top: [x, y, z + GATE_H + 0.2] as [number, number, number],
+        x, y, z: 0, side, along, row: k % 2 ? 'out' : 'in', top: [x, y, GATE_H + 0.2] as [number, number, number],
       }
     })
-  }, [lbs.map(s => s.namespace + s.name + (s.addresses?.[0] ?? '')).join(), [...fwdIPs].join(), unitById, hubW]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lbs.map(s => s.namespace + s.name + (s.addresses?.[0] ?? '')).join(), [...fwdIPs].join(), unitById, L.R, L.gateGap]) // eslint-disable-line react-hooks/exhaustive-deps
   const ingressGates = gates.filter(g => g.ingress)
   const wanGate = ingressGates.find(g => g.wan)
   const lanGate = ingressGates.find(g => !g.wan) ?? ingressGates[0]
   const gateFor = (u: Unit) => (u.ingresses.every(i => i.lan) ? lanGate : wanGate ?? lanGate)
   const wanRps = wanGate ? units.filter(u => gateFor(u) === wanGate).reduce((a, u) => a + u.rps, 0) : 0
-  const routerD = L.R + L.w * 0.72 + 3.6
   const router = { x: routerD * Math.cos(BACK) - 1.2, y: routerD * Math.sin(BACK) - 1.2, z: 0.8, w: 2.4 }
   const routerTop: [number, number, number] = [router.x + 1.2, router.y + 1.2, router.z + 0.7]
+  // Where beams start when there's no gate for them.
+  const edgeTop: [number, number, number] = [L.R * Math.cos(BACK), L.R * Math.sin(BACK), 1]
   const stagedNew = staged.filter(s => !s.deleting)
   const holoA = (3 * Math.PI) / 2, holoD = L.R + L.w + 3
   const holoW = Math.max(3.4, stagedNew.length * 1.9 + 0.6)
@@ -358,11 +482,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   }
   const pstations: ProviderPlace[] = provs.map((p, i) => {
     const s = slot(i)
-    return { p, ...s, top: [s.x + 1.2, s.y + 1.2, 1.5] }
+    return { p, ...s, top: [s.x + 1.2, s.y + 1.2, CLOUD_Z - 0.85] }
   })
   const stations: StationPlace[] = btargets.map((t, i) => {
     const s = slot(provs.length + i)
-    return { t, ...s, top: [s.x + 1.2, s.y + 1.2, 0.5 + 3 * 0.42] }
+    return { t, ...s, top: [s.x + 1.2, s.y + 1.2, CLOUD_Z - 0.85] }
   })
 
   const bounds: Bounds = useMemo(() => {
@@ -378,7 +502,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   }, [L, router.x, router.y, staged.length, holo.x, holo.y, holo.w, holo.d, outside]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pz = usePanZoom(bounds, 24, w => (w > 1100 ? { left: 270, right: 330, top: 10, bottom: 10 } : w > 760 ? { left: 260, right: 0, top: 10, bottom: 10 } : { left: 0, right: 0, top: 56, bottom: 64 }))
-  const active = hover?.unit ?? focus ?? null
+  // What's lit: the unit hovered or selected, or every unit an ingress gate
+  // that's hovered serves. Kept as one Set per key, so the memoized nodes
+  // only redraw when it changes.
+  const activeKey = hover?.units?.join(',') ?? hover?.unit ?? focus ?? null
+  const active = useMemo(() => (activeKey === null ? null : new Set(activeKey ? activeKey.split(',') : [])), [activeKey])
   const dimmed = dimmedBy(active, filter)
 
   // Where each pod stands, for beams.
@@ -387,12 +515,39 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const out: [number, number, number][] = []
       for (const n of L.placed) {
         const p = n.pods.find(pp => pp.pod.namespace === ns && names.has(pp.pod.name))
-        if (p) out.push([p.x + CUBE / 2, p.y + CUBE / 2, SLAB_H + p.h])
+        if (p) out.push(podTop(p))
       }
       return out
     }
     return { at }
   }, [L])
+
+  // Each site's name, over a pod it reaches.
+  const hostSites = useMemo(() => {
+    const byKey = new Map<string, Omit<HostTag, 'text' | 'lan' | 'x' | 'y' | 'w' | 'h' | 'ax' | 'ay' | 's'>>()
+    const placed = L.placed.flatMap(n => n.pods)
+    for (const u of units) for (const ing of u.ingresses) {
+      if (!ing.hosts?.length) continue
+      const names = servedPods(u, ing.backends?.length ? ing.backends : undefined)
+      const pods = placed.filter(pp => pp.pod.namespace === u.id && names.has(pp.pod.name))
+      if (!pods.length) continue
+      const key = u.id + '|' + pods.map(pp => pp.pod.name).sort().join(',')
+      const t = byKey.get(key) ?? { key, unit: u, pp: pods[0], hosts: [] }
+      for (const h of ing.hosts) if (!t.hosts.some(x => x.host === h)) t.hosts.push({ host: h, tls: ing.tls, lan: ing.lan })
+      byKey.set(key, t)
+    }
+    return [...byKey.values()].map(t => {
+      const [ax, ay] = P(...podTop(t.pp))
+      return { ...t, text: tagText(t.hosts.map(h => h.host), snap.cluster.domain), lan: t.hosts.every(h => h.lan), ax, ay }
+    })
+  }, [L, units, snap.cluster.domain])
+  // Laid out for the zoom the scene is drawn at: zoomed out, a tag keeps
+  // its size on screen (it'd be unreadable otherwise); zoomed in, it grows.
+  const tagScale = Math.max(1, 1 / pz.view.k)
+  const hostTags: HostTag[] = useMemo(() => placeTags(hostSites.map(t => {
+    const w = (t.text.length * 5.7 + 12) * tagScale
+    return { ...t, s: tagScale, w, h: TAG_H * tagScale, x: t.ax - w / 2, y: 0 }
+  }), tagScale), [hostSites, tagScale])
 
   const beams = useMemo(() => {
     const out: ReactNode[] = []
@@ -402,9 +557,12 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const backends = u.ingresses.flatMap(i => i.backends ?? [])
       const to = anchors.at(servedPods(u, backends.length ? backends : undefined), u.id)
       const rps = to.length ? u.rps / to.length : 0
-      const from = gateFor(u)?.top ?? edgeTop
+      const gate = gateFor(u)
+      const from = gate?.top ?? edgeTop
+      // A gate hovered lights only the beams leaving it, not the app's other ways in.
+      const on = !!active?.has(u.id) && (!hover?.gate || sameGate(hover.gate, gate))
       to.forEach((t, i) => out.push(
-        <Beam key={'i' + u.id + i} from={from} to={t} lift={1.4} hue={u.kind === 'tenant' ? u.hue : 188} active={active === u.id} rps={rps} />,
+        <Beam key={'i' + u.id + i} from={from} to={t} lift={1.4} hue={u.kind === 'tenant' ? u.hue : 188} active={on} rps={rps} />,
       ))
     }
     // Each other LoadBalancer to the pods its selector picks.
@@ -412,23 +570,23 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const u = g.unit
       if (g.ingress || !u) continue
       for (const [i, t] of anchors.at(servedPods(u, [g.s.name]), u.id).entries()) {
-        out.push(<Beam key={'l' + g.s.namespace + g.s.name + i} from={g.top} to={t} hue={u.hue} lift={1.2} active={active === u.id} />)
+        out.push(<Beam key={'l' + g.s.namespace + g.s.name + i} from={g.top} to={t} hue={u.hue} lift={1.2} active={!!active?.has(u.id) && (!hover?.gate || sameGate(hover.gate, g))} />)
       }
     }
     return out
-  }, [units, anchors, active, gates]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [units, anchors, active, gates, hover?.gate]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Backups: each backed-up pod to its controller, each controller to its
   // bucket. A CronJob is its own controller: its pods go straight out.
   const backupLinks = useMemo(() => {
     const out: ReactNode[] = []
-    const top = (pp: PodPlace): [number, number, number] => [pp.x + CUBE / 2, pp.y + CUBE / 2, SLAB_H + pp.h]
+    const top = podTop
     const placed = [...L.placed.flatMap(n => n.pods)]
     const sources = (ns: string, pods?: string[]) => {
       const want = pods?.length ? new Set(pods) : null
       return placed.filter(pp => pp.pod.namespace === ns && (want ? want.has(pp.pod.name) : !pp.pod.perNode))
     }
-    const lit = (...ns: string[]) => hover?.backup !== undefined || (!!active && ns.includes(active))
+    const lit = (...ns: string[]) => hover?.backup !== undefined || (!hover?.gate && ns.some(n => active?.has(n)))
     for (const u of ups) {
       const st = stations.find(s => s.t.id === u.target)
       if (!st) continue
@@ -453,13 +611,13 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         const named = new Set(l.pods ?? [])
         const from = placed.filter(pp => pp.pod.namespace === l.namespace && (named.size ? named.has(pp.pod.name) : !pp.pod.perNode))[0]
         if (!from) continue
-        const on = hover?.provider?.p.id === st.p.id || (!!active && active === l.namespace)
+        const on = hover?.provider?.p.id === st.p.id || (!hover?.gate && !!active?.has(l.namespace))
         out.push(<BackupLink key={'p' + st.p.id + l.namespace + l.controller + l.service} from={top(from)} to={st.top} state={linkOK(l) ? 'ok' : 'failing'}
           hue={providerHue(st.p.id)} active={on} lift={2} className="prov-link" />)
       }
     }
     return out
-  }, [ups, L, outside, stations.map(s => s.t.id + s.x + s.y).join(), pstations.map(s => s.p.id + s.x + s.y).join(), snap.providers, active, hover?.backup, hover?.provider, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ups, L, outside, stations.map(s => s.t.id + s.x + s.y).join(), pstations.map(s => s.p.id + s.x + s.y).join(), snap.providers, active, hover?.backup, hover?.provider, hover?.gate, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fwd = forwardTargets(snap.router, snap.nodes ?? [], ingressLBs, otherLBs)
   for (const t of fwd) {
@@ -469,6 +627,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     if (g && t.kind !== 'node' && t.kind !== 'outside') t.at = g.top
   }
 
+  // A gate lights its chain: an ingress gate every app it serves; another
+  // LoadBalancer its app.
+  const gateHover = (g: GatePlace) => g.ingress
+    ? { gate: g, units: units.filter(u => u.ingresses.length > 0 && u.pods.length > 0 && gateFor(u) === g).map(u => u.id) }
+    : { gate: g, unit: g.unit?.id }
   const tip = (e: React.PointerEvent, h: Omit<NonNullable<typeof hover>, 'x' | 'y'>) => {
     const r = pz.ref.current!.getBoundingClientRect()
     setHover({ ...h, x: e.clientX - r.left, y: e.clientY - r.top })
@@ -500,7 +663,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         const pp = podAt(e)
         if (pp) { e.stopPropagation(); onSelect(pp.unit.id) } else onSelect(null)
       }}>
-      <svg width="100%" height="100%">
+      <svg width="100%" height="100%" ref={pz.layer} className="scene-layer">
         <g transform={`translate(${pz.view.x},${pz.view.y}) scale(${pz.view.k})`}>
           {floor}
 
@@ -558,38 +721,37 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
           {back.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} />)}
 
-          {/* the hub: Traefik in the middle, every address as a gate on its
-              back edges */}
+          {/* the way in: every address a gate, along the ring by the router */}
           <g className="edge">
-            <IsoSlab x={edge.x} y={edge.y} z={edge.z} w={edge.w} d={edge.d} h={0.35} hue={188} active={!!active && units.some(u => u.id === active && u.ingresses.length > 0)} />
-            {ingressGates.map(g => <line key={g.s.name} className="gate-trace" x1={P(g.x, g.y, g.z)[0]} y1={P(g.x, g.y, g.z)[1]} x2={P(0, 0, g.z)[0]} y2={P(0, 0, g.z)[1]} />)}
             {[...gates].sort((a, b) => (a.x + a.y) - (b.x + b.y)).map(g => {
-              // The point's label sits above-left, clear of the router's beam
-              // coming down onto it; the others reach away from the point.
-              const anchor = g.side === 'r' ? 'start' : 'end'
-              const dx = g.side === 'c' ? -12 : g.side === 'l' ? -28 : 28
-              const lz = g.side === 'c' ? g.top[2] + 0.45 : g.z + GATE_H * 0.75
+              // Labels alternate: inside the ring, under the gate, or outside
+              // it, over the gate; so each has its two neighbours' room.
+              const out = g.row === 'out'
+              const lz = out ? g.top[2] + 0.15 : 0
+              const dy0 = out ? -16 : 20
               const u = g.unit
-              const lit = g.ingress ? (!!active && units.some(x => x.id === active && gateFor(x) === g)) || (g.wan && wanRps > 0) : active === u?.id
+              const over = hover?.gate
+              const lit = over ? sameGate(over, g) : (g.ingress ? (!!active && units.some(x => active.has(x.id) && gateFor(x) === g)) || (g.wan && wanRps > 0) : !!u && !!active?.has(u.id))
+              // Another gate hovered: this one isn't on its way in.
+              const faded = (over && !sameGate(over, g)) || (!g.ingress && u && dimmed(u))
               const hue = g.ingress ? 188 : u?.hue ?? 188
               return (
-                <g key={g.s.namespace + g.s.name} className={`gate-hit ${!g.ingress && u && dimmed(u) ? 'dim-soft' : ''}`}
-                  onPointerEnter={e => tip(e, { gate: g, unit: g.ingress ? undefined : u?.id })} onPointerMove={e => tip(e, { gate: g, unit: g.ingress ? undefined : u?.id })}
+                <g key={g.s.namespace + g.s.name} className={`gate-hit ${faded ? 'dim-soft' : ''}`}
+                  onPointerEnter={e => tip(e, gateHover(g))} onPointerMove={e => tip(e, gateHover(g))}
                   onPointerLeave={() => setHover(null)}
                   onClick={e => { if (!g.ingress && u) { e.stopPropagation(); onSelect(u.id) } }}>
-                  <Gate x={g.x} y={g.y} z={g.z} h={GATE_H} span={0.9} along={g.side === 'l' ? 'y' : 'x'} hue={hue} lit={lit} />
-                  <IsoLabel x={g.x} y={g.y} z={lz} dx={dx} anchor={anchor} className={`lb-label gate-ip ${anchor === 'end' ? 'l' : 'r'}`}>
+                  <Gate x={g.x} y={g.y} z={g.z} h={GATE_H} span={0.9} along={g.along} hue={hue} lit={lit} />
+                  <IsoLabel x={g.x} y={g.y} z={lz} dy={dy0} className="lb-label gate-ip halo">
                     {g.s.addresses?.[0] ?? 'pending…'}
                   </IsoLabel>
-                  <IsoLabel x={g.x} y={g.y} z={lz} dx={dx} dy={12} anchor={anchor} className={`lb-sub halo ${anchor === 'end' ? 'l' : 'r'}`}>
+                  <IsoLabel x={g.x} y={g.y} z={lz} dy={dy0 + 12} className="lb-sub halo">
                     {g.ingress ? `${g.wan ? 'internet' : 'lan'} · ${g.s.name}` : `${u?.label ?? g.s.namespace} · ${lbPorts(g.s, 2)}`}
                   </IsoLabel>
                 </g>
               )
             })}
-            <IsoBox x={-0.5} y={-0.5} z={edge.z + 0.35} w={1} d={1} h={0.55} hue={188} light={60} glow />
-            <IsoLabel x={edge.x + edge.w} y={edge.y + edge.d} z={edge.z} dy={20} className="zone-label halo">WAY IN</IsoLabel>
-            <IsoLabel x={edge.x + edge.w} y={edge.y + edge.d} z={edge.z} dy={32} className="lb-sub halo">each address a gate · traefik in the middle</IsoLabel>
+            <IsoLabel x={edgeTop[0]} y={edgeTop[1]} z={0} dy={60} className="zone-label halo">WAY IN</IsoLabel>
+            <IsoLabel x={edgeTop[0]} y={edgeTop[1]} z={0} dy={72} className="lb-sub halo">each address a gate</IsoLabel>
           </g>
 
           {/* beams fan out from the hub, under the front of the ring */}
@@ -598,6 +760,28 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
           {front.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} />)}
           {L.pending && <NodeView n={L.pending} pending {...nodeProps} />}
+
+          {/* the sites, over the pods they reach */}
+          <g className="host-tags">
+            {hostTags.map(t => {
+              const hue = t.unit.kind === 'tenant' ? t.unit.hue : 188
+              const on = !!active?.has(t.unit.id) && (!hover?.gate || sameGate(hover.gate, gateFor(t.unit)))
+              return (
+                <g key={t.key} className={`host-tag ${t.lan ? 'lan' : ''} ${dimmed(t.unit) || (hover?.gate && !on) ? 'dim' : ''} ${on ? 'on' : ''}`}
+                  style={{ '--hue': hue } as React.CSSProperties}
+                  onPointerEnter={e => tip(e, { tag: t, unit: t.unit.id })} onPointerMove={e => tip(e, { tag: t, unit: t.unit.id })}
+                  onPointerLeave={() => setHover(null)}
+                  onClick={e => { if (!pz.wasDrag()) { e.stopPropagation(); onSelect(t.unit.id) } }}>
+                  <line x1={t.ax} y1={t.ay} x2={t.ax} y2={t.y + t.h} className="host-leader" />
+                  <circle cx={t.ax} cy={t.ay} r={1.6 * t.s} className="host-foot" />
+                  <g transform={`translate(${t.x.toFixed(1)},${t.y.toFixed(1)}) scale(${t.s.toFixed(3)})`}>
+                    <rect width={t.w / t.s} height={TAG_H} rx={3} className="host-plate" />
+                    <text x={t.w / t.s / 2} y={TAG_H / 2 + 3.2} className="host-text">{t.text}</text>
+                  </g>
+                </g>
+              )
+            })}
+          </g>
         </g>
       </svg>
 
@@ -607,10 +791,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.tag) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
+          {hover.tag && <HostTip t={hover.tag} />}
           {hover.pod && <PodTip pp={hover.pod} />}
-          {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && gateFor(u) === hover.gate).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
+          {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && sameGate(gateFor(u), hover.gate)).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
           {hover.provider && <ProviderTip p={hover.provider.p} />}
           {hover.backup && <BackupTip t={hover.backup.t} links={ups.filter(u => u.target === hover.backup!.t.id)} now={now} />}
@@ -693,16 +878,16 @@ function RouterView({ router, at, top, targets, rps, onHover, onLeave, onClick }
           return <circle key={i} cx={lx} cy={ly} r={1.6} className={`router-led ${bad && i === 0 ? 'warn' : ''}`} style={{ animationDelay: `${i * 0.37}s` }} />
         })}
       </g>
-      <IsoLabel x={at.x} y={at.y + at.w} z={0} dx={-14} dy={18} anchor="end" className="zone-label">
-        ROUTER{router ? ` · ${router.name}` : ''}
-      </IsoLabel>
-      {router ? lines.map(({ f, t }, i) => (
-        <IsoLabel key={i} x={at.x} y={at.y + at.w} z={0} dx={-14} dy={33 + i * 13} anchor="end" className={`fwd-label ${f.enabled && !f.ready ? 'warn' : ''} ${!f.enabled ? 'off' : ''}`}>
-          :{f.wanPort}{f.forwardPort ? `→${f.forwardPort}` : ''} {f.protocol.replace('tcp_udp', 'tcp+udp')} ⟶ {t.kind === 'ingress' ? 'ingress' : t.kind === 'node' ? t.label.replace('node ', '') : t.label}
-        </IsoLabel>
-      )) : (
-        <IsoLabel x={at.x} y={at.y + at.w} z={0} dx={-14} dy={33} anchor="end" className="fwd-label off">port forwards not in git</IsoLabel>
-      )}
+      {/* up and to its left: the gates' arc wraps around below it */}
+      <LabelStack x={at.x} y={at.y + at.w} z={at.z + 1.5} lines={[
+        { text: `ROUTER${router ? ` · ${router.name}` : ''}`, className: 'zone-label' },
+        ...(router
+          ? lines.map(({ f, t }, i) => ({
+            key: String(i), className: `fwd-label ${f.enabled && !f.ready ? 'warn' : ''} ${!f.enabled ? 'off' : ''}`,
+            text: `:${f.wanPort}${f.forwardPort ? `→${f.forwardPort}` : ''} ${f.protocol.replace('tcp_udp', 'tcp+udp')} ⟶ ${t.kind === 'ingress' ? 'ingress' : t.kind === 'node' ? t.label.replace('node ', '') : t.label}`,
+          }))
+          : [{ text: 'port forwards not in git', className: 'fwd-label off' }]),
+      ]} />
     </g>
   )
 }
@@ -760,6 +945,24 @@ function Gate({ x, y, z, h, hue, lit, span = 0.8, along = 'x' }: { x: number; y:
   )
 }
 
+function HostTip({ t }: { t: HostTag }) {
+  return (
+    <>
+      <div className="tt-title" style={{ color: `hsl(${t.unit.kind === 'tenant' ? t.unit.hue : 188} 100% 72%)` }}>{t.unit.label}</div>
+      {t.hosts.map(h => (
+        <div key={h.host} className="tt-row">
+          <span className="mono">{h.tls ? 'https' : 'http'}://{h.host}</span>
+          <b>{h.lan ? 'LAN only' : 'public'}</b>
+        </div>
+      ))}
+      <div className="tt-hint">to {t.pp.pod.name} · click to open the app</div>
+    </>
+  )
+}
+
+/** The same gate: the list is rebuilt with every snapshot, so not by identity. */
+const sameGate = (a?: GatePlace, b?: GatePlace) => !!a && !!b && a.s.namespace === b.s.namespace && a.s.name === b.s.name
+
 function GateTip({ g, apps, lanApps }: { g: GatePlace; apps: number; lanApps: number }) {
   if (!g.ingress) return (
     <>
@@ -812,6 +1015,18 @@ function PodTip({ pp }: { pp: PodPlace }) {
         </div>
       )}
       {cs.length <= 1 && <div className="tt-row"><span>image</span><b className="mono-trunc">{p.image}</b></div>}
+      {pp.vols.length > 0 && (
+        <div className="tt-cs">
+          {pp.vols.map(v => (
+            <div key={v.name} className="tt-c">
+              <i className={`seg vol ${v.phase === 'Bound' ? '' : 'unbound'}`} />
+              <span className="mono">{v.name}</span>
+              <b className="mono">{v.size || '?'}{v.storageClass ? ` · ${v.storageClass}` : ''}{v.phase !== 'Bound' ? ` · ${v.phase.toLowerCase()}` : ''}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {pp.hidden > 0 && <div className="tt-hint">{pp.hidden} more beside it than fit on its tile</div>}
     </>
   )
 }

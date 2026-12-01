@@ -281,6 +281,14 @@ func toPod(p *corev1.Pod, use map[string]map[string][2]int64) Pod {
 		}
 	}
 	out.Containers = containers(p, use[p.Namespace+"/"+p.Name])
+	for _, v := range p.Spec.Volumes {
+		switch {
+		case v.PersistentVolumeClaim != nil:
+			out.Volumes = append(out.Volumes, v.PersistentVolumeClaim.ClaimName)
+		case v.Ephemeral != nil: // a generic ephemeral volume: a claim named for the pod
+			out.Volumes = append(out.Volumes, p.Name+"-"+v.Name)
+		}
+	}
 	ready, total := 0, len(p.Spec.Containers)
 	var waiting string
 	for _, c := range p.Status.ContainerStatuses {

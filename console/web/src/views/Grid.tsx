@@ -85,7 +85,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
         <span><i className="lg cage" />memory limit</span>
         <span><i className="lg cpu" />cpu of limit</span>
       </div>
-      <div className="legend-hint">height · memory, bands · containers, dots · requests</div>
+      <div className="legend-hint">height · memory, on its tile · its other containers and volumes, dots · requests</div>
     </Panel>
   )
   const attn = (attention.length > 0 || busy.length > 0) && (
@@ -115,28 +115,21 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
       </button>
     </Panel>
   )
-  const tenantPanel = (
-    <Panel key="tenants" title="TENANT APPS" className="hud-tenants">
-      {tenants.map(u => (
-        <button key={u.id} className={`tenant-row ${focus === u.id ? 'on' : ''}`} onClick={() => select(u.id)} style={{ '--hue': u.hue } as React.CSSProperties}>
-          <i className="swatch" />
-          <b>{u.label}</b>
-          <span className="mono">{u.rps > 0 ? `${fmtRPS(u.rps)}/s · ` : ''}{u.ingresses[0]?.hosts?.[0]?.split('.')[0] ?? u.services.find(s => s.type === 'LoadBalancer')?.addresses?.[0] ?? ''}</span>
-          <Dot health={u.health} />
-        </button>
-      ))}
-      {tenants.length === 0 && <div className="dim small">None yet. Forge one.</div>}
-    </Panel>
-  )
+  const tenantPanel = <AppsPanel key="apps" units={units} focus={focus} filter={filter} onSelect={select} />
   const events = (
-    <Panel key="events" title="SIGNALS" className="hud-events">
+    <Panel key="events" title="EVENTS" className="hud-events">
+      {/* scrolls on its own; the panels above it stay put */}
       <div className="events">
-        {(snap.events ?? []).slice(0, 9).map((e, i) => (
+        {(snap.events ?? []).map((e, i) => (
           <div key={i} className={`ev ${e.type === 'Warning' ? 'warn' : ''}`}>
             <span className="ev-t mono">{ago(e.time)}</span>
-            <div><b>{e.reason}</b> <span className="dim">{e.object}</span><div className="ev-m">{e.message}</div></div>
+            <div>
+              <div className="ev-h" title={`${e.reason} ${e.namespace ? e.namespace + '/' : ''}${e.object}`}><b>{e.reason}</b> <span className="dim">{e.object}</span></div>
+              <div className="ev-m" title={e.message}>{e.message}</div>
+            </div>
           </div>
         ))}
+        {(snap.events ?? []).length === 0 && <div className="dim small">Nothing lately.</div>}
       </div>
     </Panel>
   )
@@ -169,6 +162,62 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
         </>
       )}
     </div>
+  )
+}
+
+type Tab = 'tenant' | 'platform'
+/** Past this many, a list scrolls and offers a search. */
+const LONG = 9
+const sick = (u: Unit) => u.health === 'degraded'
+
+/** The apps, one kind at a time: tenants, or the platform under them.
+ *  Picking a kind in the scene's filter shows that kind here too; picking
+ *  one here doesn't dim the scene. */
+export function AppsPanel({ units, focus, filter, onSelect }: { units: Unit[]; focus: string | null; filter: Filter; onSelect: (id: string) => void }) {
+  const focused = units.find(u => u.id === focus)
+  const [tab, setTab] = useState<Tab>(filter !== 'all' ? filter : focused && focused.kind !== 'tenant' ? 'platform' : 'tenant')
+  const [q, setQ] = useState('')
+  useEffect(() => { if (filter !== 'all') setTab(filter) }, [filter])
+  // Something picked in the scene shows up in its list.
+  useEffect(() => { if (focused) setTab(focused.kind === 'tenant' ? 'tenant' : 'platform') }, [focused?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setQ(''), [tab])
+
+  const lists: Record<Tab, Unit[]> = {
+    tenant: units.filter(u => u.kind === 'tenant'),
+    platform: units.filter(u => u.kind !== 'tenant').sort((a, b) => a.label.localeCompare(b.label)),
+  }
+  const all = lists[tab]
+  const needle = q.trim().toLowerCase()
+  const shown = needle ? all.filter(u => u.label.toLowerCase().includes(needle) || u.component?.toLowerCase().includes(needle)) : all
+  const tabs = (
+    <div className="seg small apps-tabs" role="tablist">
+      {(['tenant', 'platform'] as Tab[]).map(t => (
+        <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+          {t === 'tenant' ? 'tenants' : 'platform'} <span className="n">{lists[t].length}</span>
+          {tab !== t && lists[t].some(sick) && <i className="tab-alert" title="something here needs attention" />}
+        </button>
+      ))}
+    </div>
+  )
+  return (
+    <Panel title="APPS" right={tabs} className="hud-tenants">
+      {all.length > LONG && (
+        <input className="apps-search" type="search" placeholder={`filter ${all.length} ${tab === 'tenant' ? 'tenants' : 'platform apps'}`}
+          value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} />
+      )}
+      <div className={`apps-list ${all.length > LONG ? 'long' : ''}`}>
+        {shown.map(u => (
+          <button key={u.id} className={`tenant-row ${focus === u.id ? 'on' : ''} ${u.kind === 'system' ? 'system' : ''}`} onClick={() => onSelect(u.id)} style={{ '--hue': u.hue } as React.CSSProperties}>
+            <i className="swatch" />
+            <b>{u.label}</b>
+            <span className="mono">{u.rps > 0 ? `${fmtRPS(u.rps)}/s · ` : ''}{u.ingresses[0]?.hosts?.[0]?.split('.')[0] ?? u.services.find(s => s.type === 'LoadBalancer')?.addresses?.[0] ?? ''}</span>
+            <Dot health={u.health} />
+          </button>
+        ))}
+        {all.length === 0 && <div className="dim small">{tab === 'tenant' ? 'None yet. Forge one.' : 'None found.'}</div>}
+        {all.length > 0 && shown.length === 0 && <div className="dim small">Nothing matches “{q}”.</div>}
+      </div>
+    </Panel>
   )
 }
 

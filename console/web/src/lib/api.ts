@@ -23,6 +23,7 @@ export interface Pod {
   ready: string; restarts: number; image: string; cpu: number; memory: number; created: string
   perNode?: boolean // a DaemonSet's, a static pod, Longhorn's instance manager: left behind by a drain
   containers: Container[] | null
+  volumes?: string[] // the PersistentVolumeClaims it mounts
 }
 export interface Container {
   name: string; image: string; sidecar?: boolean; ready: boolean; restarts: number

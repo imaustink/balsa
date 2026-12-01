@@ -25,6 +25,21 @@ changes), `BALSA_DOMAIN`, `BALSA_REPO_BRANCH`, `BALSA_APPS_PATH`.
 For frontend work, run the server (`go run . --demo`) and `npm run dev` in
 `web/`: Vite proxies `/api` to it.
 
+To work against a real cluster's shape without touching it, capture a
+fixture from a running console and replay it:
+
+```sh
+./capture-fixture.sh -c <kube-context>   # reads the console Deployment's env, saves .fixture/
+go run . --fixture .fixture              # that cluster and repo, frozen; timestamps follow the clock
+```
+
+`-d namespace/deployment` if the console isn't `balsa-console/balsa-console`.
+The capture runs this console locally with your kubeconfig (Traefik's
+metrics through `kubectl proxy`, the repo through `gh auth token`). In
+fixture mode, proposals merge into the repo's files after 45 seconds
+(`BALSA_DEMO_MERGE_IN`); the cluster doesn't change. `.fixture/` is one
+cluster's data, so git ignores it.
+
 ## Tests
 
 ```sh

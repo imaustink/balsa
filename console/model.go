@@ -115,6 +115,8 @@ type Pod struct {
 	// manager): what a drain leaves.
 	PerNode    bool        `json:"perNode,omitempty"`
 	Containers []Container `json:"containers"`
+	// The PersistentVolumeClaims it mounts, by name (in its namespace).
+	Volumes []string `json:"volumes,omitempty"`
 }
 
 // Container is one of a pod's containers: its app containers, and init
