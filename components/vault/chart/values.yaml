@@ -96,6 +96,25 @@ ui:
   oauth2ProxyEnabled: false
   tlsSecretName: vault-ui-tls
 
+# Audit devices, in Bank-Vaults externalConfig form. For example, every
+# request and response (secret values HMAC'd) to the Vault pods' own logs,
+# which writes nothing to disk:
+#   audit:
+#     - type: file
+#       description: Audit log to stdout
+#       options: { file_path: stdout }
+# Vault refuses requests it can't write to every enabled audit device.
+audit: []
+
+# Remove what isn't in externalConfig (Bank-Vaults' purgeUnmanagedConfig),
+# so Vault's configuration is exactly what git says. Off by default: turning
+# it on deletes any auth method, policy, secret engine or audit device made
+# by hand. List what's there first. For example:
+#   purgeUnmanagedConfig:
+#     enabled: true
+#     exclude: { secrets: true }   # never unmount a secret engine
+purgeUnmanagedConfig: {}
+
 # More policies and Kubernetes auth roles, in Bank-Vaults externalConfig form.
 extraPolicies: []
 extraKubernetesRoles: []
