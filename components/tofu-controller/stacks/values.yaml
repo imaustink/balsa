@@ -1,0 +1,66 @@
+# Filled in by the bootstrap chart from the cluster config.
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+# The git repository holding the stacks, as a Flux GitRepository in this
+# namespace. Usually your config repo. Required once there are stacks.
+source:
+  name: stacks
+  url: ""                # e.g. https://github.com/you/homelab
+  branch: main           # only this branch is ever applied
+  interval: 5m           # how often to look for new commits
+  # A private repo: a Secret in this namespace with the credentials. For a
+  # GitHub App (provider: github): keys githubAppID, githubAppInstallationID
+  # and githubAppPrivateKey, the same as Argo CD's repository credentials,
+  # so the same secret-store key works (sync it with external-secrets-config's
+  # extractSecrets). For a token (provider: generic): username and password.
+  secretName: ""
+  provider: generic      # or github
+
+# Applied to every stack unless it sets its own.
+stackDefaults:
+  # How often each stack is planned against the live systems. When the plan
+  # isn't empty (a new commit, or someone changed something by hand), it's
+  # applied: that's what puts drift back.
+  interval: 15m
+  retryInterval: 5m
+  # "auto" applies every plan. "" only plans: drift and new commits then
+  # wait for a person to approve the plan (spec.approvePlan: <plan id>).
+  approvePlan: auto
+  # true: the stack's own `backend` block keeps its state (S3, ...), so it
+  # can still be run by hand. false: tofu-controller keeps the state in a
+  # Secret in this namespace.
+  ownBackend: false
+  # Environment for the runner pod: provider and backend credentials, from
+  # Secrets in this namespace (sync them with external-secrets-config's
+  # extractSecrets). Every key of each Secret becomes a variable.
+  #   - secretRef: { name: tofu-github }
+  envFrom: []
+
+# One entry per stack: its directory in the repository, plus anything from
+# stackDefaults to change. `spec` is merged into the Terraform object's spec
+# as is, for any other tofu-controller setting
+# (https://flux-iac.github.io/tofu-controller/References/terraform/).
+#   github:
+#     path: terraform/github
+#     ownBackend: true
+#     envFrom:
+#       - secretRef: { name: tofu-github }
+#     spec:
+#       vars:
+#         - { name: use_github_app, value: true }
+#   cloudflare:
+#     enabled: false     # keep the entry, stop reconciling it
+#     path: terraform/cloudflare
+stacks: {}
+
+# Alerts (needs the monitoring component; the catalog switches this on with
+# it): a stack whose last plan or apply failed (a plan that would destroy
+# something guarded by prevent_destroy fails too), or that has been stuck
+# in progress for an hour.
+monitoring:
+  enabled: false
+  rules: true
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []

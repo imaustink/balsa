@@ -1,0 +1,10 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.rules }}
+# Plain file: Prometheus's own {{ "{{ $labels }}" }} templates would clash with Helm's.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tofu-stacks
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/tofu-stacks.yaml" | replace "__NAMESPACE__" .Release.Namespace | indent 2 }}
+{{- end }}

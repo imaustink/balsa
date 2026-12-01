@@ -1,0 +1,106 @@
+# tofu-controller
+
+[tofu-controller](https://github.com/flux-iac/tofu-controller) plans and
+applies OpenTofu stacks from git on an interval. Use it for settings in
+systems with no maintained Kubernetes operator (GitHub, Cloudflare, ...):
+written as an OpenTofu stack in your config repo, they're put back when
+someone changes them by hand, instead of only showing up in a drift report.
+Off by default.
+
+For AWS, prefer the `ack` component: its resources are Kubernetes objects
+Argo CD shows directly.
+
+## Apps
+
+| App | Namespace | What |
+|---|---|---|
+| `flux-source-controller` | `flux-system` | Flux's source-controller, alone: fetches the stacks' git repository. Upstream's own manifests at a pinned release, not the flux2 chart (which binds cluster-admin to controllers that don't run here). |
+| `tofu-controller` | `tofu-system` | The controller. Runner pods run only in `tofu-system`, and may only touch Secrets there. |
+| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack, and alert rules. |
+
+## How a stack is reconciled
+
+Every `interval` (15 minutes by default), for each stack:
+
+1. a runner pod checks out the stack from the `GitRepository`'s branch
+   (only that branch is ever applied);
+2. it plans against the live systems;
+3. with `approvePlan: auto`, a non-empty plan (a new commit, or someone
+   changed something by hand) is applied.
+
+Nothing runs between runs but the two controllers.
+
+## Settings
+
+The `tofu-stacks` app's values (see its [values.yaml](stacks/values.yaml)):
+
+```yaml
+components:
+  tofu-controller:
+    enabled: true
+    apps:
+      tofu-stacks:
+        values:
+          source:
+            url: https://github.com/you/homelab
+            secretName: tofu-git        # a private repo
+            provider: github            # GitHub App credentials
+          stacks:
+            github:
+              path: terraform/github
+              ownBackend: true          # keep the stack's own S3 backend
+              envFrom:
+                - secretRef: { name: tofu-github }
+```
+
+- **Credentials** come from Secrets in `tofu-system`. Sync them from the
+  secret store with external-secrets-config's `extractSecrets`:
+  - one for the repository (`source.secretName`). With `provider: github`,
+    its keys are `githubAppID`, `githubAppInstallationID` and
+    `githubAppPrivateKey`, the same as Argo CD's repository credentials;
+  - one per stack for its providers and backend (`envFrom`); every key
+    becomes an environment variable (`GITHUB_TOKEN`, `AWS_ACCESS_KEY_ID`,
+    `CLOUDFLARE_API_TOKEN`, ...).
+- **State.** `ownBackend: true` uses the stack's own `backend` block (S3,
+  ...), so it can still be run by hand. With locking on, a run by hand and a
+  controller run can't collide. Otherwise tofu-controller keeps the state in
+  a Secret in `tofu-system`.
+- **`approvePlan: ""`** only plans: changes wait for someone to approve the
+  plan (`spec.approvePlan: <plan id>` on the object).
+- **`spec`** on a stack is merged into the `Terraform` object as is, for any
+  other [tofu-controller setting](https://flux-iac.github.io/tofu-controller/References/terraform/).
+- **`enabled: false`** on a stack stops reconciling it.
+
+## Safety
+
+It applies without a person looking at the plan, so:
+
+- **Guard what would hurt to lose** with `lifecycle { prevent_destroy =
+  true }`. A plan that would destroy or replace it (someone renamed a repo by
+  hand, say) then fails instead of applying, and alerts.
+- **Removing a stack never destroys anything.** `destroyResourcesOnDeletion`
+  is always off and the Application doesn't prune. To retire a stack, set
+  `enabled: false`; to drop a resource from a stack, use a `removed` block
+  with `destroy = false`.
+- **Credentials:** give each stack's credentials only what that stack
+  manages.
+
+## Alerts
+
+With the `monitoring` component, the controller's metrics are scraped, and:
+
+- `TofuStackFailing`: a stack's last plan or apply failed, for 30 minutes.
+- `TofuStackStuck`: a stack has been in progress for an hour: a plan waiting
+  for approval, a held state lock, or a runner pod that can't start.
+
+## Operating
+
+```sh
+kubectl -n tofu-system get terraform                 # Ready, and the last plan
+kubectl -n tofu-system describe terraform <stack>    # why it isn't
+kubectl -n tofu-system annotate terraform <stack> \
+  reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite   # run now
+```
+
+Each run's plan and apply are in the runner pod's log (`<stack>-tf-runner`),
+while it runs.

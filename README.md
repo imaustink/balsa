@@ -58,6 +58,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [blocky](components/blocky/) | The LAN's DNS server, configured from git; its API behind the sign-in | off |
 | [zot](components/zot/) | Container registry with SSO | off |
 | [ack](components/ack/) | AWS Controllers for Kubernetes (S3, IAM) | off |
+| [tofu-controller](components/tofu-controller/) | OpenTofu stacks from git, re-applied on an interval (GitHub, Cloudflare, ...) | off |
 | [system-upgrade-controller](components/system-upgrade-controller/) | k3s and OS upgrades as Plans | off |
 | [k3s-patroni](components/k3s-patroni/) | For a k3s datastore on Patroni: Postgres gateway and database operator | off |
 

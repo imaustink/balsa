@@ -1,0 +1,28 @@
+# balsa's defaults for the tofu-controller chart
+# (https://github.com/flux-iac/tofu-controller/tree/main/charts/tofu-controller).
+
+# Runners only in the controller's namespace (tofu-system), with a RoleBinding
+# there: the chart's default is a ClusterRoleBinding that lets every runner
+# read and write Secrets in every namespace.
+runner:
+  serviceAccount:
+    allowedNamespaces: []
+    namespacedRoleBindings: true
+
+# Terraform objects may only use sources and Secrets in their own namespace.
+allowCrossNamespaceRefs: false
+
+# The AWS module package is for tofu-controller's own primitive modules,
+# which balsa doesn't use.
+awsPackage:
+  install: false
+
+# No Flux notification-controller here: send no events.
+eventsAddress: ""
+
+# A few stacks, not hundreds.
+concurrency: 4
+
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
