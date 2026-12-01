@@ -9,6 +9,11 @@ apps:
       version: v1.21.3
     releaseName: cert-manager
     defaults: components/cert-manager/values/cert-manager.yaml
+    values: |
+      {{- with include "balsa.priorityClassName" . }}
+      global:
+        priorityClassName: {{ . }}
+      {{- end }}
     application:
       spec:
         syncPolicy:

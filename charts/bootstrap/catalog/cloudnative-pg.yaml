@@ -9,6 +9,10 @@ apps:
       version: 0.29.2
     releaseName: cnpg
     defaults: components/cloudnative-pg/values/cloudnative-pg.yaml
+    values: |
+      {{- with include "balsa.priorityClassName" . }}
+      priorityClassName: {{ . }}
+      {{- end }}
     application:
       spec:
         syncPolicy:

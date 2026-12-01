@@ -1,0 +1,19 @@
+{{- /*
+The platform's PriorityClass (values `priorityClass`). Created by the root
+Application before the components' Applications sync (wave -1), since a pod
+that names a PriorityClass that doesn't exist is refused.
+*/ -}}
+{{- with .Values.priorityClass }}
+{{- if .enabled }}
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: {{ .value | int }}
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: balsa platform components, above tenant apps.
+{{- end }}
+{{- end }}

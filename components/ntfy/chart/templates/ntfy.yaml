@@ -64,6 +64,10 @@ spec:
       labels:
         app: ntfy
     spec:
+      {{- with (.Values.balsa).priorityClass }}{{ if .enabled }}
+      # The platform PriorityClass (cluster config `priorityClass`).
+      priorityClassName: {{ .name }}
+      {{- end }}{{ end }}
       containers:
       - name: ntfy
         image: {{ .Values.image }}

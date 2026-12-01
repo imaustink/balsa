@@ -13,6 +13,9 @@ apps:
       {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" .Values.domain) }}
       global:
         domain: argocd.{{ .Values.domain }}
+        {{- with include "balsa.priorityClassName" . }}
+        priorityClassName: {{ . }}
+        {{- end }}
       configs:
         cm:
           url: https://argocd.{{ .Values.domain }}

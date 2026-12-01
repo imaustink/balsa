@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.19.0
+
+The platform's pods outrank tenant apps when memory or nodes run short.
+
+- **New PriorityClass `balsa-platform`** (value 100000000), created by the
+  root Application: above tenant apps (0), below `longhorn-critical` and
+  Kubernetes' `system-*` classes. Under memory pressure the kubelet evicts
+  lower-priority pods first, and a pending platform pod can preempt a tenant
+  pod to get onto a node. Cluster config `priorityClass` (`enabled`, `name`,
+  `value`).
+- **Set on the pods everything else depends on:** Argo CD, blocky,
+  cert-manager, External Secrets, MetalLB, the CloudNativePG operator,
+  vault (through the Vault resource's `vaultPodSpec`), pocket-id,
+  oauth2-proxy, k3s-patroni's postgres-gateway and ntfy. Each rolls its pods
+  once. Your values for a component can still set another class.
+- **ntfy: pinned to v2.38.3.** The image had no tag, so it was `latest`.
+
+Upgrading: nothing to do. `priorityClass.enabled: false` keeps every
+component at priority 0 and creates no PriorityClass.
+
 ## v0.18.0
 
 Losing or draining a node no longer needs someone to step in, and drains

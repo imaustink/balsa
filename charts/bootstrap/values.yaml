@@ -96,6 +96,21 @@ backups:
 sso:
   issuer: ""
 
+# A PriorityClass for the pods everything else depends on: Argo CD, DNS
+# (blocky), secrets (vault, External Secrets), certificates (cert-manager),
+# LoadBalancer IPs (MetalLB), the CloudNativePG operator, sign-in (pocket-id,
+# oauth2-proxy), the datastore gateway and alert delivery (ntfy). Above
+# tenant apps (priority 0) and below Longhorn and Kubernetes' own classes.
+# Under memory pressure the kubelet evicts lower-priority pods first, and a
+# pending platform pod can preempt a tenant pod to get a node. The root
+# Application creates it; balsa sets priorityClassName on those components.
+# `enabled: false` leaves them at 0 (a component's own values can still set
+# one).
+priorityClass:
+  enabled: true
+  name: balsa-platform
+  value: 100000000
+
 # Per component and per app overrides. Components and their apps are listed in
 # charts/bootstrap/catalog/ and described in components/<name>/README.md.
 #
