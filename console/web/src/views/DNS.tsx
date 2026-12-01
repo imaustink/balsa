@@ -4,7 +4,7 @@ import {
   applyDNSEdits, blockyAddress, byName, clusterHosts, coveringRecord, diffRecords, fmtLookup, ingressAddress, isPrivate,
   nameIssues, readBlocky, recordIssues, recordState, serverIssues, stagedDNS, type DNSEdit, type DNSRecord,
 } from '../lib/dns'
-import { StageModal } from '../forge/Forge'
+import { StageModal } from '../ui/StageModal'
 import { Panel, Pill } from '../ui/hud'
 import { IconClose, IconDNS, IconEdit, IconPlus, IconTrash } from '../ui/icons'
 

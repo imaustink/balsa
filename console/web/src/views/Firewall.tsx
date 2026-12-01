@@ -6,7 +6,7 @@ import {
   type Flow, type PolicyDraft,
 } from '../lib/firewall'
 import { forwardTargets, slugID } from '../lib/forwards'
-import { StageModal } from '../forge/Forge'
+import { StageModal } from '../ui/StageModal'
 import { Panel, Pill } from '../ui/hud'
 import { IconClose, IconEdit, IconPlus, IconShield, IconTrash } from '../ui/icons'
 

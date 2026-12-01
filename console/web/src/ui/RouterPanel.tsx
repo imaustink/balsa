@@ -4,7 +4,7 @@ import {
   canWriteForwards, forwardFile, forwardIssues, forwardPath, forwardTargets, forwardYAML, fwdTargetLabel,
   slugID, stagedForwards, type ForwardDraft, type Proto,
 } from '../lib/forwards'
-import { StageModal } from '../forge/Forge'
+import { StageModal } from '../ui/StageModal'
 import { Pill } from './hud'
 import { IconClose, IconPlus, IconTrash } from './icons'
 

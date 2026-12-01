@@ -22,7 +22,7 @@ apps:
       {{- $blockyFile := first ($blockyUser.valueFiles | default list) | default (printf "%s/blocky/values.yaml" (trimSuffix "/" .Values.config.path)) }}
       {{- $sameRepo := eq (trimSuffix ".git" $repo.repoURL) (trimSuffix ".git" .Values.config.repoURL) }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.4.0
+      image: ghcr.io/imaustink/balsa-console:0.5.0
       port: 8080
       health:
         path: /healthz

@@ -1,0 +1,326 @@
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { Snapshot } from '../lib/api'
+import { poolAddresses, usedAddresses } from '../lib/ip'
+import { Copy } from '../ui/hud'
+import { IconPlus, IconTrash } from '../ui/icons'
+import { buildTree, KINDS, lbPorts, nodeOfIssue, walk, type Inet, type InetRow, type Node } from './components'
+import { Field, IssueLine, Seg, Stepper, Toggle } from './controls'
+import { KindIcon } from './icons'
+import { effHost, suggestAddress, validate, type Ctx as VCtx, type Spec } from './spec'
+
+interface Props {
+  mode: 'add' | 'edit'
+  nodeId: string
+  spec: Spec
+  inet: Inet
+  snap: Snapshot
+  vctx: VCtx
+  editingApp: boolean
+  rowsFor: (sp: Spec, inet: Inet) => InetRow[]
+  /** What's wrong with the router forwards this spec needs. */
+  fwdIssues: (sp: Spec, inet: Inet) => string[]
+  onSave: (sp: Spec, inet: Inet) => void
+  onCancel: () => void
+  onRemove?: () => void
+  /** What removing it means, shown before it goes. */
+  removeNote?: string
+}
+
+/** Configures one component: when it's added, and when it's clicked. */
+export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsFor, fwdIssues, onSave, onCancel, onRemove, removeNote }: Props) {
+  const [removing, setRemoving] = useState(false)
+  const [d, setD] = useState<Spec>(spec)
+  const [di, setDi] = useState<Inet>(inet)
+  const set = <K extends keyof Spec>(k: K, v: Spec[K]) => setD(s => ({ ...s, [k]: v }))
+  const domain = snap.cluster.domain || 'example.com'
+  const rows = useMemo(() => rowsFor(d, di), [d, di, rowsFor])
+  const node = useMemo(() => {
+    let found: Node | undefined
+    walk(buildTree(d, rows, domain), n => { if (n.id === nodeId) found = n })
+    return found
+  }, [d, rows, domain, nodeId])
+  const kind = node?.kind ?? (nodeId.split(':')[0] as Node['kind'])
+  const info = KINDS[kind]
+  const issues = validate(d, vctx).filter(i => nodeOfIssue(i, d) === nodeId)
+  const fwd = kind === 'forward' || kind === 'lb' ? fwdIssues(d, di) : []
+  const errors = [...issues.filter(i => i.level === 'error'), ...fwd]
+  // A new component's errors wait until it's added: an empty field isn't
+  // wrong yet.
+  const [tried, setTried] = useState(mode === 'edit')
+  const shown = tried ? issues : issues.filter(i => i.level !== 'error')
+  const attempt = () => { if (errors.length) setTried(true); else save() }
+  const locked = node?.locked
+  const save = () => {
+    // Variables with no name aren't kept.
+    const out = kind === 'env' ? { ...d, env: d.env.filter(e => e.key.trim()) } : d
+    onSave(out, di)
+  }
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel() } }
+    addEventListener('keydown', on, true)
+    return () => removeEventListener('keydown', on, true)
+  }, [onCancel])
+
+  return createPortal(
+    <div className="modal-back" onClick={onCancel}>
+      <div className="modal prompt" style={{ '--hue': info.hue } as React.CSSProperties} onClick={e => e.stopPropagation()}
+        onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && !locked) attempt() }}>
+        <i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" />
+        <div className="prompt-head">
+          <span className="prompt-icon"><KindIcon kind={kind} width={22} /></span>
+          <div>
+            <div className="eyebrow">{mode === 'add' ? 'ADD' : 'CONFIGURE'} · {info.label}</div>
+            <h2>{mode === 'add' ? `New ${info.label.toLowerCase()}` : node?.title ?? info.label}</h2>
+            <div className="dim small">{info.hint}</div>
+          </div>
+        </div>
+
+        <div className="prompt-body">
+          {locked ? <p className="sec-note">This forward is {locked}: the console shows it but doesn't change it.</p> : (
+            <Editor kind={kind} node={node} d={d} set={set} setD={setD} di={di} setDi={setDi} rows={rows} snap={snap} domain={domain} editingApp={editingApp} issues={shown} />
+          )}
+          {shown.filter(i => !FIELD_SHOWN.has(i.field.split('.')[0])).map((x, i) => <IssueLine key={i} i={x} />)}
+          {(tried ? fwd : []).map(m => <div key={m} className="issue error">✕ {m}</div>)}
+        </div>
+
+        {removing && <div className="prompt-remove">Remove this {info.label.toLowerCase()}{node?.children.length ? ', and what hangs off it' : ''}? {removeNote}</div>}
+        <div className="modal-actions">
+          {onRemove && mode === 'edit' && !locked && (removing
+            ? <button className="danger" onClick={onRemove}><IconTrash width={14} /> Remove it</button>
+            : <button className="danger ghost" onClick={() => setRemoving(true)}><IconTrash width={14} /> Remove</button>)}
+          <span className="grow" />
+          <button onClick={onCancel}>{locked ? 'Close' : 'Cancel'}</button>
+          {!locked && <button className="primary" disabled={tried && errors.length > 0} onClick={attempt}>{mode === 'add' ? `Add ${info.label.toLowerCase()}` : 'Done'}</button>}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+// Fields whose issues the editor shows under the field itself.
+const FIELD_SHOWN = new Set(['name', 'image', 'port', 'replicas', 'host', 'hostname', 'sso', 'oidc', 'health', 'lb', 'database', 'resources'])
+
+interface EditorProps {
+  kind: Node['kind']; node?: Node
+  d: Spec; set: <K extends keyof Spec>(k: K, v: Spec[K]) => void; setD: (f: (s: Spec) => Spec) => void
+  di: Inet; setDi: (f: (i: Inet) => Inet) => void; rows: InetRow[]
+  snap: Snapshot; domain: string; editingApp: boolean; issues: ReturnType<typeof validate>
+}
+
+function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editingApp, issues }: EditorProps) {
+  const of = (f: string) => issues.filter(i => i.field === f || i.field.startsWith(f + '.'))
+  const name = d.name.trim()
+  switch (kind) {
+    case 'app': return (
+      <>
+        <Field label="Name" hint="the namespace and the Argo CD Application" issues={of('name')}>
+          <input autoFocus={!editingApp} value={d.name} disabled={editingApp} placeholder="whoami" spellCheck={false}
+            onChange={e => set('name', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
+        </Field>
+        <Field label="Image" hint="repository:tag" issues={of('image')}>
+          <input autoFocus={editingApp} value={d.image} placeholder="ghcr.io/example/app:1.0.0" spellCheck={false} onChange={e => set('image', e.target.value)} />
+        </Field>
+        <div className="row2">
+          <Field label="Port" hint="it listens on" issues={of('port')}>
+            <input type="number" value={d.port} onChange={e => set('port', e.target.value === '' ? '' : +e.target.value)} />
+          </Field>
+          <Field label="Replicas" issues={of('replicas')}><Stepper value={d.replicas} min={0} max={12} onChange={v => set('replicas', v)} /></Field>
+        </div>
+      </>
+    )
+    case 'website': return (
+      <>
+        <Field label="Address">
+          <Seg value={d.hostMode === 'none' ? 'sub' : d.hostMode} onChange={v => set('hostMode', v)} options={[['sub', `name.${domain}`], ['full', 'Custom hostname']]} />
+        </Field>
+        {d.hostMode !== 'full' ? (
+          <Field label="Host" issues={of('host')}>
+            <div className="affix"><input autoFocus value={d.host} placeholder={name || 'app'} onChange={e => set('host', e.target.value.toLowerCase())} /><span>.{domain}</span></div>
+          </Field>
+        ) : (
+          <Field label="Hostname" issues={of('hostname')}>
+            <input autoFocus value={d.hostname} placeholder="app.example.org" onChange={e => set('hostname', e.target.value.toLowerCase())} />
+          </Field>
+        )}
+        <Field label="Who can reach it" hint={d.exposure === 'lan' ? 'only your LAN; TLS by DNS-01' : 'the internet, through your router'}>
+          <Seg value={d.exposure} onChange={v => set('exposure', v)} options={[['public', 'Public'], ['lan', 'LAN only']]} />
+        </Field>
+        <p className="sec-note mono">https://{d.hostMode === 'full' ? d.hostname || '…' : `${effHost(d) || '…'}.${domain}`}</p>
+      </>
+    )
+    case 'signin': return (
+      <>
+        <Field label="How" hint={d.sso === 'oidc' ? 'the app signs users in itself, through a Pocket ID client' : 'oauth2-proxy in front: only signed-in users get through'} issues={of('sso')}>
+          <Seg value={d.sso === 'none' ? 'proxy' : d.sso} onChange={v => set('sso', v)} options={[['proxy', 'SSO proxy'], ['oidc', 'OIDC client']]} />
+        </Field>
+        {d.sso === 'oidc' && (
+          <div className="row2">
+            <Field label="Callback paths" issues={of('oidc')}><input value={d.oidcCallbacks} onChange={e => set('oidcCallbacks', e.target.value)} /></Field>
+            <Field label="Allowed groups" hint="empty: anyone"><input value={d.oidcGroups} placeholder="admins, family" onChange={e => set('oidcGroups', e.target.value)} /></Field>
+          </div>
+        )}
+      </>
+    )
+    case 'health': return (
+      <Field label="Path" hint="readiness and liveness probes ask it" issues={of('health')}>
+        <input autoFocus value={d.healthPath} placeholder="/healthz" onChange={e => set('healthPath', e.target.value)} />
+      </Field>
+    )
+    case 'port': {
+      if (node?.index === undefined) return <p className="sec-note">The app's own port, :{d.port}, on the load balancer. Change the port on the App; remove this to take it off the load balancer.</p>
+      const i = node.index, p = d.ports[i]
+      const setP = (patch: Partial<typeof p>) => setD(s => {
+        const ports = s.ports.map((x, j) => j === i ? { ...x, ...patch } : x)
+        // A rename follows the port onto the load balancer.
+        const lb = patch.name !== undefined && s.lb.ports.includes(p.name) ? { ...s.lb, ports: s.lb.ports.map(x => x === p.name ? patch.name! : x) } : s.lb
+        return { ...s, ports, lb }
+      })
+      const onLB = d.lb.enabled && lbPorts(d).includes(p.name)
+      const others = lbPorts(d).filter(x => x !== p.name)
+      return (
+        <>
+          <div className="row2">
+            <Field label="Name" hint="a DNS label"><input autoFocus value={p.name} onChange={e => setP({ name: e.target.value.toLowerCase() })} /></Field>
+            <Field label="Protocol"><Seg value={p.protocol} onChange={v => setP({ protocol: v })} options={[['TCP', 'TCP'], ['UDP', 'UDP']]} /></Field>
+          </div>
+          <div className="row2">
+            <Field label="Port" hint="the container listens on"><input type="number" value={p.port} placeholder="25565" onChange={e => setP({ port: e.target.value === '' ? '' : +e.target.value })} /></Field>
+            <Field label="Service port" hint="empty: the same"><input type="number" value={p.servicePort} onChange={e => setP({ servicePort: e.target.value === '' ? '' : +e.target.value })} /></Field>
+          </div>
+          {d.lb.enabled && (
+            <label className="toggle-row small">
+              <Toggle on={onLB} disabled={onLB && !others.length} onChange={v => setD(s => ({ ...s, lb: { ...s.lb, ports: v ? [...lbPorts(s), p.name] : others } }))} />
+              <div><b>On the load balancer</b><span>{onLB && !others.length ? 'its only port: the load balancer needs one' : 'reachable at its LAN address'}</span></div>
+            </label>
+          )}
+        </>
+      )
+    }
+    case 'lb': return <LBEditor d={d} setD={setD} snap={snap} issues={of('lb')} />
+    case 'forward': {
+      const r = node?.row ?? rows.find(x => `forward:${x.key}` === (node?.id ?? ''))
+      if (!r) return null
+      const lbIP = d.lb.address
+      return (
+        <>
+          <Field label="From WAN port" hint="what the internet connects to">
+            <input autoFocus value={di[r.key]?.wan ?? r.wan} onChange={e => setDi(m => ({ ...m, [r.key]: { on: true, wan: e.target.value.trim() } }))} />
+          </Field>
+          <p className="sec-note mono">WAN :{di[r.key]?.wan ?? r.wan}/{r.proto.toLowerCase()} ⟶ {lbIP || 'the load balancer'}:{r.port} ({r.label})</p>
+        </>
+      )
+    }
+    case 'postgres': return (
+      <>
+        <p className="sec-note">CloudNativePG, nightly backups and WAL archiving to S3. <span className="mono">DATABASE_URL</span> lands in the app's environment.</p>
+        <div className="row2">
+          <Field label="Size" issues={of('database')}><input autoFocus value={d.database.size} onChange={e => set('database', { ...d.database, size: e.target.value })} /></Field>
+          <Field label="Instances" hint="2+: a standby on another node"><Stepper value={d.database.instances} min={1} max={5} onChange={v => set('database', { ...d.database, instances: v })} /></Field>
+        </div>
+      </>
+    )
+    case 'volume': {
+      const i = node!.index!, v = d.volumes[i]
+      const setV = (patch: Partial<typeof v>) => set('volumes', d.volumes.map((x, j) => j === i ? { ...x, ...patch } : x))
+      return (
+        <>
+          <div className="row2">
+            <Field label="Name"><input autoFocus value={v.name} onChange={e => setV({ name: e.target.value.toLowerCase() })} /></Field>
+            <Field label="Size"><input value={v.size} placeholder="1Gi" onChange={e => setV({ size: e.target.value })} /></Field>
+          </div>
+          <Field label="Mount path"><input value={v.mountPath} placeholder="/data" onChange={e => setV({ mountPath: e.target.value })} /></Field>
+          <p className="sec-note">ReadWriteOnce, on Longhorn. Never pruned or deleted by Argo CD.{d.replicas > 1 ? ' One replica can use it at a time.' : ''}</p>
+        </>
+      )
+    }
+    case 'env': return (
+      <>
+        {d.env.map((e, i) => (
+          <div className="port-row" key={i}>
+            <input className="w-key" autoFocus={i === d.env.length - 1} value={e.key} placeholder="LOG_LEVEL" onChange={ev => set('env', d.env.map((x, j) => j === i ? { ...x, key: ev.target.value } : x))} />
+            <span className="eq">=</span>
+            <input className="w-val" value={e.value} placeholder="info" onChange={ev => set('env', d.env.map((x, j) => j === i ? { ...x, value: ev.target.value } : x))} />
+            <button className="icon-btn" title="Remove" onClick={() => set('env', d.env.filter((_, j) => j !== i))}><IconTrash width={15} /></button>
+          </div>
+        ))}
+        <button className="add-btn" onClick={() => set('env', [...d.env, { key: '', value: '' }])}><IconPlus width={14} /> Variable</button>
+        <p className="sec-note">In git, for anyone to read. Passwords and tokens go in a Secret.</p>
+      </>
+    )
+    case 'secret': {
+      const i = node!.index!, k = d.secretEnv[i]
+      return (
+        <>
+          <Field label="Secret store key" hint="every property becomes a variable">
+            <div className="affix"><span>secret/</span><input autoFocus value={k} onChange={e => set('secretEnv', d.secretEnv.map((x, j) => j === i ? e.target.value : x))} /></div>
+          </Field>
+          <div className="callout">Write it before merging, or the pod waits for it:
+            <div className="cmd"><code>vault kv put secret/{k} KEY=value</code><Copy text={`vault kv put secret/${k} KEY=value`} /></div>
+          </div>
+        </>
+      )
+    }
+    case 'resources': return (
+      <div className="row3">
+        <Field label="CPU request"><input autoFocus value={d.cpu} placeholder="50m" onChange={e => set('cpu', e.target.value)} /></Field>
+        <Field label="Memory request"><input value={d.memory} placeholder="128Mi" onChange={e => set('memory', e.target.value)} /></Field>
+        <Field label="Memory limit"><input value={d.memoryLimit} placeholder="256Mi" onChange={e => set('memoryLimit', e.target.value)} /></Field>
+      </div>
+    )
+  }
+  return null
+}
+
+function LBEditor({ d, setD, snap, issues }: { d: Spec; setD: (f: (s: Spec) => Spec) => void; snap: Snapshot; issues: ReturnType<typeof validate> }) {
+  const pools = snap.pools ?? []
+  const used = usedAddresses(snap.services ?? [])
+  const pool = pools.find(p => p.name === d.lb.pool) ?? pools[0]
+  const addrs = pool ? poolAddresses(pool, 64) : []
+  const all = ['http', ...d.ports.map(p => p.name).filter(Boolean)]
+  const lb = d.lb
+  const setLB = (patch: Partial<Spec['lb']>) => setD(s => ({ ...s, lb: { ...s.lb, ...patch } }))
+  return (
+    <>
+      <div className="row2">
+        <Field label="Pool">
+          <select value={lb.pool} onChange={e => setLB({ pool: e.target.value })}>
+            <option value="">any auto-assign pool</option>
+            {pools.map(p => <option key={p.name} value={p.name}>{p.name} · {p.addresses.join(', ')}</option>)}
+          </select>
+        </Field>
+        <Field label="Address" hint="empty: MetalLB picks one">
+          <div className="affix">
+            <input value={lb.address} placeholder="auto" onChange={e => setLB({ address: e.target.value.trim() })} />
+            <button className="link" onClick={() => setLB({ address: suggestAddress(pools, snap.services ?? [], lb.pool || undefined) })}>next free</button>
+          </div>
+        </Field>
+      </div>
+      {addrs.length > 0 && (
+        <div className="ipmap" title="Pool addresses: lit ones are taken">
+          {addrs.map(a => {
+            const owner = used.get(a)
+            const mine = a === lb.address
+            return <button key={a} className={`ip ${owner ? 'used' : ''} ${mine ? 'mine' : ''}`} title={`${a}${owner ? ' · ' + owner : ' · free'}`} disabled={!!owner && !mine}
+              onClick={() => setLB({ address: mine ? '' : a })} />
+          })}
+          <span className="ipmap-legend"><i className="ip used" /> taken <i className="ip mine" /> this app <i className="ip" /> free</span>
+        </div>
+      )}
+      <Field label="Ports on it" hint="none picked: every extra port" issues={issues}>
+        <div className="chips">
+          {all.map(p => {
+            const on = lb.ports.includes(p)
+            const auto = !lb.ports.length && p !== 'http'
+            return <button key={p} className={`chip ${on ? 'on' : auto ? 'auto' : ''}`} onClick={() => setLB({ ports: on ? lb.ports.filter(x => x !== p) : [...lb.ports, p] })}>{p}</button>
+          })}
+        </div>
+      </Field>
+      <label className="toggle-row small">
+        <Toggle on={lb.preserveSourceIP} onChange={v => setLB({ preserveSourceIP: v })} />
+        <div><b>Keep client IPs</b><span>externalTrafficPolicy: Local. Only nodes running the app announce the address.</span></div>
+      </label>
+    </>
+  )
+}

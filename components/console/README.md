@@ -26,10 +26,17 @@ that stays GitOps. Optional (`enabled: false` by default).
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
   file.
-- **Forge**: provision or reconfigure a tenant app (image, replicas, host,
-  LAN-only, sign-in, extra ports, a MetalLB LoadBalancer with a free address
-  picked from the pool, Postgres, volumes, environment, secrets, resources),
-  with a live blueprint of what it will create and the YAML diff.
+- **Forge**: provision or reconfigure a tenant app by putting it together on
+  a grid. Drag an App onto it (or start from a preset), then drag
+  components from the palette onto what they belong to: a website, and a
+  sign-in on the website; ports, and a MetalLB load balancer that ports go
+  on (a free address picked from the pool); a router forward on a
+  load-balanced port; Postgres, volumes, variables, secrets, a health check,
+  resources. While you drag, only the components that can take it light up.
+  The **+** on each component lists what it can take, and clicking a palette
+  item adds it where it fits. Each new component asks for its settings;
+  click one to change or remove it. A blueprint, the YAML and the diff are
+  a click away. See [the forge](#the-forge).
 - **DNS** (with the [blocky](../blocky/) component): the LAN's DNS. Local
   records, each with what Blocky answers right now and what the internet
   does; split horizon for every hostname the cluster serves (answer the LAN
@@ -171,6 +178,41 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_DNS_PUBLIC` | `1.1.1.1` | a public resolver, for what the internet sees; `none` not to ask |
 | `BALSA_DNS_FILE` | `<config.path>/blocky/values.yaml`, with the blocky component | Blocky's values file in the config repo, which the DNS page edits |
 | `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
+
+## The forge
+
+![The forge](screenshots/forge.png)
+
+An app file is one app, so the grid holds one App, and everything else
+hangs off it or off a component that makes sense to carry it:
+
+| Component | Goes on | How many | In the app file |
+|---|---|---|---|
+| App | the empty grid | one | `name`, `image`, `port`, `replicas` |
+| Website | App | one | `host` or `hostname`, `exposure` |
+| Sign-in | Website | one | `sso`, `oidc` |
+| Port | App, or Load balancer (then it's on it) | any | `ports` (`loadBalancer.ports`) |
+| Load balancer | App | one | `loadBalancer` |
+| Internet forward | a Port on the load balancer | one each | a router port forward file (see [the router](#port-forwards-from-the-console)) |
+| Postgres | App | one | `database` |
+| Volume | App | any | `volumes` |
+| Variables | App | one, holding them all | `env` |
+| Secret | App | any | `secretEnv` |
+| Health check | App | one | `health.path` |
+| Resources | App | one | `resources` |
+
+Ways to add one: drag it from the palette onto a component that lights
+up; click **+** on a component and pick from what it takes (the rest are
+listed, greyed, with why not); or click it in the palette, which adds it
+where it fits, or lights up the places it could go if there are several.
+Every new component opens a prompt for its settings, and is added only when
+you confirm it. Click a component to change it, or remove it and what
+hangs off it. A badge on a component counts what's wrong with it.
+
+The tree is drawn from the file, so editing an existing app shows what it
+has, and changes only what you change: comments and keys the forge doesn't
+know about are kept. "Edit raw YAML", in the YAML view, is there for the
+rest.
 
 ## The router
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.14.0
+
+The forge is a grid.
+
+- **console: build an app from components.** The forge is now a grid: drag
+  an App onto it, then drag components from the palette onto what they
+  belong to (a sign-in on a website, a port on the load balancer, a router
+  forward on a load-balanced port). Only the components that can take it
+  light up. **+** on a component lists what it can take, and each new
+  component asks for its settings before it's added. Click a component to
+  change or remove it. The blueprint, YAML and diff open beside the grid.
+  The app file it writes is the same as before, and editing an existing app
+  still changes only what you change. Console image 0.5.0.
+
 ## v0.13.0
 
 DNS and the firewall, from the console.
