@@ -140,6 +140,10 @@ volumes: {}
 #     size: 1Gi
 #     mountPath: /data
 #     storageClass: ""
+#     # Back it up to backups.s3 with Longhorn: true joins the recurring job
+#     # group "backup" (nightly-backups in longhorn-config); a string names
+#     # another group.
+#     backup: false
 
 # A ServiceAccount, by name, for the pods to run as: the chart creates it in
 # the app's namespace. Empty: the namespace's default. It has no permissions

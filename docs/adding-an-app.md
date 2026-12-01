@@ -97,7 +97,7 @@ option, with its default: [charts/app/values.yaml](../charts/app/values.yaml).
 | more ports than `port` (game servers, MQTT, ...) | `ports: [{ name: game, port: 25565, protocol: TCP }]`: on the Service, reachable in-cluster |
 | a LAN address for them (MetalLB) | `loadBalancer: { enabled: true, address: 192.0.2.210 }`: forward the ports on your router to reach it from the internet |
 | a Postgres database | `database: { enabled: true }`: CloudNativePG, `DATABASE_URL` and `PG*` in the environment, nightly backups and WAL archiving to `backups.s3` |
-| files that survive restarts | `volumes: { data: { size: 1Gi, mountPath: /data } }` |
+| files that survive restarts | `volumes: { data: { size: 1Gi, mountPath: /data } }`; `backup: true` on a volume for Longhorn's nightly backups to `backups.s3` |
 | secrets | `secretEnv: [myapp/config]`: every property of that secret store key becomes an environment variable |
 | plain settings | `env: { LOG_LEVEL: info }` |
 | a Kubernetes identity | `serviceAccount: myapp`: the pods run as that ServiceAccount, created in the app's namespace (with no permissions; grant namespaced ones with a Role in `extraObjects`) |

@@ -146,6 +146,8 @@ def main():
 
         out = run([os.path.join(ROOT, "tools", "render"), "show", "--repos", repo_map, apps_file])
         objects = sum(1 for line in out.splitlines() if line.startswith("kind: "))
+        # minecraft's world volume joins Longhorn's backup group.
+        assert "recurring-job-group.longhorn.io/backup: enabled" in out, "minecraft's volume isn't backed up"
         print(f"== rendered {len(apps)} apps, {objects} objects")
     finally:
         shutil.rmtree(work, ignore_errors=True)

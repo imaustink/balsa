@@ -1,13 +1,14 @@
 import type { AppFile, Forward, RepoState, Router, Snapshot } from '../lib/api'
 import { forwardFile, forwardIssues, forwardPath, forwardsTo, forwardYAML, slugID, toProto, type ForwardDraft } from '../lib/forwards'
-import { effHost, suggestAddress, type Issue, type Spec } from './spec'
+import { DB_BACKUP, effHost, suggestAddress, VOLUME_GROUP, type Issue, type Spec } from './spec'
+import { describeSchedule } from '../lib/backups'
 
 // The forge's building blocks. An app file is one app: the App is the root,
 // and everything else hangs off it, or off a component that makes sense to
 // carry it (a sign-in on a website, a router forward on a load-balanced
 // port). The tree is drawn from the spec, so the file stays the truth.
 
-export type Kind = 'app' | 'website' | 'signin' | 'health' | 'port' | 'lb' | 'forward' | 'postgres' | 'volume' | 'env' | 'secret' | 'resources'
+export type Kind = 'app' | 'website' | 'signin' | 'health' | 'port' | 'lb' | 'forward' | 'postgres' | 'volume' | 'backup' | 'env' | 'secret' | 'resources'
 
 export interface KindInfo {
   label: string
@@ -29,13 +30,14 @@ export const KINDS: Record<Kind, KindInfo> = {
   forward: { label: 'Internet forward', hint: 'a router port forward to a load-balanced port', hue: 38, parents: ['port'] },
   postgres: { label: 'Postgres', hint: 'a database, backed up to S3', hue: 262, parents: ['app'] },
   volume: { label: 'Volume', hint: 'a disk, kept when the app goes', hue: 140, parents: ['app'], many: true },
+  backup: { label: 'Backup', hint: 'copies to the backup bucket, on a schedule', hue: 96, parents: ['postgres', 'volume'] },
   env: { label: 'Variables', hint: 'plain settings, in git', hue: 55, parents: ['app'] },
   secret: { label: 'Secret', hint: 'variables from the secret store', hue: 12, parents: ['app'], many: true },
   resources: { label: 'Resources', hint: 'CPU and memory requests, a limit', hue: 210, parents: ['app'] },
 }
 
 /** The palette's order. */
-export const PALETTE: Kind[] = ['app', 'website', 'signin', 'port', 'lb', 'forward', 'postgres', 'volume', 'env', 'secret', 'health', 'resources']
+export const PALETTE: Kind[] = ['app', 'website', 'signin', 'port', 'lb', 'forward', 'postgres', 'volume', 'backup', 'env', 'secret', 'health', 'resources']
 
 export interface Node {
   id: string
@@ -160,9 +162,16 @@ export function buildTree(sp: Spec, rows: InetRow[], domain: string): Node {
   }
   sp.ports.forEach((p, i) => { if (!onLB.has(p.name)) app.children.push(portNode(i)) })
   if (sp.database.enabled) {
-    app.children.push({ id: 'postgres', kind: 'postgres', title: 'Postgres', lines: [`${sp.database.size}${sp.database.instances > 1 ? ` · ${sp.database.instances} instances` : ''}`], children: [] })
+    const b = sp.database.backup
+    app.children.push({
+      id: 'postgres', kind: 'postgres', title: 'Postgres', lines: [`${sp.database.size}${sp.database.instances > 1 ? ` · ${sp.database.instances} instances` : ''}`],
+      children: b.enabled ? [{ id: 'backup:postgres', kind: 'backup', title: describeSchedule(b.schedule), lines: [`keeps ${b.retention} · WAL continuously`], children: [] }] : [],
+    })
   }
-  sp.volumes.forEach((v, i) => app.children.push({ id: `volume:${i}`, kind: 'volume', index: i, title: v.name || 'volume', lines: [`${v.size} → ${v.mountPath || '?'}`], children: [] }))
+  sp.volumes.forEach((v, i) => app.children.push({
+    id: `volume:${i}`, kind: 'volume', index: i, title: v.name || 'volume', lines: [`${v.size} → ${v.mountPath || '?'}`],
+    children: v.backup ? [{ id: `backup:volume:${i}`, kind: 'backup', index: i, title: 'Longhorn', lines: [`group ${v.backup}${v.backup === VOLUME_GROUP ? ' · nightly-backups' : ''}`], children: [] }] : [],
+  }))
   const vars = sp.env.filter(e => e.key.trim())
   if (sp.env.length) app.children.push({ id: 'env', kind: 'env', title: `${vars.length} variable${vars.length === 1 ? '' : 's'}`, lines: [vars.slice(0, 2).map(e => e.key).join(', ') || '—'], children: [] })
   sp.secretEnv.forEach((k, i) => app.children.push({ id: `secret:${i}`, kind: 'secret', index: i, title: k || 'secret', lines: ['secret store'], children: [] }))
@@ -187,6 +196,9 @@ export function canAdd(sp: Spec, kind: Kind, target: Node | null, ctx: Ctx): { o
     case 'health': return sp.healthPath.trim() ? { ok: false, why: 'has a health check' } : { ok: true }
     case 'lb': return sp.lb.enabled ? { ok: false, why: 'has a load balancer' } : { ok: true }
     case 'postgres': return sp.database.enabled ? { ok: false, why: 'has a database' } : { ok: true }
+    case 'backup':
+      if (target.kind === 'postgres') return sp.database.backup.enabled ? { ok: false, why: 'backed up already' } : { ok: true }
+      return sp.volumes[target.index!]?.backup ? { ok: false, why: 'backed up already' } : { ok: true }
     case 'env': return sp.env.length ? { ok: false, why: 'has variables: add to them' } : { ok: true }
     case 'resources': return sp.cpu || sp.memory || sp.memoryLimit ? { ok: false, why: 'has resources' } : { ok: true }
     case 'forward': {
@@ -217,7 +229,9 @@ export function nodeOfIssue(i: Issue, sp: Spec): string {
     case 'ports': return `port:${idx}`
     case 'lb': return 'lb'
     case 'database': return 'postgres'
+    case 'dbbackup': return 'backup:postgres'
     case 'volumes': return `volume:${idx}`
+    case 'volbackup': return `backup:volume:${idx}`
     case 'env': return 'env'
     case 'secretEnv': return `secret:${idx}`
     case 'resources': return sp.cpu || sp.memory || sp.memoryLimit ? 'resources' : 'app'
@@ -260,10 +274,21 @@ export function addTo(sp: Spec, inet: Inet, kind: Kind, target: Node | null, sna
       id = `forward:${r.key}`
       break
     }
-    case 'postgres': s.database = { enabled: true, instances: 1, size: '5Gi' }; break
+    // Backed up from the start, as the chart does.
+    case 'postgres': s.database = { enabled: true, instances: 1, size: '5Gi', backup: { ...DB_BACKUP } }; break
+    case 'backup':
+      if (target!.kind === 'postgres') {
+        const b = s.database.backup
+        s.database.backup = { enabled: true, schedule: b.schedule.trim() || DB_BACKUP.schedule, retention: b.retention.trim() || DB_BACKUP.retention }
+        id = 'backup:postgres'
+      } else {
+        s.volumes[target!.index!].backup = VOLUME_GROUP
+        id = `backup:volume:${target!.index}`
+      }
+      break
     case 'volume': {
       const first = !s.volumes.length
-      s.volumes.push({ name: first ? 'data' : unique('data', s.volumes.map(v => v.name)), size: '1Gi', mountPath: first ? '/data' : '' })
+      s.volumes.push({ name: first ? 'data' : unique('data', s.volumes.map(v => v.name)), size: '1Gi', mountPath: first ? '/data' : '', backup: '' })
       id = `volume:${s.volumes.length - 1}`
       break
     }
@@ -299,6 +324,10 @@ export function removeNode(sp: Spec, inet: Inet, n: Node): { spec: Spec; inet: I
     case 'forward': inet = { ...inet, [n.row!.key]: { on: false, wan: n.row!.wan } }; break
     case 'postgres': s.database = { ...s.database, enabled: false }; break
     case 'volume': s.volumes.splice(n.index!, 1); break
+    case 'backup':
+      if (n.id === 'backup:postgres') s.database = { ...s.database, backup: { ...s.database.backup, enabled: false } }
+      else s.volumes[n.index!].backup = ''
+      break
     case 'env': s.env = []; break
     case 'secret': s.secretEnv.splice(n.index!, 1); break
     case 'resources': s.cpu = ''; s.memory = ''; s.memoryLimit = ''; break
@@ -314,6 +343,7 @@ export function removalNote(n: Node): string {
     case 'website': return 'The hostname, its certificate and DNS record go, and its sign-in with it.'
     case 'lb': return 'The LAN address goes back to the pool, and the console\'s router forwards to it are removed.'
     case 'forward': return 'The port closes to the internet once the pull request merges.'
+    case 'backup': return 'Backups already in the bucket stay there; no new ones are taken.'
   }
   return ''
 }

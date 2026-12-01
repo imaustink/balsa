@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { DB_BACKUP } from './spec'
 import { describe, expect, it, vi } from 'vitest'
 import { spec } from '../test/fixtures'
 import { Blueprint } from './Blueprint'
@@ -71,7 +72,7 @@ describe('Blueprint', () => {
     const s = spec({
       name: 'wiki', replicas: 5, hostMode: 'sub', host: 'docs', exposure: 'lan', sso: 'proxy',
       ports: [{ name: 'g', port: 7777, protocol: 'UDP', servicePort: '' }], lb: { enabled: true, address: '192.0.2.201', pool: '', ports: ['http', 'g'], preserveSourceIP: false },
-      database: { enabled: true, instances: 3, size: '9Gi' }, volumes: [{ name: 'data', size: '1Gi', mountPath: '/data' }, { name: '', size: '2Gi', mountPath: '' }],
+      database: { enabled: true, instances: 3, size: '9Gi', backup: { ...DB_BACKUP } }, volumes: [{ name: 'data', size: '1Gi', mountPath: '/data', backup: '' }, { name: '', size: '2Gi', mountPath: '', backup: '' }],
     })
     const { container } = render(<Blueprint spec={s} domain="example.com" hue={200} />)
     const t = text(container)

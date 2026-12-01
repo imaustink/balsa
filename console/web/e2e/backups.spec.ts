@@ -1,0 +1,63 @@
+import { expect, fnode, open, prompt, stagePR, test } from './fixtures'
+
+test('the graph draws the bucket, and the links out to it through the controllers', async ({ page }) => {
+  await open(page)
+  const st = page.locator('.backup-station')
+  await expect(st).toContainText('BACKUPS · CLOUDFLARE R2')
+  await expect(st).toContainText('Longhorn · 2 volumes')
+  await expect(st).toContainText('CloudNativePG · 1 database')
+  await expect(page.locator('.bk-link.up')).toHaveCount(3)
+  await st.locator('.backup-box').hover()
+  await expect(page.locator('.tooltip')).toContainText('Postgres reader-postgres')
+  await expect(page.locator('.bk-link.active')).toHaveCount(await page.locator('.bk-link').count())
+})
+
+test('the bucket lists every backup; Configure takes an app’s to the forge, and a change is a pull request', async ({ page }) => {
+  await open(page)
+  await page.locator('.backup-box').click()
+  const panel = page.locator('.backups-panel')
+  await expect(panel.locator('.bk-row')).toHaveCount(4)
+  const reader = panel.locator('.bk-row', { hasText: 'reader/reader-postgres' })
+  await expect(reader).toContainText('daily at 02:30')
+  await reader.getByRole('button', { name: 'Configure' }).click()
+
+  await expect(page).toHaveURL(/#\/forge\/reader\?s=backup/)
+  const p = prompt(page)
+  await expect(p).toContainText('CONFIGURE · Backup')
+  await p.getByRole('button', { name: 'every 6 hours' }).click()
+  await p.getByRole('button', { name: 'Done' }).click()
+  await expect(fnode(page, 'Backup')).toContainText('every 6 hours')
+  await page.getByRole('button', { name: /Stage pull request/ }).click()
+  await expect(page.locator('.modal .modal-diff')).toContainText('schedule: 0 0 */6 * * *')
+  await stagePR(page)
+})
+
+test('from an app: its backups, and a backup removed from a volume', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByPlaceholder('Jump to an app, a view, or an action…').fill('minecraft')
+  await page.keyboard.press('Enter')
+  const insp = page.locator('.inspector')
+  const sec = insp.locator('.insp-sec', { has: page.locator('h3', { hasText: /^Backups/ }) })
+  await expect(sec).toContainText('volume minecraft-data')
+  await sec.getByRole('button', { name: 'Configure backups' }).click()
+
+  const p = prompt(page)
+  await expect(p).toContainText('nightly-backups')
+  await p.getByRole('button', { name: 'Remove' }).click()
+  await p.getByRole('button', { name: 'Remove it' }).click()
+  await expect(fnode(page, 'Backup')).toHaveCount(0)
+  await page.getByRole('button', { name: /Stage pull request/ }).click()
+  await expect(page.locator('.modal .modal-diff')).toContainText('backup: true')
+  await stagePR(page)
+})
+
+test('the palette opens the list too', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByPlaceholder('Jump to an app, a view, or an action…').fill('backups')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.backups-panel')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.backups-panel')).toHaveCount(0)
+})

@@ -49,11 +49,15 @@ func obj(apiVersion, kind, ns, name string, rest map[string]any) *unstructured.U
 var readyStatus = map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}
 
 func fakeDynamic(objs ...runtime.Object) *dynamicfake.FakeDynamicClient {
-	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+	kinds := map[schema.GroupVersionResource]string{
 		gvrApplication: "ApplicationList", gvrPool: "IPAddressPoolList",
 		gvrForward: "PortForwardList", gvrController: "ControllerList",
 		gvrPolicy: "FirewallPolicyList", gvrZone: "FirewallZoneList", gvrNetwork: "NetworkList",
-	}, objs...)
+	}
+	for g, k := range backupKinds {
+		kinds[g] = k
+	}
+	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), kinds, objs...)
 }
 
 // A small cluster: two nodes, an app with a Service, an ingress, a volume,

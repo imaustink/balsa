@@ -10,7 +10,7 @@
    "name": "minecraft",
    "path": "apps/minecraft.yaml",
    "sha": "f1d10edb93d5a74b1a38bd144c3cd17a4ae7ed4d",
-   "content": "# A game server: ports on a LAN address, no website.\nname: minecraft\nimage: itzg/minecraft-server:2025.10.0\nport: 8080\nports:\n  - name: java\n    port: 25565\n  - name: bedrock\n    port: 19132\n    protocol: UDP\nloadBalancer:\n  enabled: true\n  address: 192.0.2.210\nenv:\n  EULA: \"TRUE\"\n  TYPE: PAPER\nvolumes:\n  data:\n    size: 10Gi\n    mountPath: /data\nresources:\n  requests: { cpu: 500m, memory: 2Gi }\n  limits: { memory: 3Gi }\n"
+   "content": "# A game server: ports on a LAN address, no website.\nname: minecraft\nimage: itzg/minecraft-server:2025.10.0\nport: 8080\nports:\n  - name: java\n    port: 25565\n  - name: bedrock\n    port: 19132\n    protocol: UDP\nloadBalancer:\n  enabled: true\n  address: 192.0.2.210\nenv:\n  EULA: \"TRUE\"\n  TYPE: PAPER\nvolumes:\n  data:\n    size: 10Gi\n    mountPath: /data\n    backup: true\nresources:\n  requests: { cpu: 500m, memory: 2Gi }\n  limits: { memory: 3Gi }\n"
   },
   {
    "name": "podinfo",

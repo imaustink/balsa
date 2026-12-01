@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DB_BACKUP } from './spec'
 import { parse } from 'yaml'
 import type { Snapshot } from '../lib/api'
 import { file, forward, lb as lbService, pool, repoState, router, snapshot, spec } from '../test/fixtures'
@@ -34,14 +35,15 @@ describe('buildTree', () => {
     const s = spec({
       hostMode: 'sub', host: 'docs', sso: 'oidc', oidcGroups: 'admins', healthPath: '/h',
       ports: [port('game', 7777), port('metrics', 9100)], lb: LB({ ports: ['http', 'game'] }),
-      database: { enabled: true, instances: 2, size: '5Gi' }, volumes: [{ name: 'data', size: '1Gi', mountPath: '/d' }],
+      database: { enabled: true, instances: 2, size: '5Gi', backup: { ...DB_BACKUP } }, volumes: [{ name: 'data', size: '1Gi', mountPath: '/d', backup: '' }],
       env: [{ key: 'A', value: '1' }, { key: '', value: '' }], secretEnv: ['web/config'], cpu: '10m', memoryLimit: '1Gi',
     })
     const t = tree(s, { 'TCP/7777': { on: true, wan: '7777' } })
     expect(ids(t)).toEqual([
       'app', 'app>website', 'website>signin', 'app>health', 'app>lb', 'lb>port:http', 'lb>port:0', 'port:0>forward:TCP/7777',
-      'app>port:1', 'app>postgres', 'app>volume:0', 'app>env', 'app>secret:0', 'app>resources',
+      'app>port:1', 'app>postgres', 'postgres>backup:postgres', 'app>volume:0', 'app>env', 'app>secret:0', 'app>resources',
     ])
+    expect(find(t, 'backup:postgres')).toMatchObject({ kind: 'backup', title: 'daily at 02:30', lines: ['keeps 30d · WAL continuously'] })
     expect(find(t, 'website')).toMatchObject({ title: 'docs.example.com', lines: ['public'] })
     expect(find(t, 'signin')).toMatchObject({ title: 'OIDC client', lines: ['groups: admins'] })
     expect(find(t, 'lb').title).toBe('192.0.2.201')
@@ -56,7 +58,7 @@ describe('buildTree', () => {
     const t = tree(spec({
       hostMode: 'full', hostname: 'a.example.org', exposure: 'lan', sso: 'proxy',
       ports: [{ name: 'g', port: 1, protocol: 'UDP', servicePort: 2 }], lb: LB({ address: '', pool: 'p' }),
-      env: [{ key: '', value: '' }], secretEnv: [''], volumes: [{ name: '', size: '1Gi', mountPath: '' }],
+      env: [{ key: '', value: '' }], secretEnv: [''], volumes: [{ name: '', size: '1Gi', mountPath: '', backup: '' }],
     }))
     expect(find(t, 'website')).toMatchObject({ title: 'a.example.org', lines: ['LAN only'] })
     expect(find(t, 'signin').lines).toEqual(['oauth2-proxy in front'])
@@ -185,7 +187,7 @@ describe('canAdd and targets', () => {
     ['a website', { hostMode: 'sub' }, 'website', 'has a website'],
     ['a health check', { healthPath: '/h' }, 'health', 'has a health check'],
     ['a load balancer', { lb: LB({ ports: ['http'] }) }, 'lb', 'has a load balancer'],
-    ['a database', { database: { enabled: true, instances: 1, size: '1Gi' } }, 'postgres', 'has a database'],
+    ['a database', { database: { enabled: true, instances: 1, size: '1Gi', backup: { ...DB_BACKUP } } }, 'postgres', 'has a database'],
     ['variables', { env: [{ key: 'A', value: '' }] }, 'env', 'has variables: add to them'],
   ])('one of each: %s', (_, o, k, why) => expect(canAdd(spec(o), k, tree(spec(o)), ctx)).toEqual({ ok: false, why }))
   it('the grid takes one app', () => {
@@ -224,7 +226,7 @@ describe('addTo', () => {
   it.each<[Kind, Partial<Spec>]>([
     ['website', { hostMode: 'sub', exposure: 'public' }],
     ['health', { healthPath: '/healthz' }],
-    ['postgres', { database: { enabled: true, instances: 1, size: '5Gi' } }],
+    ['postgres', { database: { enabled: true, instances: 1, size: '5Gi', backup: { ...DB_BACKUP } } }],
     ['env', { env: [{ key: '', value: '' }] }],
     ['resources', { cpu: '50m', memory: '128Mi', memoryLimit: '256Mi' }],
   ])('%s', (k, want) => {
@@ -267,9 +269,9 @@ describe('addTo', () => {
   })
   it('volumes: data at /data, then unique names', () => {
     let r = add(spec(), 'volume')
-    expect(r.spec.volumes).toEqual([{ name: 'data', size: '1Gi', mountPath: '/data' }])
+    expect(r.spec.volumes).toEqual([{ name: 'data', size: '1Gi', mountPath: '/data', backup: '' }])
     r = add(r.spec, 'volume')
-    expect(r.spec.volumes[1]).toEqual({ name: 'data2', size: '1Gi', mountPath: '' })
+    expect(r.spec.volumes[1]).toEqual({ name: 'data2', size: '1Gi', mountPath: '', backup: '' })
     expect(r.id).toBe('volume:1')
   })
   it('secrets: <name>/config, then unique', () => {
@@ -284,7 +286,7 @@ describe('addTo', () => {
 describe('removeNode', () => {
   const full = spec({
     hostMode: 'sub', sso: 'proxy', healthPath: '/h', ports: [port('a', 1), port('b', 2)], lb: LB({ ports: ['http', 'a'] }),
-    database: { enabled: true, instances: 2, size: '9Gi' }, volumes: [{ name: 'x', size: '1Gi', mountPath: '/x' }, { name: 'y', size: '1Gi', mountPath: '/y' }],
+    database: { enabled: true, instances: 2, size: '9Gi', backup: { ...DB_BACKUP } }, volumes: [{ name: 'x', size: '1Gi', mountPath: '/x', backup: '' }, { name: 'y', size: '1Gi', mountPath: '/y', backup: '' }],
     env: [{ key: 'A', value: '' }], secretEnv: ['s1', 's2'], cpu: '1', memory: '1Gi', memoryLimit: '2Gi',
   })
   const t = tree(full, { 'TCP/1': { on: true, wan: '1' } })
@@ -297,7 +299,7 @@ describe('removeNode', () => {
     ['port:1', s => [s.ports.map(p => p.name), s.lb.ports], [['a'], ['http', 'a']]],
     ['port:http', s => s.lb.ports, ['a']],
     ['lb', s => s.lb, { enabled: false, address: '', pool: '', ports: [], preserveSourceIP: false }],
-    ['postgres', s => s.database, { enabled: false, instances: 2, size: '9Gi' }],
+    ['postgres', s => s.database, { enabled: false, instances: 2, size: '9Gi', backup: { ...DB_BACKUP } }],
     ['volume:0', s => s.volumes.map(v => v.name), ['y']],
     ['env', s => s.env, []],
     ['secret:1', s => s.secretEnv, ['s1']],

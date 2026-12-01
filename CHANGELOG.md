@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.15.0
+
+Backups in the console: where they go, who copies them, and how the last run
+went; and backups for an app's volumes.
+
+- **console: backups on the grid.** The backup bucket stands out past the
+  ring, named after its provider, with links from each backed-up pod to its
+  controller (Longhorn, CloudNativePG, or a CronJob) and from the controller
+  to the bucket, colored by the last run. Click it for every backup: its
+  schedule, what it keeps, where in the bucket, its last success and its
+  error. An app's inspector lists its own, and a failing or late backup is
+  under Needs attention.
+- **console: a Backup in the forge.** It goes on a Postgres database
+  (schedule and retention, `database.backup`) or a volume (the Longhorn job
+  group it joins). New databases start backed up, as before.
+- **app interface: `volumes.<name>.backup`.** `true` puts the volume in
+  Longhorn's group `backup` (longhorn-config's `nightly-backups`); a string
+  names another group. Off by default.
+- **vault: the snapshot CronJob** carries `balsa.imaustink.github.io/backup`
+  annotations, so the console shows it. Any CronJob can, to be drawn as a
+  backup.
+- **console: needs read access** to CronJobs and Jobs, Longhorn's backup
+  targets, recurring jobs, volumes and backups, and CloudNativePG's
+  clusters, scheduled backups, backups and object stores; the console
+  component's ClusterRole grants it. It gets the bucket from `backups.s3`
+  (`BALSA_BACKUP_BUCKET`, `BALSA_BACKUP_ENDPOINT`).
+- **console: fixes.** "Expose a port" (and now "Configure backups") from the
+  inspector no longer reopens its prompt after the change is staged.
+- Console image 0.6.0.
+
 ## v0.14.2
 
 Vault: audit devices and purging unmanaged config.

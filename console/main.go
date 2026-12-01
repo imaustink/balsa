@@ -173,6 +173,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		if err != nil {
 			return stepError{"router", err}
 		}
+		k.backupCfg = BackupConfig{Endpoint: env("BALSA_BACKUP_ENDPOINT", ""), Bucket: env("BALSA_BACKUP_BUCKET", "")}
 		s.src = k
 		if v := env("BALSA_DNS_SERVER", ""); v != "" {
 			pub := env("BALSA_DNS_PUBLIC", "1.1.1.1")

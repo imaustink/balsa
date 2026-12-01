@@ -1,5 +1,6 @@
 import type { Snapshot } from '../lib/api'
 import { ago, appHealth, fileShape, fmtBytes, fmtCPU, forwards, healthColor, type Unit } from '../lib/model'
+import { controllerLabel, describeSchedule, jobState, jobsIn, jobWhat, jobWhere, stateWord } from '../lib/backups'
 import { YamlView } from './Diff'
 import { Copy, Dot, Pill, PodBar } from './hud'
 import { IconClose, IconEdit, IconExternal, IconPort, IconTrash } from './icons'
@@ -161,6 +162,31 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
           ))}
         </section>
       )}
+
+      {snap.backups && (jobsIn(snap.backups, u.id).length > 0 || u.volumes.length > 0) && (() => {
+        const now = Date.parse(snap.time)
+        const jobs = jobsIn(snap.backups, u.id)
+        return (
+          <section className="insp-sec">
+            <h3>Backups <span>{jobs.length ? `to ${[...new Set(jobs.map(j => jwhere(j)))].join(', ')}` : 'none'}</span></h3>
+            {jobs.map(j => {
+              const s = jobState(j, now)
+              return (
+                <div key={j.controller + j.name} className="vol bk-row" data-state={s}>
+                  <span className="mono">{jobWhat(j)}</span>
+                  <span className={s === 'failing' ? 'st-crash' : s === 'ok' ? 'dim' : 'st-starting'}>
+                    {controllerLabel(j.controller)} · {describeSchedule(j.schedule ?? '')} · {j.lastSuccess ? `${ago(j.lastSuccess, now)} ago` : stateWord(s)}{s !== 'ok' && j.lastSuccess ? ` · ${stateWord(s)}` : ''}
+                  </span>
+                  {j.error && <span className="app-msg">{j.error}</span>}
+                </div>
+              )
+            })}
+            {jobs.length === 0 && <div className="dim small">Nothing here is backed up.{canEdit ? ' Add a backup to its database or volume in the forge.' : ''}</div>}
+            {canEdit && <button className="link" onClick={() => onEdit('backup')}>Configure backups</button>}
+          </section>
+        )
+        function jwhere(j: (typeof jobs)[number]) { return jobWhere(j, snap.backups!.targets).split('/')[2] }
+      })()}
 
       {u.services.filter(s => s.type !== 'LoadBalancer').length > 0 && (
         <section className="insp-sec">

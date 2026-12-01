@@ -22,7 +22,7 @@ apps:
       {{- $blockyFile := first ($blockyUser.valueFiles | default list) | default (printf "%s/blocky/values.yaml" (trimSuffix "/" .Values.config.path)) }}
       {{- $sameRepo := eq (trimSuffix ".git" $repo.repoURL) (trimSuffix ".git" .Values.config.repoURL) }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.5.1
+      image: ghcr.io/imaustink/balsa-console:0.6.0
       port: 8080
       health:
         path: /healthz
@@ -48,6 +48,13 @@ apps:
         BALSA_ARGOCD_URL: {{ printf "https://argocd.%s" .Values.domain | quote }}
         {{- with (.Values.network | default dict).lanCIDRs }}
         BALSA_LAN_CIDRS: {{ join "," . | quote }}
+        {{- end }}
+        {{- /* The backup bucket, for drawing where backups go. */}}
+        {{- with (.Values.backups | default dict).s3 }}
+        {{- if .bucket }}
+        BALSA_BACKUP_BUCKET: {{ .bucket | quote }}
+        BALSA_BACKUP_ENDPOINT: {{ .endpoint | default "" | quote }}
+        {{- end }}
         {{- end }}
         {{- if $blocky }}
         BALSA_DNS_SERVER: blocky.blocky-system.svc.cluster.local:53
@@ -95,6 +102,20 @@ apps:
             - apiGroups: [metrics.k8s.io]
               resources: [nodes, pods]
               verbs: [get, list]
+            # Backups: what's backed up, on what schedule, and how the last
+            # run went.
+            - apiGroups: [batch]
+              resources: [cronjobs, jobs]
+              verbs: [get, list, watch]
+            - apiGroups: [longhorn.io]
+              resources: [backuptargets, recurringjobs, volumes, backups]
+              verbs: [get, list, watch]
+            - apiGroups: [postgresql.cnpg.io]
+              resources: [clusters, scheduledbackups, backups]
+              verbs: [get, list, watch]
+            - apiGroups: [barmancloud.cnpg.io]
+              resources: [objectstores]
+              verbs: [get, list, watch]
         - apiVersion: rbac.authorization.k8s.io/v1
           kind: ClusterRoleBinding
           metadata:

@@ -43,6 +43,8 @@ type Kube struct {
 	forwards, controller *schema.GroupVersionResource
 	// The router's firewall, the same way: policies, zones and networks.
 	policies, zones, networks *schema.GroupVersionResource
+	// The cluster's backup bucket (backups.s3).
+	backupCfg BackupConfig
 }
 
 // parseGVR reads "group/version/resource" ("v1/resource" for the core group).
@@ -189,6 +191,12 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	if events != nil {
 		s.Events = toEvents(events.Items, 40)
 	}
+	// After the rest: it matches what's backed up to the pods.
+	b, err := k.backups(ctx, pods.Items)
+	if err != nil {
+		s.Warnings = append(s.Warnings, "backups: "+err.Error())
+	}
+	s.Backups = b
 	sort.Slice(s.Nodes, func(i, j int) bool { return s.Nodes[i].Name < s.Nodes[j].Name })
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
