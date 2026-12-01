@@ -18,3 +18,5 @@ export const IconPort = I(<><rect x="4" y="8" width="16" height="10" rx="1.5" />
 export const IconWarn = I(<><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17.5v.5" /></>)
 export const IconGit = I(<><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="8" r="2.5" /><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5" /></>)
 export const IconBolt = I(<path d="M13 2 4 14h7l-1 8 9-12h-7z" />)
+export const IconDNS = I(<><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z" /></>)
+export const IconShield = I(<><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8 7.5 9.5 4.4-1.5 7.5-4.9 7.5-9.5V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></>)

@@ -1,5 +1,66 @@
 # Changelog
 
+## v0.14.1
+
+Console fixes found by a new test suite.
+
+- **console: edits change only what you changed.** Editing an app no
+  longer writes `port: 8080` or `database.size: 5Gi` into a file that left
+  them to the chart's defaults. Turning a firewall policy on or off, and
+  editing DNS, no longer restyle the file's `[a]` lists: the pull request
+  shows one changed line.
+- **console: the forge.** A component dropped on a card that can't take it
+  is refused, instead of landing on another card. The highlight no longer
+  flickers while you drag across a card. An app file that isn't valid YAML
+  opens as a blank app instead of breaking the page. The App prompt shows
+  the memory warning its badge counts, and the Resources prompt says why it
+  won't save a bad CPU value.
+- **console: names.** A new port forward is named after the target you
+  picked, not the one before it, and object names can be typed with dashes
+  and spaces.
+- **console: the API.** An unknown `/api/` path, or the wrong method on a
+  real one, is a JSON 404 instead of the app's page.
+- Console image 0.5.1.
+
+## v0.14.0
+
+The forge is a grid.
+
+- **console: build an app from components.** The forge is now a grid: drag
+  an App onto it, then drag components from the palette onto what they
+  belong to (a sign-in on a website, a port on the load balancer, a router
+  forward on a load-balanced port). Only the components that can take it
+  light up. **+** on a component lists what it can take, and each new
+  component asks for its settings before it's added. Click a component to
+  change or remove it. The blueprint, YAML and diff open beside the grid.
+  The app file it writes is the same as before, and editing an existing app
+  still changes only what you change. Console image 0.5.0.
+
+## v0.13.0
+
+DNS and the firewall, from the console.
+
+- **console: a DNS page** (with the blocky component). Local records, split
+  horizon and conditional forwarding, edited in Blocky's values file
+  (`<config.path>/blocky/values.yaml`) by pull request, comments kept. Each
+  record shows what Blocky answers right now and what the internet does.
+  Every hostname the cluster serves is listed with its LAN and public
+  answers: one click answers it on the LAN with the ingress's LAN address,
+  and LAN-only names that public DNS still publishes are flagged. balsa
+  points the console at Blocky (`BALSA_DNS_SERVER`) and the file
+  (`BALSA_DNS_FILE`) when blocky is enabled; the file is edited only when the
+  console's repo is the config repo, the default.
+- **console: a Firewall page**, for a router whose zone-based firewall an
+  operator keeps in the cluster (unifi-operator's `FirewallPolicy`,
+  `FirewallZone`, `Network`). Off until you point the console at them:
+  `BALSA_ROUTER_POLICIES`, and optionally `BALSA_ROUTER_ZONES` and
+  `BALSA_ROUTER_NETWORKS`, plus read access to those resources. A matrix of
+  which zone reaches which, the policies behind each cell, and a check for one
+  connection (from a zone or address, to an address and port). With
+  `BALSA_ROUTER_FORWARDS_PATH`, it adds, changes, turns off and removes its
+  own policies, `firewall-<name>.yaml` next to the port forwards.
+- Console image 0.4.0.
+
 ## v0.12.1
 
 Labels on data volumes.

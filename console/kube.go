@@ -30,7 +30,10 @@ var (
 // Kube reads the cluster. It only ever lists and gets: the console changes
 // nothing in the cluster directly, everything goes through git.
 type Kube struct {
-	cs      *kubernetes.Clientset
+	cs kubernetes.Interface
+	// raw GETs an API path (metrics-server's lists, which have no typed
+	// client here).
+	raw     func(ctx context.Context, path string) ([]byte, error)
 	dyn     dynamic.Interface
 	argoNS  string
 	version string
@@ -38,6 +41,8 @@ type Kube struct {
 	// Where the router's port forwards are kept, if they are: a resource
 	// (group/version/resource) of an operator that manages the router.
 	forwards, controller *schema.GroupVersionResource
+	// The router's firewall, the same way: policies, zones and networks.
+	policies, zones, networks *schema.GroupVersionResource
 }
 
 // parseGVR reads "group/version/resource" ("v1/resource" for the core group).
@@ -77,7 +82,9 @@ func newKube(kubeconfig, argoNS string) (*Kube, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := &Kube{cs: cs, dyn: dyn, argoNS: argoNS}
+	k := &Kube{cs: cs, dyn: dyn, argoNS: argoNS, raw: func(ctx context.Context, path string) ([]byte, error) {
+		return cs.RESTClient().Get().AbsPath(path).DoRaw(ctx)
+	}}
 	if v, err := cs.Discovery().ServerVersion(); err == nil {
 		k.version = v.GitVersion
 	}
@@ -519,14 +526,14 @@ func (k *Kube) metrics(ctx context.Context) (nodes map[string][2]int64, pods map
 			} `json:"containers"`
 		} `json:"items"`
 	}
-	raw, err := k.cs.RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").DoRaw(ctx)
+	raw, err := k.raw(ctx, "/apis/metrics.k8s.io/v1beta1/nodes")
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := json.Unmarshal(raw, &nl); err != nil {
 		return nil, nil, err
 	}
-	raw, err = k.cs.RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/pods").DoRaw(ctx)
+	raw, err = k.raw(ctx, "/apis/metrics.k8s.io/v1beta1/pods")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -563,14 +570,25 @@ func (k *Kube) metrics(ctx context.Context) (nodes map[string][2]int64, pods map
 // forwardPort and enabled, and a Ready condition; the router has spec.url
 // and status.version.
 func (k *Kube) router(ctx context.Context) (*Router, error) {
-	if k.forwards == nil {
+	if k.forwards == nil && k.policies == nil {
 		return nil, nil
 	}
-	list, err := k.dyn.Resource(*k.forwards).Namespace("").List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
+	list := &unstructured.UnstructuredList{}
+	if k.forwards != nil {
+		l, err := k.dyn.Resource(*k.forwards).Namespace("").List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		list = l
 	}
 	r := &Router{Name: "router", Forwards: []Forward{}}
+	if k.policies != nil {
+		fw, err := k.firewall(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("firewall: %w", err)
+		}
+		r.Firewall = fw
+	}
 	if k.controller == nil {
 		// nothing more to know
 	} else if cl, err := k.dyn.Resource(*k.controller).Namespace("").List(ctx, metav1.ListOptions{}); err == nil && len(cl.Items) > 0 {
@@ -616,16 +634,7 @@ func (k *Kube) router(ctx context.Context) (*Router, error) {
 // an existing one. `fields`, `secretFields`: raw settings of one object.
 var perForward = []string{"name", "protocol", "wanPort", "forwardIP", "forwardPort", "enabled", "log", "fields", "secretFields"}
 
-func forwardTemplate(u *unstructured.Unstructured) *ForwardTemplate {
-	spec, _, _ := unstructured.NestedMap(u.Object, "spec")
-	for _, k := range perForward {
-		delete(spec, k)
-	}
-	if spec == nil {
-		spec = map[string]any{}
-	}
-	return &ForwardTemplate{APIVersion: u.GetAPIVersion(), Kind: u.GetKind(), Namespace: u.GetNamespace(), Spec: spec}
-}
+func forwardTemplate(u *unstructured.Unstructured) *ForwardTemplate { return template(u, perForward) }
 
 // firstNonNil is a field that may be a string or a number, or "".
 func firstNonNil(o map[string]any, path ...string) any {

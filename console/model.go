@@ -48,8 +48,12 @@ type Repo struct {
 	ReadOnly string `json:"readOnly,omitempty"`
 	// Where the console writes router port forwards, one file each, when
 	// the router's forwards are kept in the cluster
-	// (BALSA_ROUTER_FORWARDS_PATH). Empty: it doesn't.
+	// (BALSA_ROUTER_FORWARDS_PATH). Empty: it doesn't. The firewall
+	// policies it writes go there too.
 	ForwardsPath string `json:"forwardsPath,omitempty"`
+	// Blocky's values file in the repo, which the console edits for DNS
+	// (BALSA_DNS_FILE). Empty: it doesn't.
+	DNSFile string `json:"dnsFile,omitempty"`
 }
 
 type Resource struct {
@@ -192,6 +196,67 @@ type Router struct {
 	// What a new forward looks like: the settings the existing ones share
 	// (the controller they belong to, the WAN interface, ...).
 	Template *ForwardTemplate `json:"template,omitempty"`
+	// The router's zone-based firewall, when its zones and policies are
+	// kept in the cluster (BALSA_ROUTER_POLICIES). Nil: unknown.
+	Firewall *Firewall `json:"firewall,omitempty"`
+}
+
+// Firewall is the router's zone-based firewall: networks grouped into
+// zones, and policies that allow or block traffic from one zone to another.
+type Firewall struct {
+	Zones    []Zone    `json:"zones"`
+	Policies []Policy  `json:"policies"`
+	Networks []Network `json:"networks"`
+	// What a new policy looks like: the settings the existing ones share
+	// (the controller they belong to, mode, ...), as for forwards.
+	Template *ForwardTemplate `json:"template,omitempty"`
+}
+
+// Zone is a custom firewall zone. The router's built-in zones (Internal,
+// External, Gateway, ...) aren't objects: the frontend knows their names.
+type Zone struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Networks []string `json:"networks"`
+	Ready    bool     `json:"ready"`
+	Message  string   `json:"message,omitempty"`
+}
+
+// Network is one of the router's networks (a LAN or a VLAN).
+type Network struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Subnet  string `json:"subnet,omitempty"` // the gateway's address and prefix: 192.0.2.1/24
+	VLAN    int64  `json:"vlan,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
+}
+
+// Policy is a firewall policy: allow, block or reject traffic from one zone
+// (optionally some of its addresses) to another (addresses, ports).
+type Policy struct {
+	ID          string   `json:"id"` // the object's name
+	Namespace   string   `json:"namespace,omitempty"`
+	Name        string   `json:"name"`
+	Enabled     bool     `json:"enabled"`
+	Action      string   `json:"action"`   // ALLOW, BLOCK, REJECT
+	Protocol    string   `json:"protocol"` // all, tcp, udp, tcp_udp, icmp, icmpv6
+	IPVersion   string   `json:"ipVersion,omitempty"`
+	Source      Endpoint `json:"source"`
+	Destination Endpoint `json:"destination"`
+	Logging     bool     `json:"logging,omitempty"`
+	// Observe: the operator only reports on it; Manage: it's applied.
+	Mode    string `json:"mode,omitempty"`
+	Ready   bool   `json:"ready"`
+	Message string `json:"message,omitempty"`
+}
+
+// Endpoint is a policy's source or destination.
+type Endpoint struct {
+	Zone        string   `json:"zone"`
+	IPs         []string `json:"ips,omitempty"`
+	Port        string   `json:"port,omitempty"`
+	InvertIPs   bool     `json:"invertIPs,omitempty"`
+	InvertPorts bool     `json:"invertPorts,omitempty"`
 }
 
 type ForwardTemplate struct {
@@ -259,7 +324,12 @@ type RepoState struct {
 	Proposals []Proposal `json:"proposals"`
 	// The port forward files the console wrote (in Repo.ForwardsPath).
 	Forwards []AppFile `json:"forwards"`
-	Error    string    `json:"error,omitempty"`
+	// The firewall policy files the console wrote (there too).
+	Policies []AppFile `json:"policies"`
+	// Blocky's values file (Repo.DNSFile). Nil: DNS isn't set up; no SHA:
+	// the file doesn't exist yet.
+	DNS   *AppFile `json:"dns,omitempty"`
+	Error string   `json:"error,omitempty"`
 }
 
 type ProposeRequest struct {

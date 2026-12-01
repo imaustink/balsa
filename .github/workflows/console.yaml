@@ -13,12 +13,53 @@ on:
 permissions:
   contents: read
 
+# The suites run side by side: the server's unit tests, the frontend's
+# (typecheck, unit tests, build), and the end-to-end suite, sharded.
 jobs:
-  check:
+  go:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: console/go.mod
+          cache-dependency-path: console/go.sum
+      # The server embeds the built frontend; its tests don't need the real one.
+      - run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: Typecheck and build the frontend
+        run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: console/web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,12 +72,21 @@ jobs:
           go-version-file: console/go.mod
           cache-dependency-path: console/go.sum
       - run: npm ci --no-audit --no-fund
-        working-directory: console/web
-      - name: Typecheck and build the frontend
-        run: npm run build
-        working-directory: console/web
-      - run: go vet ./...
-      - run: go test ./...
+      - id: pw
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: End-to-end tests (shard ${{ matrix.shard }}/4)
+        run: npx playwright test --shard=${{ matrix.shard }}/4
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: console/web/test-results/
+          retention-days: 7
 
   image:
     # A multi-arch image (Raspberry Pis are arm64) at
@@ -44,7 +94,7 @@ jobs:
     # tags, pr-<n> on pull requests from this repo (not forks), to try a
     # change on a cluster before it merges.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    needs: check
+    needs: [go, web, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read

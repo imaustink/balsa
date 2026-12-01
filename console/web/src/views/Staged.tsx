@@ -5,7 +5,8 @@ import { Panel, Pill } from '../ui/hud'
 import { IconExternal, IconGit } from '../ui/icons'
 
 export function Staged({ snap, repo }: { snap: Snapshot; repo: RepoState | null }) {
-  const files = new Map<string, AppFile>((repo?.apps ?? []).map(f => [f.path, f]))
+  const all = [...(repo?.apps ?? []), ...(repo?.forwards ?? []), ...(repo?.policies ?? []), ...(repo?.dns ? [repo.dns] : [])]
+  const files = new Map<string, AppFile>(all.map(f => [f.path, f]))
   const props = repo?.proposals ?? []
   return (
     <div className="page">

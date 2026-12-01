@@ -36,6 +36,13 @@ grep -q 'domain: cd.example.com' "$work/apps.yaml" || { echo "split.yaml: the co
 grep -q 'config/balsa/split.d/argocd.yaml' "$work/apps.yaml" || { echo "split.yaml: the root doesn't list config.files" >&2; exit 1; }
 echo "== config.files: ok"
 
+# With blocky, the console asks it for live answers and edits its values file
+# (in the config repo, which is the console's repo here).
+tools/render bootstrap -f tests/configs/everything.yaml > "$work/apps.yaml"
+grep -q 'BALSA_DNS_SERVER: blocky.blocky-system.svc.cluster.local:53' "$work/apps.yaml" || { echo "everything.yaml: the console isn't pointed at blocky" >&2; exit 1; }
+grep -q 'BALSA_DNS_FILE: balsa/blocky/values.yaml' "$work/apps.yaml" || { echo "everything.yaml: the console doesn't edit blocky's values file" >&2; exit 1; }
+echo "== console and blocky: ok"
+
 # The app interface: every example interface app renders with a full cluster
 # config. (Apps bringing their own chart, manifests or sources: tests/tenants.)
 globals="$work/globals.yaml"

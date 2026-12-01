@@ -1,0 +1,3108 @@
+{
+ "time": "2026-12-01T03:11:05.570644Z",
+ "cluster": {
+  "domain": "example.com",
+  "version": "v1.34.1+k3s1",
+  "demo": true,
+  "repo": {
+   "url": "https://github.com/example/homelab",
+   "branch": "main",
+   "appsPath": "apps",
+   "writable": true,
+   "forwardsPath": "router/forwards",
+   "dnsFile": "balsa/blocky/values.yaml"
+  },
+  "argocdURL": "https://argocd.example.com",
+  "lanCIDRs": [
+   "192.0.2.0/24"
+  ]
+ },
+ "nodes": [
+  {
+   "name": "pi-01",
+   "roles": [
+    "control-plane",
+    "master"
+   ],
+   "ready": true,
+   "unschedulable": false,
+   "arch": "arm64",
+   "os": "Ubuntu 24.04.3 LTS",
+   "kernel": "6.8.0-1031-raspi",
+   "kubelet": "v1.34.1+k3s1",
+   "ip": "192.0.2.11",
+   "cpu": {
+    "capacity": 4000,
+    "used": 491
+   },
+   "memory": {
+    "capacity": 8589934592,
+    "used": 2583953572
+   },
+   "podCapacity": 110,
+   "created": "2025-10-26T20:11:05.56963-07:00"
+  },
+  {
+   "name": "pi-02",
+   "roles": [
+    "control-plane",
+    "master"
+   ],
+   "ready": true,
+   "unschedulable": false,
+   "arch": "arm64",
+   "os": "Ubuntu 24.04.3 LTS",
+   "kernel": "6.8.0-1031-raspi",
+   "kubelet": "v1.34.1+k3s1",
+   "ip": "192.0.2.12",
+   "cpu": {
+    "capacity": 4000,
+    "used": 815
+   },
+   "memory": {
+    "capacity": 8589934592,
+    "used": 4991890137
+   },
+   "podCapacity": 110,
+   "created": "2025-11-25T19:11:05.56963-08:00"
+  },
+  {
+   "name": "pi-03",
+   "roles": [
+    "control-plane",
+    "master"
+   ],
+   "ready": true,
+   "unschedulable": false,
+   "arch": "arm64",
+   "os": "Ubuntu 24.04.3 LTS",
+   "kernel": "6.8.0-1031-raspi",
+   "kubelet": "v1.34.1+k3s1",
+   "ip": "192.0.2.13",
+   "cpu": {
+    "capacity": 4000,
+    "used": 449
+   },
+   "memory": {
+    "capacity": 8589934592,
+    "used": 2053245688
+   },
+   "podCapacity": 110,
+   "created": "2025-12-25T19:11:05.56963-08:00"
+  },
+  {
+   "name": "nuc-01",
+   "roles": null,
+   "ready": true,
+   "unschedulable": false,
+   "arch": "amd64",
+   "os": "Debian GNU/Linux 13 (trixie)",
+   "kernel": "6.12.48+deb13-amd64",
+   "kubelet": "v1.34.1+k3s1",
+   "ip": "192.0.2.21",
+   "cpu": {
+    "capacity": 8000,
+    "used": 295
+   },
+   "memory": {
+    "capacity": 34359738368,
+    "used": 1591244834
+   },
+   "podCapacity": 110,
+   "created": "2026-01-24T19:11:05.56963-08:00"
+  },
+  {
+   "name": "pi-04",
+   "roles": null,
+   "ready": true,
+   "unschedulable": true,
+   "arch": "arm64",
+   "os": "Ubuntu 24.04.3 LTS",
+   "kernel": "6.8.0-1031-raspi",
+   "kubelet": "v1.34.1+k3s1",
+   "ip": "192.0.2.14",
+   "cpu": {
+    "capacity": 4000,
+    "used": 326
+   },
+   "memory": {
+    "capacity": 8589934592,
+    "used": 1314685511
+   },
+   "podCapacity": 110,
+   "created": "2026-02-23T19:11:05.56963-08:00"
+  }
+ ],
+ "apps": [
+  {
+   "name": "argocd",
+   "kind": "platform",
+   "component": "argocd",
+   "namespace": "argocd",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 37
+  },
+  {
+   "name": "balsa",
+   "kind": "root",
+   "namespace": "argocd",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "resources": 23
+  },
+  {
+   "name": "blocky",
+   "kind": "platform",
+   "component": "blocky",
+   "namespace": "blocky-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 15
+  },
+  {
+   "name": "cert-manager",
+   "kind": "platform",
+   "component": "cert-manager",
+   "namespace": "cert-manager",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 25
+  },
+  {
+   "name": "cert-manager-config",
+   "kind": "platform",
+   "component": "cert-manager",
+   "namespace": "cert-manager",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 18
+  },
+  {
+   "name": "cloudnative-pg",
+   "kind": "platform",
+   "component": "cloudnative-pg",
+   "namespace": "cnpg-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 13
+  },
+  {
+   "name": "dashboard",
+   "kind": "tenant",
+   "tenant": "apps",
+   "namespace": "dashboard",
+   "sync": "Synced",
+   "health": "Degraded",
+   "message": "Deployment \"dashboard\" exceeded its progress deadline",
+   "revision": "e6d55e57a86c",
+   "operation": "Succeeded",
+   "resources": 3
+  },
+  {
+   "name": "external-dns",
+   "kind": "platform",
+   "component": "external-dns",
+   "namespace": "external-dns",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 28
+  },
+  {
+   "name": "external-secrets",
+   "kind": "platform",
+   "component": "external-secrets",
+   "namespace": "external-secrets",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 28
+  },
+  {
+   "name": "external-secrets-config",
+   "kind": "platform",
+   "component": "external-secrets",
+   "namespace": "external-secrets",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 13
+  },
+  {
+   "name": "kube-prometheus-stack",
+   "kind": "platform",
+   "component": "monitoring",
+   "namespace": "monitoring",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 32
+  },
+  {
+   "name": "kured",
+   "kind": "platform",
+   "component": "kured",
+   "namespace": "kured",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 14
+  },
+  {
+   "name": "longhorn",
+   "kind": "platform",
+   "component": "longhorn",
+   "namespace": "longhorn-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 18
+  },
+  {
+   "name": "longhorn-config",
+   "kind": "platform",
+   "component": "longhorn",
+   "namespace": "longhorn-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 21
+  },
+  {
+   "name": "metallb",
+   "kind": "platform",
+   "component": "metallb",
+   "namespace": "metallb-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 22
+  },
+  {
+   "name": "metallb-config",
+   "kind": "platform",
+   "component": "metallb",
+   "namespace": "metallb-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 37
+  },
+  {
+   "name": "minecraft",
+   "kind": "tenant",
+   "tenant": "apps",
+   "namespace": "minecraft",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "f1d10edb93d5",
+   "operation": "Succeeded",
+   "resources": 3
+  },
+  {
+   "name": "monitoring-config",
+   "kind": "platform",
+   "component": "monitoring",
+   "namespace": "monitoring",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 28
+  },
+  {
+   "name": "oauth2-proxy",
+   "kind": "platform",
+   "component": "oauth2-proxy",
+   "namespace": "oauth2-proxy",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 11
+  },
+  {
+   "name": "pocket-id",
+   "kind": "platform",
+   "component": "pocket-id",
+   "namespace": "pocket-id",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 29
+  },
+  {
+   "name": "pocket-id-config",
+   "kind": "platform",
+   "component": "pocket-id",
+   "namespace": "pocket-id",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 32
+  },
+  {
+   "name": "pocket-id-operator",
+   "kind": "platform",
+   "component": "pocket-id",
+   "namespace": "pocket-id-operator",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 28
+  },
+  {
+   "name": "podinfo",
+   "kind": "tenant",
+   "tenant": "apps",
+   "namespace": "web",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "0015b76e4773",
+   "operation": "Succeeded",
+   "resources": 3
+  },
+  {
+   "name": "reader",
+   "kind": "tenant",
+   "tenant": "apps",
+   "namespace": "reader",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "95f937a54f21",
+   "operation": "Succeeded",
+   "resources": 3
+  },
+  {
+   "name": "tenants",
+   "kind": "platform",
+   "component": "tenants",
+   "namespace": "argocd",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 28
+  },
+  {
+   "name": "traefik-config",
+   "kind": "platform",
+   "component": "traefik",
+   "namespace": "kube-system",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 22
+  },
+  {
+   "name": "vault",
+   "kind": "platform",
+   "component": "vault",
+   "namespace": "vault",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 21
+  },
+  {
+   "name": "vault-operator",
+   "kind": "platform",
+   "component": "vault",
+   "namespace": "vault",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 22
+  },
+  {
+   "name": "whoami",
+   "kind": "tenant",
+   "tenant": "apps",
+   "namespace": "whoami",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "bf3773d5860d",
+   "operation": "Succeeded",
+   "resources": 3
+  }
+ ],
+ "pods": [
+  {
+   "namespace": "argocd",
+   "name": "argocd-server-4j95lc6fm-qxn4g",
+   "app": "argocd-server",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/argoproj/argocd:v3.2.0",
+   "cpu": 14,
+   "memory": 98411826,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "argocd-server",
+     "image": "quay.io/argoproj/argocd:v3.2.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 14,
+     "memory": 98411826,
+     "cpuRequest": 18,
+     "memoryRequest": 94371840,
+     "memoryLimit": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "argocd",
+   "name": "argocd-repo-server-lffptqn5x-rrps7",
+   "app": "argocd-repo-server",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "2/2",
+   "restarts": 0,
+   "image": "quay.io/argoproj/argocd:v3.2.0",
+   "cpu": 19,
+   "memory": 148820444,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "argocd-repo-server",
+     "image": "quay.io/argoproj/argocd:v3.2.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 19,
+     "memory": 116651108,
+     "cpuRequest": 37,
+     "memoryRequest": 146800640,
+     "memoryLimit": 293601280
+    },
+    {
+     "name": "copyutil",
+     "image": "quay.io/argoproj/argocd:v3.2.0",
+     "sidecar": true,
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 32169336,
+     "cpuRequest": 2,
+     "memoryRequest": 29360128,
+     "memoryLimit": 88080384
+    }
+   ]
+  },
+  {
+   "namespace": "argocd",
+   "name": "argocd-application-controller-xtgqwvbgn-555zw",
+   "app": "argocd-application-controller",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/argoproj/argocd:v3.2.0",
+   "cpu": 83,
+   "memory": 419522854,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "argocd-application-controller",
+     "image": "quay.io/argoproj/argocd:v3.2.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 83,
+     "memory": 419522854,
+     "cpuRequest": 120,
+     "memoryRequest": 398458880,
+     "memoryLimit": 796917760
+    }
+   ]
+  },
+  {
+   "namespace": "argocd",
+   "name": "argocd-applicationset-controller-dn525mvr7-g5wm7",
+   "app": "argocd-applicationset-controller",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/argoproj/argocd:v3.2.0",
+   "cpu": 4,
+   "memory": 42061207,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "argocd-applicationset-controller",
+     "image": "quay.io/argoproj/argocd:v3.2.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 42061207,
+     "cpuRequest": 6,
+     "memoryRequest": 41943040,
+     "memoryLimit": 83886080
+    }
+   ]
+  },
+  {
+   "namespace": "argocd",
+   "name": "argocd-redis-k64thjw78-x2v7r",
+   "app": "argocd-redis",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "redis:7.4-alpine",
+   "cpu": 5,
+   "memory": 20695527,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "argocd-redis",
+     "image": "redis:7.4-alpine",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 5,
+     "memory": 20695527,
+     "cpuRequest": 9,
+     "memoryRequest": 20971520,
+     "memoryLimit": 41943040
+    }
+   ]
+  },
+  {
+   "namespace": "cert-manager",
+   "name": "cert-manager-w6z5ww4ps-6mbbr",
+   "app": "cert-manager",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/jetstack/cert-manager-controller:v1.19.1",
+   "cpu": 3,
+   "memory": 41495507,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "cert-manager",
+     "image": "quay.io/jetstack/cert-manager-controller:v1.19.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 3,
+     "memory": 41495507,
+     "cpuRequest": 4,
+     "memoryRequest": 47185920,
+     "memoryLimit": 94371840
+    }
+   ]
+  },
+  {
+   "namespace": "cert-manager",
+   "name": "cert-manager-cainjector-wkfcqbslk-8g8w8",
+   "app": "cert-manager-cainjector",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/jetstack/cert-manager-cainjector:v1.19.1",
+   "cpu": 1,
+   "memory": 40395316,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "cert-manager-cainjector",
+     "image": "quay.io/jetstack/cert-manager-cainjector:v1.19.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 40395316,
+     "cpuRequest": 3,
+     "memoryRequest": 39845888,
+     "memoryLimit": 79691776
+    }
+   ]
+  },
+  {
+   "namespace": "cert-manager",
+   "name": "cert-manager-webhook-9g2hng86z-7sft5",
+   "app": "cert-manager-webhook",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/jetstack/cert-manager-webhook:v1.19.1",
+   "cpu": 0,
+   "memory": 17010863,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "cert-manager-webhook",
+     "image": "quay.io/jetstack/cert-manager-webhook:v1.19.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 17010863,
+     "cpuRequest": 1,
+     "memoryRequest": 18874368,
+     "memoryLimit": 37748736
+    }
+   ]
+  },
+  {
+   "namespace": "external-dns",
+   "name": "external-dns-lh7gpzvz6-rhfgp",
+   "app": "external-dns",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "registry.k8s.io/external-dns/external-dns:v0.19.0",
+   "cpu": 0,
+   "memory": 29771102,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "external-dns",
+     "image": "registry.k8s.io/external-dns/external-dns:v0.19.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 29771102,
+     "cpuRequest": 1,
+     "memoryRequest": 29360128,
+     "memoryLimit": 58720256
+    }
+   ]
+  },
+  {
+   "namespace": "external-secrets",
+   "name": "external-secrets-hnt268sdr-sl97c",
+   "app": "external-secrets",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/external-secrets/external-secrets:v0.20.4",
+   "cpu": 4,
+   "memory": 66902069,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "external-secrets",
+     "image": "ghcr.io/external-secrets/external-secrets:v0.20.4",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 66902069,
+     "cpuRequest": 6,
+     "memoryRequest": 62914560,
+     "memoryLimit": 125829120
+    }
+   ]
+  },
+  {
+   "namespace": "external-secrets",
+   "name": "external-secrets-webhook-bb2586ncw-xfn44",
+   "app": "external-secrets-webhook",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/external-secrets/external-secrets:v0.20.4",
+   "cpu": 1,
+   "memory": 33216408,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "external-secrets-webhook",
+     "image": "ghcr.io/external-secrets/external-secrets:v0.20.4",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 33216408,
+     "cpuRequest": 1,
+     "memoryRequest": 31457280,
+     "memoryLimit": 62914560
+    }
+   ]
+  },
+  {
+   "namespace": "vault",
+   "name": "vault-0",
+   "app": "vault",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "hashicorp/vault:1.20.4",
+   "cpu": 17,
+   "memory": 147744299,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "vault",
+     "image": "hashicorp/vault:1.20.4",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 17,
+     "memory": 147744299,
+     "cpuRequest": 27,
+     "memoryRequest": 167772160,
+     "memoryLimit": 335544320
+    }
+   ]
+  },
+  {
+   "namespace": "vault",
+   "name": "vault-operator-lmbcr9wfn-57fc4",
+   "app": "vault-operator",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/bank-vaults/vault-operator:v1.23.0",
+   "cpu": 3,
+   "memory": 41432336,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "vault-operator",
+     "image": "ghcr.io/bank-vaults/vault-operator:v1.23.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 3,
+     "memory": 41432336,
+     "cpuRequest": 4,
+     "memoryRequest": 41943040,
+     "memoryLimit": 83886080
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "traefik-ghvq9fxqz-ddxrz",
+   "app": "traefik",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/mirrored-library-traefik:3.5.1",
+   "cpu": 29,
+   "memory": 69199176,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "traefik",
+     "image": "rancher/mirrored-library-traefik:3.5.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 29,
+     "memory": 69199176,
+     "cpuRequest": 45,
+     "memoryRequest": 73400320,
+     "memoryLimit": 146800640
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "coredns-dzkznf9bn-9j8mp",
+   "app": "coredns",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/mirrored-coredns-coredns:1.12.3",
+   "cpu": 7,
+   "memory": 25719582,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "coredns",
+     "image": "rancher/mirrored-coredns-coredns:1.12.3",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 7,
+     "memory": 25719582,
+     "cpuRequest": 9,
+     "memoryRequest": 25165824,
+     "memoryLimit": 50331648
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "metrics-server-nrzcq9hnm-5fcz9",
+   "app": "metrics-server",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/mirrored-metrics-server:v0.8.0",
+   "cpu": 7,
+   "memory": 31066790,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "metrics-server",
+     "image": "rancher/mirrored-metrics-server:v0.8.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 7,
+     "memory": 31066790,
+     "cpuRequest": 12,
+     "memoryRequest": 31457280,
+     "memoryLimit": 62914560
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "svclb-traefik-jwwqj",
+   "app": "svclb-traefik",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/klipper-lb:v0.4.13",
+   "cpu": 0,
+   "memory": 2060137,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "svclb-traefik",
+     "image": "rancher/klipper-lb:v0.4.13",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 2060137,
+     "cpuRequest": 1,
+     "memoryRequest": 2097152
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "svclb-traefik-f77fx",
+   "app": "svclb-traefik",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/klipper-lb:v0.4.13",
+   "cpu": 0,
+   "memory": 2172152,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "svclb-traefik",
+     "image": "rancher/klipper-lb:v0.4.13",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 2172152,
+     "cpuRequest": 1,
+     "memoryRequest": 2097152
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "svclb-traefik-5q5js",
+   "app": "svclb-traefik",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/klipper-lb:v0.4.13",
+   "cpu": 1,
+   "memory": 1858889,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "svclb-traefik",
+     "image": "rancher/klipper-lb:v0.4.13",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 1858889,
+     "cpuRequest": 1,
+     "memoryRequest": 2097152
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "svclb-traefik-pd8kw",
+   "app": "svclb-traefik",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/klipper-lb:v0.4.13",
+   "cpu": 0,
+   "memory": 2120709,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "svclb-traefik",
+     "image": "rancher/klipper-lb:v0.4.13",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 2120709,
+     "cpuRequest": 1,
+     "memoryRequest": 2097152
+    }
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "svclb-traefik-mnn44",
+   "app": "svclb-traefik",
+   "node": "pi-04",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "rancher/klipper-lb:v0.4.13",
+   "cpu": 0,
+   "memory": 2060137,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "svclb-traefik",
+     "image": "rancher/klipper-lb:v0.4.13",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 2060137,
+     "cpuRequest": 1,
+     "memoryRequest": 2097152
+    }
+   ]
+  },
+  {
+   "namespace": "metallb-system",
+   "name": "metallb-controller-75sdqg58k-87pnk",
+   "app": "metallb-controller",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/metallb/controller:v0.16.2",
+   "cpu": 2,
+   "memory": 31033091,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "metallb-controller",
+     "image": "quay.io/metallb/controller:v0.16.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 2,
+     "memory": 31033091,
+     "cpuRequest": 3,
+     "memoryRequest": 31457280,
+     "memoryLimit": 62914560
+    }
+   ]
+  },
+  {
+   "namespace": "metallb-system",
+   "name": "metallb-speaker-tnc72",
+   "app": "metallb-speaker",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/metallb/speaker:v0.16.2",
+   "cpu": 5,
+   "memory": 31685475,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "metallb-speaker",
+     "image": "quay.io/metallb/speaker:v0.16.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 5,
+     "memory": 31685475,
+     "cpuRequest": 9,
+     "memoryRequest": 35651584
+    }
+   ]
+  },
+  {
+   "namespace": "metallb-system",
+   "name": "metallb-speaker-k989v",
+   "app": "metallb-speaker",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/metallb/speaker:v0.16.2",
+   "cpu": 5,
+   "memory": 35260797,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "metallb-speaker",
+     "image": "quay.io/metallb/speaker:v0.16.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 5,
+     "memory": 35260797,
+     "cpuRequest": 9,
+     "memoryRequest": 35651584
+    }
+   ]
+  },
+  {
+   "namespace": "metallb-system",
+   "name": "metallb-speaker-9s6dr",
+   "app": "metallb-speaker",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/metallb/speaker:v0.16.2",
+   "cpu": 5,
+   "memory": 40077932,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "metallb-speaker",
+     "image": "quay.io/metallb/speaker:v0.16.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 5,
+     "memory": 40077932,
+     "cpuRequest": 9,
+     "memoryRequest": 35651584
+    }
+   ]
+  },
+  {
+   "namespace": "metallb-system",
+   "name": "metallb-speaker-nbkrn",
+   "app": "metallb-speaker",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/metallb/speaker:v0.16.2",
+   "cpu": 4,
+   "memory": 36308950,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "metallb-speaker",
+     "image": "quay.io/metallb/speaker:v0.16.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 36308950,
+     "cpuRequest": 9,
+     "memoryRequest": 35651584
+    }
+   ]
+  },
+  {
+   "namespace": "metallb-system",
+   "name": "metallb-speaker-crrmr",
+   "app": "metallb-speaker",
+   "node": "pi-04",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/metallb/speaker:v0.16.2",
+   "cpu": 5,
+   "memory": 34299938,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "metallb-speaker",
+     "image": "quay.io/metallb/speaker:v0.16.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 5,
+     "memory": 34299938,
+     "cpuRequest": 9,
+     "memoryRequest": 35651584
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-manager-xs584",
+   "app": "longhorn-manager",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-manager:v1.10.0",
+   "cpu": 47,
+   "memory": 142831035,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "longhorn-manager",
+     "image": "longhornio/longhorn-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 47,
+     "memory": 142831035,
+     "cpuRequest": 60,
+     "memoryRequest": 136314880
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-manager-t4dwj",
+   "app": "longhorn-manager",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-manager:v1.10.0",
+   "cpu": 40,
+   "memory": 135620010,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "longhorn-manager",
+     "image": "longhornio/longhorn-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 40,
+     "memory": 135620010,
+     "cpuRequest": 60,
+     "memoryRequest": 136314880
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-manager-knb2d",
+   "app": "longhorn-manager",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-manager:v1.10.0",
+   "cpu": 37,
+   "memory": 134505955,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "longhorn-manager",
+     "image": "longhornio/longhorn-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 37,
+     "memory": 134505955,
+     "cpuRequest": 60,
+     "memoryRequest": 136314880
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-manager-vpbnr",
+   "app": "longhorn-manager",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-manager:v1.10.0",
+   "cpu": 35,
+   "memory": 119418419,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "longhorn-manager",
+     "image": "longhornio/longhorn-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 35,
+     "memory": 119418419,
+     "cpuRequest": 60,
+     "memoryRequest": 136314880
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-manager-4ktkn",
+   "app": "longhorn-manager",
+   "node": "pi-04",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-manager:v1.10.0",
+   "cpu": 41,
+   "memory": 138153029,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "longhorn-manager",
+     "image": "longhornio/longhorn-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 41,
+     "memory": 138153029,
+     "cpuRequest": 60,
+     "memoryRequest": 136314880
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "instance-manager-6g2j2",
+   "app": "instance-manager",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-instance-manager:v1.10.0",
+   "cpu": 63,
+   "memory": 191210276,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "instance-manager",
+     "image": "longhornio/longhorn-instance-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 63,
+     "memory": 191210276,
+     "cpuRequest": 90,
+     "memoryRequest": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "instance-manager-2pb8g",
+   "app": "instance-manager",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-instance-manager:v1.10.0",
+   "cpu": 67,
+   "memory": 207378721,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "instance-manager",
+     "image": "longhornio/longhorn-instance-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 67,
+     "memory": 207378721,
+     "cpuRequest": 90,
+     "memoryRequest": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "instance-manager-qb8bc",
+   "app": "instance-manager",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-instance-manager:v1.10.0",
+   "cpu": 59,
+   "memory": 204227273,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "instance-manager",
+     "image": "longhornio/longhorn-instance-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 59,
+     "memory": 204227273,
+     "cpuRequest": 90,
+     "memoryRequest": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "instance-manager-55fll",
+   "app": "instance-manager",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-instance-manager:v1.10.0",
+   "cpu": 49,
+   "memory": 186635261,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "instance-manager",
+     "image": "longhornio/longhorn-instance-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 49,
+     "memory": 186635261,
+     "cpuRequest": 90,
+     "memoryRequest": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "instance-manager-97qtl",
+   "app": "instance-manager",
+   "node": "pi-04",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-instance-manager:v1.10.0",
+   "cpu": 49,
+   "memory": 166287916,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "instance-manager",
+     "image": "longhornio/longhorn-instance-manager:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 49,
+     "memory": 166287916,
+     "cpuRequest": 90,
+     "memoryRequest": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-ui-s2h6mg52d-zn8xx",
+   "app": "longhorn-ui",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/longhorn-ui:v1.10.0",
+   "cpu": 1,
+   "memory": 13990406,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "longhorn-ui",
+     "image": "longhornio/longhorn-ui:v1.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 13990406,
+     "cpuRequest": 1,
+     "memoryRequest": 12582912,
+     "memoryLimit": 25165824
+    }
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "csi-provisioner-lmwc8ct7c-v9pkf",
+   "app": "csi-provisioner",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "longhornio/csi-provisioner:v5.3.0",
+   "cpu": 1,
+   "memory": 22751856,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "csi-provisioner",
+     "image": "longhornio/csi-provisioner:v5.3.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 22751856,
+     "cpuRequest": 3,
+     "memoryRequest": 23068672,
+     "memoryLimit": 46137344
+    }
+   ]
+  },
+  {
+   "namespace": "cnpg-system",
+   "name": "cloudnative-pg-6fdzsn2tl-r4kgz",
+   "app": "cloudnative-pg",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/cloudnative-pg/cloudnative-pg:1.27.1",
+   "cpu": 4,
+   "memory": 45978526,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "cloudnative-pg",
+     "image": "ghcr.io/cloudnative-pg/cloudnative-pg:1.27.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 45978526,
+     "cpuRequest": 7,
+     "memoryRequest": 52428800,
+     "memoryLimit": 104857600
+    }
+   ]
+  },
+  {
+   "namespace": "pocket-id",
+   "name": "pocket-id-bh5txqlqc-ljnk4",
+   "app": "pocket-id",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/pocket-id/pocket-id:v1.13.1",
+   "cpu": 2,
+   "memory": 43066686,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "pocket-id",
+     "image": "ghcr.io/pocket-id/pocket-id:v1.13.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 2,
+     "memory": 43066686,
+     "cpuRequest": 3,
+     "memoryRequest": 41943040,
+     "memoryLimit": 83886080
+    }
+   ]
+  },
+  {
+   "namespace": "pocket-id-operator",
+   "name": "pocket-id-operator-slc8s9xbj-lqvn9",
+   "app": "pocket-id-operator",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/aclerici38/pocket-id-operator:v0.16.3",
+   "cpu": 1,
+   "memory": 31027154,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "pocket-id-operator",
+     "image": "ghcr.io/aclerici38/pocket-id-operator:v0.16.3",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 31027154,
+     "cpuRequest": 3,
+     "memoryRequest": 31457280,
+     "memoryLimit": 62914560
+    }
+   ]
+  },
+  {
+   "namespace": "oauth2-proxy",
+   "name": "oauth2-proxy-jh99qvvf5-nwrf7",
+   "app": "oauth2-proxy",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/oauth2-proxy/oauth2-proxy:v7.12.0",
+   "cpu": 1,
+   "memory": 25936555,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "oauth2-proxy",
+     "image": "quay.io/oauth2-proxy/oauth2-proxy:v7.12.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 25936555,
+     "cpuRequest": 3,
+     "memoryRequest": 23068672,
+     "memoryLimit": 46137344
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "prometheus-0",
+   "app": "prometheus",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "2/2",
+   "restarts": 0,
+   "image": "quay.io/prometheus/prometheus:v3.7.2",
+   "cpu": 171,
+   "memory": 949030983,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "prometheus",
+     "image": "quay.io/prometheus/prometheus:v3.7.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 170,
+     "memory": 853307705,
+     "cpuRequest": 270,
+     "memoryRequest": 943718400,
+     "memoryLimit": 1887436800
+    },
+    {
+     "name": "config-reloader",
+     "image": "quay.io/prometheus-operator/prometheus-config-reloader:v0.86.1",
+     "sidecar": true,
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 95723278,
+     "cpuRequest": 2,
+     "memoryRequest": 94371840,
+     "memoryLimit": 283115520
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "alertmanager-0",
+   "app": "alertmanager",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "2/2",
+   "restarts": 0,
+   "image": "quay.io/prometheus/alertmanager:v0.28.1",
+   "cpu": 4,
+   "memory": 34912649,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "alertmanager",
+     "image": "quay.io/prometheus/alertmanager:v0.28.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 3,
+     "memory": 31804458,
+     "cpuRequest": 4,
+     "memoryRequest": 31457280,
+     "memoryLimit": 62914560
+    },
+    {
+     "name": "config-reloader",
+     "image": "quay.io/prometheus-operator/prometheus-config-reloader:v0.86.1",
+     "sidecar": true,
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 3108191,
+     "cpuRequest": 2,
+     "memoryRequest": 3145728,
+     "memoryLimit": 9437184
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "grafana-cvtvg7www-qdtzp",
+   "app": "grafana",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "3/3",
+   "restarts": 0,
+   "image": "docker.io/grafana/grafana:12.2.1",
+   "cpu": 15,
+   "memory": 163649513,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "grafana",
+     "image": "docker.io/grafana/grafana:12.2.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 12,
+     "memory": 121540519,
+     "cpuRequest": 18,
+     "memoryRequest": 167772160,
+     "memoryLimit": 335544320
+    },
+    {
+     "name": "grafana-sc-dashboard",
+     "image": "quay.io/kiwigrid/k8s-sidecar:1.30.10",
+     "sidecar": true,
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 2,
+     "memory": 21422886,
+     "cpuRequest": 4,
+     "memoryRequest": 20971520,
+     "memoryLimit": 62914560
+    },
+    {
+     "name": "grafana-sc-datasources",
+     "image": "quay.io/kiwigrid/k8s-sidecar:1.30.10",
+     "sidecar": true,
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 20686108,
+     "cpuRequest": 2,
+     "memoryRequest": 20971520,
+     "memoryLimit": 62914560
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "kube-state-metrics-6xdtf22sc-tpv2c",
+   "app": "kube-state-metrics",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0",
+   "cpu": 4,
+   "memory": 46950005,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "kube-state-metrics",
+     "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 46950005,
+     "cpuRequest": 6,
+     "memoryRequest": 41943040,
+     "memoryLimit": 83886080
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "kps-operator-5rq8cck49-g2hnq",
+   "app": "kps-operator",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/prometheus-operator/prometheus-operator:v0.86.1",
+   "cpu": 4,
+   "memory": 47663816,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "kps-operator",
+     "image": "quay.io/prometheus-operator/prometheus-operator:v0.86.1",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 47663816,
+     "cpuRequest": 6,
+     "memoryRequest": 47185920,
+     "memoryLimit": 94371840
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "node-exporter-78zmr",
+   "app": "node-exporter",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/prometheus/node-exporter:v1.10.2",
+   "cpu": 6,
+   "memory": 20494330,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "node-exporter",
+     "image": "quay.io/prometheus/node-exporter:v1.10.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 6,
+     "memory": 20494330,
+     "cpuRequest": 9,
+     "memoryRequest": 18874368
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "node-exporter-hn5jw",
+   "app": "node-exporter",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/prometheus/node-exporter:v1.10.2",
+   "cpu": 6,
+   "memory": 19929844,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "node-exporter",
+     "image": "quay.io/prometheus/node-exporter:v1.10.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 6,
+     "memory": 19929844,
+     "cpuRequest": 9,
+     "memoryRequest": 18874368
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "node-exporter-r47f4",
+   "app": "node-exporter",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/prometheus/node-exporter:v1.10.2",
+   "cpu": 5,
+   "memory": 19328487,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "node-exporter",
+     "image": "quay.io/prometheus/node-exporter:v1.10.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 5,
+     "memory": 19328487,
+     "cpuRequest": 9,
+     "memoryRequest": 18874368
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "node-exporter-88k4s",
+   "app": "node-exporter",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/prometheus/node-exporter:v1.10.2",
+   "cpu": 6,
+   "memory": 18609315,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "node-exporter",
+     "image": "quay.io/prometheus/node-exporter:v1.10.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 6,
+     "memory": 18609315,
+     "cpuRequest": 9,
+     "memoryRequest": 18874368
+    }
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "node-exporter-p6k72",
+   "app": "node-exporter",
+   "node": "pi-04",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "quay.io/prometheus/node-exporter:v1.10.2",
+   "cpu": 4,
+   "memory": 17511680,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "node-exporter",
+     "image": "quay.io/prometheus/node-exporter:v1.10.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 4,
+     "memory": 17511680,
+     "cpuRequest": 9,
+     "memoryRequest": 18874368
+    }
+   ]
+  },
+  {
+   "namespace": "kured",
+   "name": "kured-vc5qs",
+   "app": "kured",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/kubereboot/kured:1.20.0",
+   "cpu": 1,
+   "memory": 12759642,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "kured",
+     "image": "ghcr.io/kubereboot/kured:1.20.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 12759642,
+     "cpuRequest": 1,
+     "memoryRequest": 12582912
+    }
+   ]
+  },
+  {
+   "namespace": "kured",
+   "name": "kured-rldg9",
+   "app": "kured",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/kubereboot/kured:1.20.0",
+   "cpu": 0,
+   "memory": 13270594,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "kured",
+     "image": "ghcr.io/kubereboot/kured:1.20.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 13270594,
+     "cpuRequest": 1,
+     "memoryRequest": 12582912
+    }
+   ]
+  },
+  {
+   "namespace": "kured",
+   "name": "kured-h79j5",
+   "app": "kured",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/kubereboot/kured:1.20.0",
+   "cpu": 0,
+   "memory": 12781109,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "kured",
+     "image": "ghcr.io/kubereboot/kured:1.20.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 12781109,
+     "cpuRequest": 1,
+     "memoryRequest": 12582912
+    }
+   ]
+  },
+  {
+   "namespace": "kured",
+   "name": "kured-msbf2",
+   "app": "kured",
+   "node": "nuc-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/kubereboot/kured:1.20.0",
+   "cpu": 1,
+   "memory": 12712420,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "kured",
+     "image": "ghcr.io/kubereboot/kured:1.20.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 1,
+     "memory": 12712420,
+     "cpuRequest": 1,
+     "memoryRequest": 12582912
+    }
+   ]
+  },
+  {
+   "namespace": "kured",
+   "name": "kured-z4s4d",
+   "app": "kured",
+   "node": "pi-04",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/kubereboot/kured:1.20.0",
+   "cpu": 0,
+   "memory": 12654411,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "perNode": true,
+   "containers": [
+    {
+     "name": "kured",
+     "image": "ghcr.io/kubereboot/kured:1.20.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 0,
+     "memory": 12654411,
+     "cpuRequest": 1,
+     "memoryRequest": 12582912
+    }
+   ]
+  },
+  {
+   "namespace": "blocky-system",
+   "name": "blocky-59gk5wcz4-4htjp",
+   "app": "blocky",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/0xerr0r/blocky:v0.37.0",
+   "cpu": 3,
+   "memory": 42392265,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "blocky",
+     "image": "ghcr.io/0xerr0r/blocky:v0.37.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 3,
+     "memory": 42392265,
+     "cpuRequest": 4,
+     "memoryRequest": 41943040,
+     "memoryLimit": 83886080
+    }
+   ]
+  },
+  {
+   "namespace": "blocky-system",
+   "name": "blocky-59gk5wcz4-dwwft",
+   "app": "blocky",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/0xerr0r/blocky:v0.37.0",
+   "cpu": 2,
+   "memory": 38038582,
+   "created": "2026-11-29T13:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "blocky",
+     "image": "ghcr.io/0xerr0r/blocky:v0.37.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 2,
+     "memory": 38038582,
+     "cpuRequest": 4,
+     "memoryRequest": 41943040,
+     "memoryLimit": 83886080
+    }
+   ]
+  },
+  {
+   "namespace": "dashboard",
+   "name": "dashboard-59cwdmkpp-vf648",
+   "app": "dashboard",
+   "node": "pi-02",
+   "status": "crash",
+   "reason": "CrashLoopBackOff",
+   "ready": "0/1",
+   "restarts": 7,
+   "image": "ghcr.io/gethomepage/homepage:v1.4.0",
+   "cpu": 0,
+   "memory": 0,
+   "created": "2026-11-27T19:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "dashboard",
+     "image": "ghcr.io/gethomepage/homepage:v1.4.0",
+     "ready": false,
+     "restarts": 7,
+     "state": "running",
+     "reason": "CrashLoopBackOff",
+     "cpu": 0,
+     "memory": 0,
+     "cpuRequest": 15,
+     "memoryRequest": 50331648
+    }
+   ]
+  },
+  {
+   "namespace": "minecraft",
+   "name": "minecraft-5rr7mmfbn-zpjn9",
+   "app": "minecraft",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "itzg/minecraft-server:2025.10.0",
+   "cpu": 329,
+   "memory": 2821629170,
+   "created": "2026-11-27T19:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "minecraft",
+     "image": "itzg/minecraft-server:2025.10.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 329,
+     "memory": 2821629170,
+     "cpuRequest": 500,
+     "memoryRequest": 2147483648,
+     "memoryLimit": 3221225472
+    }
+   ]
+  },
+  {
+   "namespace": "web",
+   "name": "podinfo-wn289sqlb-tftx6",
+   "app": "podinfo",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "podinfo:6.9.2",
+   "cpu": 9,
+   "memory": 34544268,
+   "created": "2026-11-27T19:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "podinfo",
+     "image": "podinfo:6.9.2",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 9,
+     "memory": 34544268,
+     "cpuRequest": 15,
+     "memoryRequest": 50331648
+    }
+   ]
+  },
+  {
+   "namespace": "reader",
+   "name": "reader-qndbvrtsw-876jk",
+   "app": "reader",
+   "node": "pi-02",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/miniflux/miniflux:2.2.12",
+   "cpu": 13,
+   "memory": 45646298,
+   "created": "2026-11-27T19:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "reader",
+     "image": "ghcr.io/miniflux/miniflux:2.2.12",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 13,
+     "memory": 45646298,
+     "cpuRequest": 20,
+     "memoryRequest": 67108864,
+     "memoryLimit": 268435456
+    }
+   ]
+  },
+  {
+   "namespace": "reader",
+   "name": "reader-postgres-1",
+   "app": "reader-postgres",
+   "node": "pi-01",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "ghcr.io/cloudnative-pg/postgresql:17.6",
+   "cpu": 9,
+   "memory": 93154395,
+   "created": "2026-11-27T19:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "reader-postgres",
+     "image": "ghcr.io/cloudnative-pg/postgresql:17.6",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 9,
+     "memory": 93154395,
+     "cpuRequest": 18,
+     "memoryRequest": 94371840,
+     "memoryLimit": 188743680
+    }
+   ]
+  },
+  {
+   "namespace": "whoami",
+   "name": "whoami-qdhrhfxtf-8nwr6",
+   "app": "whoami",
+   "node": "pi-03",
+   "status": "running",
+   "ready": "1/1",
+   "restarts": 0,
+   "image": "traefik/whoami:v1.11.0",
+   "cpu": 9,
+   "memory": 37341375,
+   "created": "2026-11-27T19:11:05.56963-08:00",
+   "containers": [
+    {
+     "name": "whoami",
+     "image": "traefik/whoami:v1.11.0",
+     "ready": true,
+     "restarts": 0,
+     "state": "running",
+     "cpu": 9,
+     "memory": 37341375,
+     "cpuRequest": 15,
+     "memoryRequest": 50331648
+    }
+   ]
+  }
+ ],
+ "services": [
+  {
+   "namespace": "kube-system",
+   "name": "traefik",
+   "type": "LoadBalancer",
+   "clusterIP": "10.43.12.88",
+   "addresses": [
+    "192.0.2.200"
+   ],
+   "ports": [
+    {
+     "name": "web",
+     "port": 80,
+     "protocol": "TCP",
+     "nodePort": 31080
+    },
+    {
+     "name": "websecure",
+     "port": 443,
+     "protocol": "TCP",
+     "nodePort": 31443
+    }
+   ],
+   "pods": [
+    "traefik-ghvq9fxqz-ddxrz"
+   ]
+  },
+  {
+   "namespace": "kube-system",
+   "name": "traefik-wan",
+   "type": "LoadBalancer",
+   "clusterIP": "10.43.12.89",
+   "addresses": [
+    "192.0.2.4"
+   ],
+   "ports": [
+    {
+     "name": "web",
+     "port": 80,
+     "protocol": "TCP",
+     "nodePort": 32080
+    },
+    {
+     "name": "websecure",
+     "port": 443,
+     "protocol": "TCP",
+     "nodePort": 32443
+    }
+   ]
+  },
+  {
+   "namespace": "blocky-system",
+   "name": "blocky-lb",
+   "type": "LoadBalancer",
+   "clusterIP": "10.43.20.53",
+   "addresses": [
+    "192.0.2.207"
+   ],
+   "ports": [
+    {
+     "name": "dns",
+     "port": 53,
+     "protocol": "UDP"
+    },
+    {
+     "name": "dns-tcp",
+     "port": 53,
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "blocky-59gk5wcz4-4htjp",
+    "blocky-59gk5wcz4-dwwft"
+   ]
+  },
+  {
+   "namespace": "argocd",
+   "name": "argocd-server",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.7.20",
+   "ports": [
+    {
+     "name": "https",
+     "port": 443,
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "argocd-server-4j95lc6fm-qxn4g"
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "kps-grafana",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.90.4",
+   "ports": [
+    {
+     "name": "http-web",
+     "port": 80,
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "grafana-cvtvg7www-qdtzp"
+   ]
+  },
+  {
+   "namespace": "vault",
+   "name": "vault",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.55.1",
+   "ports": [
+    {
+     "name": "api-port",
+     "port": 8200,
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "vault-0"
+   ]
+  },
+  {
+   "namespace": "dashboard",
+   "name": "dashboard",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.9.240",
+   "ports": [
+    {
+     "name": "http",
+     "port": 80,
+     "target": "http",
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "dashboard-59cwdmkpp-vf648"
+   ]
+  },
+  {
+   "namespace": "minecraft",
+   "name": "minecraft",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.248.219",
+   "ports": [
+    {
+     "name": "http",
+     "port": 80,
+     "target": "http",
+     "protocol": "TCP"
+    },
+    {
+     "name": "java",
+     "port": 25565,
+     "target": "java",
+     "protocol": "TCP"
+    },
+    {
+     "name": "bedrock",
+     "port": 19132,
+     "target": "bedrock",
+     "protocol": "UDP"
+    }
+   ],
+   "pods": [
+    "minecraft-5rr7mmfbn-zpjn9"
+   ]
+  },
+  {
+   "namespace": "minecraft",
+   "name": "minecraft-lb",
+   "type": "LoadBalancer",
+   "clusterIP": "10.43.248.219",
+   "addresses": [
+    "192.0.2.210"
+   ],
+   "requested": "192.0.2.210",
+   "ports": [
+    {
+     "name": "java",
+     "port": 25565,
+     "target": "java",
+     "protocol": "TCP",
+     "nodePort": 31036
+    },
+    {
+     "name": "bedrock",
+     "port": 19132,
+     "target": "bedrock",
+     "protocol": "UDP",
+     "nodePort": 30549
+    }
+   ],
+   "pods": [
+    "minecraft-5rr7mmfbn-zpjn9"
+   ]
+  },
+  {
+   "namespace": "web",
+   "name": "podinfo",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.212.179",
+   "ports": [
+    {
+     "name": "http",
+     "port": 80,
+     "target": "http",
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "podinfo-wn289sqlb-tftx6"
+   ]
+  },
+  {
+   "namespace": "reader",
+   "name": "reader",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.50.179",
+   "ports": [
+    {
+     "name": "http",
+     "port": 80,
+     "target": "http",
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "reader-qndbvrtsw-876jk"
+   ]
+  },
+  {
+   "namespace": "whoami",
+   "name": "whoami",
+   "type": "ClusterIP",
+   "clusterIP": "10.43.182.13",
+   "ports": [
+    {
+     "name": "http",
+     "port": 80,
+     "target": "http",
+     "protocol": "TCP"
+    }
+   ],
+   "pods": [
+    "whoami-qdhrhfxtf-8nwr6"
+   ]
+  }
+ ],
+ "ingresses": [
+  {
+   "namespace": "argocd",
+   "name": "argocd-server",
+   "hosts": [
+    "argocd.example.com"
+   ],
+   "tls": true,
+   "lan": false,
+   "sso": false,
+   "backends": [
+    "argocd-server"
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "kps-grafana",
+   "hosts": [
+    "grafana.example.com"
+   ],
+   "tls": true,
+   "lan": false,
+   "sso": false,
+   "backends": [
+    "kps-grafana"
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "kps-prometheus",
+   "hosts": [
+    "prometheus.example.com"
+   ],
+   "tls": true,
+   "lan": true,
+   "sso": true,
+   "backends": [
+    "kps-prometheus"
+   ]
+  },
+  {
+   "namespace": "monitoring",
+   "name": "kps-alertmanager",
+   "hosts": [
+    "alertmanager.example.com"
+   ],
+   "tls": true,
+   "lan": true,
+   "sso": true,
+   "backends": [
+    "kps-alertmanager"
+   ]
+  },
+  {
+   "namespace": "longhorn-system",
+   "name": "longhorn-ing-traefik",
+   "hosts": [
+    "longhorn.example.com"
+   ],
+   "tls": true,
+   "lan": true,
+   "sso": true,
+   "backends": [
+    "longhorn-ing-traefik"
+   ]
+  },
+  {
+   "namespace": "vault",
+   "name": "vault",
+   "hosts": [
+    "vault.example.com"
+   ],
+   "tls": true,
+   "lan": true,
+   "sso": false,
+   "backends": [
+    "vault"
+   ]
+  },
+  {
+   "namespace": "pocket-id",
+   "name": "pocket-id",
+   "hosts": [
+    "pocket-id.example.com"
+   ],
+   "tls": true,
+   "lan": false,
+   "sso": false,
+   "backends": [
+    "pocket-id"
+   ]
+  },
+  {
+   "namespace": "dashboard",
+   "name": "dashboard",
+   "hosts": [
+    "dashboard.example.com"
+   ],
+   "tls": true,
+   "lan": true,
+   "sso": true,
+   "backends": [
+    "dashboard"
+   ]
+  },
+  {
+   "namespace": "reader",
+   "name": "reader",
+   "hosts": [
+    "reader.example.com"
+   ],
+   "tls": true,
+   "lan": false,
+   "sso": false,
+   "backends": [
+    "reader"
+   ]
+  },
+  {
+   "namespace": "whoami",
+   "name": "whoami",
+   "hosts": [
+    "whoami.example.com"
+   ],
+   "tls": true,
+   "lan": false,
+   "sso": false,
+   "backends": [
+    "whoami"
+   ]
+  }
+ ],
+ "volumes": [
+  {
+   "namespace": "monitoring",
+   "name": "prometheus-kps-prometheus-db-prometheus-0",
+   "size": "20Gi",
+   "storageClass": "longhorn-single",
+   "phase": "Bound"
+  },
+  {
+   "namespace": "monitoring",
+   "name": "alertmanager-kps-alertmanager-db-alertmanager-0",
+   "size": "1Gi",
+   "storageClass": "longhorn-single",
+   "phase": "Bound"
+  },
+  {
+   "namespace": "vault",
+   "name": "vault-raft-vault-0",
+   "size": "5Gi",
+   "storageClass": "longhorn",
+   "phase": "Bound"
+  },
+  {
+   "namespace": "pocket-id",
+   "name": "pocket-id-data",
+   "size": "1Gi",
+   "storageClass": "longhorn",
+   "phase": "Bound"
+  },
+  {
+   "namespace": "minecraft",
+   "name": "minecraft-data",
+   "size": "10Gi",
+   "storageClass": "longhorn",
+   "phase": "Bound"
+  },
+  {
+   "namespace": "reader",
+   "name": "reader-postgres-1",
+   "size": "2Gi",
+   "storageClass": "longhorn",
+   "phase": "Bound"
+  }
+ ],
+ "pools": [
+  {
+   "name": "default-pool",
+   "addresses": [
+    "192.0.2.200-192.0.2.249"
+   ],
+   "autoAssign": true
+  }
+ ],
+ "events": [
+  {
+   "time": "2026-11-30T19:10:51.570644-08:00",
+   "type": "Warning",
+   "namespace": "dashboard",
+   "object": "Pod/dashboard",
+   "reason": "BackOff",
+   "message": "Back-off restarting failed container dashboard in pod dashboard",
+   "count": 7
+  },
+  {
+   "time": "2026-11-30T19:09:05.570644-08:00",
+   "type": "Normal",
+   "namespace": "argocd",
+   "object": "Application/kube-prometheus-stack",
+   "reason": "ResourceUpdated",
+   "message": "Updated health status: Progressing -> Healthy",
+   "count": 1
+  },
+  {
+   "time": "2026-11-30T19:05:05.570644-08:00",
+   "type": "Normal",
+   "namespace": "longhorn-system",
+   "object": "Volume/pvc-reader-postgres-1",
+   "reason": "Backup",
+   "message": "Snapshot backup completed to s3://example-backups",
+   "count": 1
+  },
+  {
+   "time": "2026-11-30T19:00:05.570644-08:00",
+   "type": "Normal",
+   "namespace": "cert-manager",
+   "object": "Certificate/grafana-tls",
+   "reason": "Issuing",
+   "message": "The certificate has been successfully issued",
+   "count": 1
+  },
+  {
+   "time": "2026-11-30T18:48:05.570644-08:00",
+   "type": "Normal",
+   "namespace": "kured",
+   "object": "Node/pi-02",
+   "reason": "Reboot",
+   "message": "Node pi-02 rebooted after kernel update, uncordoned",
+   "count": 1
+  },
+  {
+   "time": "2026-11-30T18:30:05.570644-08:00",
+   "type": "Normal",
+   "namespace": "reader",
+   "object": "Cluster/reader-postgres",
+   "reason": "WALArchive",
+   "message": "WAL archiving working, last archived 000000010000000000000042",
+   "count": 3
+  }
+ ],
+ "router": {
+  "name": "gateway",
+  "address": "https://192.0.2.1",
+  "version": "9.4.19",
+  "ready": true,
+  "forwards": [
+   {
+    "id": "bastion-ssh",
+    "namespace": "router",
+    "name": "SSH to the bastion",
+    "protocol": "tcp",
+    "wanPort": "2222",
+    "forwardIP": "192.0.2.11",
+    "forwardPort": "22",
+    "enabled": true,
+    "ready": true
+   },
+   {
+    "id": "cluster-http",
+    "namespace": "router",
+    "name": "Cluster HTTP",
+    "protocol": "tcp",
+    "wanPort": "80",
+    "forwardIP": "192.0.2.4",
+    "enabled": true,
+    "ready": true
+   },
+   {
+    "id": "cluster-https",
+    "namespace": "router",
+    "name": "Cluster HTTPS",
+    "protocol": "tcp",
+    "wanPort": "443",
+    "forwardIP": "192.0.2.4",
+    "enabled": true,
+    "ready": true
+   },
+   {
+    "id": "minecraft-java",
+    "namespace": "router",
+    "name": "minecraft java",
+    "protocol": "tcp",
+    "wanPort": "25565",
+    "forwardIP": "192.0.2.210",
+    "enabled": true,
+    "ready": true
+   }
+  ],
+  "template": {
+   "apiVersion": "router.example.com/v1alpha1",
+   "kind": "PortForward",
+   "namespace": "router",
+   "spec": {
+    "controllerRef": {
+     "name": "gateway"
+    },
+    "mode": "Manage",
+    "source": "any",
+    "wanInterface": "wan"
+   }
+  },
+  "firewall": {
+   "zones": [
+    {
+     "id": "servers",
+     "name": "Servers",
+     "networks": [
+      "Servers"
+     ],
+     "ready": true
+    },
+    {
+     "id": "iot",
+     "name": "IoT",
+     "networks": [
+      "IoT"
+     ],
+     "ready": true
+    }
+   ],
+   "policies": [
+    {
+     "id": "external-port-forwards",
+     "namespace": "router",
+     "name": "external-port-forwards",
+     "enabled": true,
+     "action": "ALLOW",
+     "protocol": "tcp",
+     "source": {
+      "zone": "External"
+     },
+     "destination": {
+      "zone": "Servers",
+      "ips": [
+       "192.0.2.4",
+       "192.0.2.11"
+      ],
+      "port": "22,80,443"
+     },
+     "mode": "Manage",
+     "ready": true
+    },
+    {
+     "id": "guest-to-printer",
+     "namespace": "router",
+     "name": "guest-to-printer",
+     "enabled": true,
+     "action": "ALLOW",
+     "protocol": "tcp",
+     "source": {
+      "zone": "Hotspot"
+     },
+     "destination": {
+      "zone": "Internal",
+      "ips": [
+       "198.51.100.31"
+      ],
+      "port": "631,9100"
+     },
+     "mode": "Manage",
+     "ready": true
+    },
+    {
+     "id": "internal-to-bastion",
+     "namespace": "router",
+     "name": "internal-to-bastion",
+     "enabled": true,
+     "action": "ALLOW",
+     "protocol": "tcp",
+     "source": {
+      "zone": "Internal"
+     },
+     "destination": {
+      "zone": "Servers",
+      "ips": [
+       "192.0.2.11"
+      ],
+      "port": "22"
+     },
+     "mode": "Manage",
+     "ready": true
+    },
+    {
+     "id": "internal-to-cluster",
+     "namespace": "router",
+     "name": "internal-to-cluster",
+     "enabled": true,
+     "action": "ALLOW",
+     "protocol": "all",
+     "source": {
+      "zone": "Internal"
+     },
+     "destination": {
+      "zone": "Servers",
+      "ips": [
+       "192.0.2.200-192.0.2.249",
+       "192.0.2.4"
+      ]
+     },
+     "mode": "Manage",
+     "ready": true
+    },
+    {
+     "id": "iot-no-internet",
+     "namespace": "router",
+     "name": "iot-no-internet",
+     "enabled": false,
+     "action": "BLOCK",
+     "protocol": "all",
+     "source": {
+      "zone": "IoT"
+     },
+     "destination": {
+      "zone": "External"
+     },
+     "mode": "Manage",
+     "ready": true
+    },
+    {
+     "id": "iot-to-home-assistant",
+     "namespace": "router",
+     "name": "iot-to-home-assistant",
+     "enabled": true,
+     "action": "ALLOW",
+     "protocol": "tcp",
+     "source": {
+      "zone": "IoT"
+     },
+     "destination": {
+      "zone": "Servers",
+      "ips": [
+       "192.0.2.210"
+      ],
+      "port": "8123"
+     },
+     "mode": "Manage",
+     "ready": true
+    },
+    {
+     "id": "servers-to-internal",
+     "namespace": "router",
+     "name": "servers-to-internal",
+     "enabled": true,
+     "action": "ALLOW",
+     "protocol": "all",
+     "source": {
+      "zone": "Servers"
+     },
+     "destination": {
+      "zone": "Internal"
+     },
+     "mode": "Manage",
+     "ready": true
+    }
+   ],
+   "networks": [
+    {
+     "id": "default",
+     "name": "Default",
+     "subnet": "198.51.100.1/24",
+     "purpose": "corporate"
+    },
+    {
+     "id": "servers",
+     "name": "Servers",
+     "subnet": "192.0.2.1/24",
+     "vlan": 4,
+     "purpose": "corporate"
+    },
+    {
+     "id": "iot",
+     "name": "IoT",
+     "subnet": "203.0.113.1/25",
+     "vlan": 20,
+     "purpose": "corporate"
+    },
+    {
+     "id": "guest",
+     "name": "Guest",
+     "subnet": "203.0.113.129/25",
+     "vlan": 30,
+     "purpose": "guest"
+    }
+   ],
+   "template": {
+    "apiVersion": "router.example.com/v1alpha1",
+    "kind": "FirewallPolicy",
+    "namespace": "router",
+    "spec": {
+     "controllerRef": {
+      "name": "gateway"
+     },
+     "deletionPolicy": "Orphan",
+     "mode": "Manage"
+    }
+   }
+  }
+ },
+ "traffic": {
+  "rps": 30.54,
+  "services": [
+   {
+    "namespace": "argocd",
+    "service": "argocd-server",
+    "rps": 7.56
+   },
+   {
+    "namespace": "monitoring",
+    "service": "kps-grafana",
+    "rps": 6.79
+   },
+   {
+    "namespace": "monitoring",
+    "service": "kps-prometheus",
+    "rps": 0.32
+   },
+   {
+    "namespace": "monitoring",
+    "service": "kps-alertmanager",
+    "rps": 0.41
+   },
+   {
+    "namespace": "longhorn-system",
+    "service": "longhorn-ing-traefik",
+    "rps": 1.69
+   },
+   {
+    "namespace": "vault",
+    "service": "vault",
+    "rps": 0.66
+   },
+   {
+    "namespace": "pocket-id",
+    "service": "pocket-id",
+    "rps": 4.19
+   },
+   {
+    "namespace": "dashboard",
+    "service": "dashboard",
+    "rps": 1.57
+   },
+   {
+    "namespace": "reader",
+    "service": "reader",
+    "rps": 5.92
+   },
+   {
+    "namespace": "whoami",
+    "service": "whoami",
+    "rps": 1.43
+   }
+  ]
+ }
+}

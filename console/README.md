@@ -25,10 +25,29 @@ changes), `BALSA_DOMAIN`, `BALSA_REPO_BRANCH`, `BALSA_APPS_PATH`.
 For frontend work, run the server (`go run . --demo`) and `npm run dev` in
 `web/`: Vite proxies `/api` to it.
 
+## Tests
+
+```sh
+go test ./...                   # the server (needs web/dist; any index.html will do)
+cd web
+npm test                        # unit tests: src/**/*.test.ts, vitest
+npm run coverage                # the same, with coverage
+npx playwright install chromium # once
+npm run e2e                     # end to end: e2e/, Playwright, against the demo
+```
+
+The end-to-end suite builds the frontend and the server into `web/e2e/.bin`,
+then starts a demo server of its own for every test, so tests run in parallel
+and never see each other's changes. Its proposals merge themselves in 1.5
+seconds instead of 45 (`BALSA_DEMO_MERGE_IN`), and `BALSA_DEMO_READONLY=true`
+makes it read-only. CI runs the three suites side by side, the end-to-end one
+in four shards.
+
 ## API
 
 | | |
 |---|---|
 | `GET /api/snapshot` | nodes, Applications, pods, services, ingresses, volumes, MetalLB pools, events, usage |
 | `GET /api/repo` | the app files and the console's open pull requests |
-| `POST /api/proposals` | `{title, body, changes: [{path, content} or {path, delete: true}]}`: one commit on a new branch, and a pull request. Only `<appsPath>/<name>.yaml`. Needs the `X-Balsa-Console: 1` header. |
+| `POST /api/proposals` | `{title, body, changes: [{path, content} or {path, delete: true}]}`: one commit on a new branch, and a pull request. Only `<appsPath>/<name>.yaml`, the router's `portforward-<name>.yaml` and `firewall-<name>.yaml` (one object each), and Blocky's values file (`rules.go`). Needs the `X-Balsa-Console: 1` header. |
+| `GET /api/dns?name=a&name=b` | each name as the LAN's DNS (Blocky) and a public resolver answer it, up to 100 at once (`dns.go`) |

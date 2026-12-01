@@ -26,10 +26,27 @@ that stays GitOps. Optional (`enabled: false` by default).
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
   file.
-- **Forge**: provision or reconfigure a tenant app (image, replicas, host,
-  LAN-only, sign-in, extra ports, a MetalLB LoadBalancer with a free address
-  picked from the pool, Postgres, volumes, environment, secrets, resources),
-  with a live blueprint of what it will create and the YAML diff.
+- **Forge**: provision or reconfigure a tenant app by putting it together on
+  a grid. Drag an App onto it (or start from a preset), then drag
+  components from the palette onto what they belong to: a website, and a
+  sign-in on the website; ports, and a MetalLB load balancer that ports go
+  on (a free address picked from the pool); a router forward on a
+  load-balanced port; Postgres, volumes, variables, secrets, a health check,
+  resources. While you drag, only the components that can take it light up.
+  The **+** on each component lists what it can take, and clicking a palette
+  item adds it where it fits. Each new component asks for its settings;
+  click one to change or remove it. A blueprint, the YAML and the diff are
+  a click away. See [the forge](#the-forge).
+- **DNS** (with the [blocky](../blocky/) component): the LAN's DNS. Local
+  records, each with what Blocky answers right now and what the internet
+  does; split horizon for every hostname the cluster serves (answer the LAN
+  with the ingress's own address, spot LAN-only names that public DNS still
+  publishes); and conditional forwarding. See [DNS](#dns).
+- **Firewall** (if an operator keeps the router's firewall in the cluster):
+  zones and their networks, a matrix of which zone reaches which, the
+  policies behind each cell, a check for one connection ("can this laptop
+  reach the bastion on 22?"), and policies of the console's own. See
+  [the firewall](#the-firewall).
 - **Staged**: the pull requests it opened.
 
 It never changes the cluster itself: its RBAC is read-only and excludes
@@ -155,7 +172,47 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_ROUTER_FORWARDS` | none | the router's port forwards, as `group/version/resource` (see [the router](#the-router)) |
 | `BALSA_ROUTER` | none | the router itself, the same way |
 | `BALSA_ROUTER_FORWARDS_PATH` | none | a folder in the config repo for the port forwards the console writes (see [the router](#the-router)) |
+| `BALSA_ROUTER_POLICIES` | none | the router's firewall policies, as `group/version/resource` (see [the firewall](#the-firewall)) |
+| `BALSA_ROUTER_ZONES`, `BALSA_ROUTER_NETWORKS` | none | its zones and networks, the same way |
+| `BALSA_DNS_SERVER` | Blocky's Service, with the blocky component | the LAN's DNS server, `host:port`, for live answers (see [DNS](#dns)) |
+| `BALSA_DNS_PUBLIC` | `1.1.1.1` | a public resolver, for what the internet sees; `none` not to ask |
+| `BALSA_DNS_FILE` | `<config.path>/blocky/values.yaml`, with the blocky component | Blocky's values file in the config repo, which the DNS page edits |
 | `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
+
+## The forge
+
+![The forge](screenshots/forge.png)
+
+An app file is one app, so the grid holds one App, and everything else
+hangs off it or off a component that makes sense to carry it:
+
+| Component | Goes on | How many | In the app file |
+|---|---|---|---|
+| App | the empty grid | one | `name`, `image`, `port`, `replicas` |
+| Website | App | one | `host` or `hostname`, `exposure` |
+| Sign-in | Website | one | `sso`, `oidc` |
+| Port | App, or Load balancer (then it's on it) | any | `ports` (`loadBalancer.ports`) |
+| Load balancer | App | one | `loadBalancer` |
+| Internet forward | a Port on the load balancer | one each | a router port forward file (see [the router](#port-forwards-from-the-console)) |
+| Postgres | App | one | `database` |
+| Volume | App | any | `volumes` |
+| Variables | App | one, holding them all | `env` |
+| Secret | App | any | `secretEnv` |
+| Health check | App | one | `health.path` |
+| Resources | App | one | `resources` |
+
+Ways to add one: drag it from the palette onto a component that lights
+up; click **+** on a component and pick from what it takes (the rest are
+listed, greyed, with why not); or click it in the palette, which adds it
+where it fits, or lights up the places it could go if there are several.
+Every new component opens a prompt for its settings, and is added only when
+you confirm it. Click a component to change it, or remove it and what
+hangs off it. A badge on a component counts what's wrong with it.
+
+The tree is drawn from the file, so editing an existing app shows what it
+has, and changes only what you change: comments and keys the forge doesn't
+know about are kept. "Edit raw YAML", in the YAML view, is there for the
+rest.
 
 ## The router
 
@@ -202,6 +259,73 @@ interface, ...) are copied from an existing forward, so there must be one. If
 the objects have a `deletionPolicy`, the console's are `Delete`: removing
 the file closes the port. The console can't write anything else in that
 folder, and it never touches forwards kept in other files.
+
+### The firewall
+
+![The firewall](screenshots/firewall.png)
+
+If the same operator keeps the router's zone-based firewall in the cluster
+(unifi-operator's `FirewallPolicy`, `FirewallZone` and `Network`, say), point
+the console at them and let it read them:
+
+```yaml
+            BALSA_ROUTER_POLICIES: example.com/v1alpha1/firewallpolicies
+            BALSA_ROUTER_ZONES: example.com/v1alpha1/firewallzones        # optional
+            BALSA_ROUTER_NETWORKS: example.com/v1alpha1/networks          # optional
+```
+
+A policy should have `spec.action` (`ALLOW`, `BLOCK`, `REJECT`),
+`spec.protocol`, `spec.enabled`, `spec.source` and `spec.destination` (each a
+`zone`, and optionally `ips`, `port`, `invertIPs`, `invertPorts`), and a
+`Ready` condition. A zone has `spec.name` and `spec.networks` (network names);
+a network has `spec.name`, `spec.subnet` and `spec.vlan`. Networks place an
+address in its zone, for the connection check.
+
+The Firewall page shows a matrix of zones, from each row to each column: the
+policies there (allow in green, block in red), or, where there are none,
+UniFi's built-in rule as far as it's well known (custom zones are cut off from
+the other internal zones, the internet can't start connections inward,
+internal zones reach the internet). Those defaults aren't objects the operator
+reads, so they're marked `≈`.
+
+With `BALSA_ROUTER_FORWARDS_PATH` set, it adds policies too, by pull request,
+in the same folder as the forwards: `<folder>/firewall-<name>.yaml`, one
+object each. As with forwards, the settings other than the rule itself (the
+controller, the mode) are copied from an existing policy, so there must be
+one, and the console's are `deletionPolicy: Delete`. It turns its own
+policies on and off, changes and removes them; policies kept in other files
+are shown, never touched. UniFi numbers custom policies in the order they're
+created and its API can't reorder them, so when an ALLOW and a BLOCK both
+match a connection, the check says so rather than guessing.
+
+## DNS
+
+![DNS](screenshots/dns.png)
+
+With the [blocky](../blocky/) component enabled, the console gets a DNS page.
+It asks Blocky (its Service, `BALSA_DNS_SERVER`) how each name resolves, and
+a public resolver (`BALSA_DNS_PUBLIC`) how the internet sees it.
+
+When the console's repo is the config repo (the default), it also edits
+Blocky's values file there, `<config.path>/blocky/values.yaml` (or the first
+of `components.blocky.apps.blocky.valueFiles`), by pull request, keeping
+comments and anything it doesn't know:
+
+- **Local records**, `config.customDNS.mapping`: a name (and its
+  subdomains) to addresses or `CNAME(name)`. Each shows whether Blocky
+  answers with it yet.
+- **Split horizon**: every hostname the cluster serves, with what the LAN
+  and the internet get. One click answers a name on the LAN with the
+  ingress's LAN address, so LAN traffic stays inside rather than going out
+  to the router and back, and a LAN-only name needn't be in public DNS. A
+  LAN-only name that public DNS still publishes with a private address is
+  flagged.
+- **Conditional forwarding**, `config.conditional.mapping`: domains (and
+  reverse zones) answered by another resolver, usually the router.
+
+Edits collect into one pull request. Records set elsewhere (inline in the
+cluster config) aren't seen; keep them in the values file. Upstreams,
+blocklists and client groups are shown, and edited in the file itself.
 
 ## Notes
 

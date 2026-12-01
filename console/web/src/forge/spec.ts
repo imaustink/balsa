@@ -1,6 +1,7 @@
 import { Document, isMap, parseDocument, type YAMLMap } from 'yaml'
 import type { Pool, Service } from '../lib/api'
 import { isIPv4, poolAddresses, usedAddresses } from '../lib/ip'
+import { styleOf } from '../lib/yaml'
 
 // The form's view of a tenant app file (charts/app/values.yaml). Keys the form
 // doesn't know about are left alone in the file.
@@ -163,14 +164,13 @@ export function render(sp: Spec, base?: string): string {
     return doc.toString(OUT)
   }
   const doc = parseDocument(base)
-  if (!isMap(doc.contents)) return new Document(stripUndefined(want)).toString(OUT)
+  // A base that isn't a YAML map (or isn't YAML): the form's file, whole.
+  if (doc.errors.length || !isMap(doc.contents)) return new Document(stripUndefined(want)).toString(OUT)
   // Untouched: the file as it was, byte for byte.
   if (!sync(doc, [], want, OWNED)) return base
   // The yaml library writes every flow collection one way: follow the file's
   // own habit, `{ a: 1 }` or `{a: 1}`.
-  const padded = (base.match(/[[{] \S/g) ?? []).length
-  const tight = (base.match(/[[{][^\s\]}]/g) ?? []).length
-  return doc.toString({ ...OUT, flowCollectionPadding: padded >= tight })
+  return doc.toString(styleOf(base))
 }
 
 const OUT = { lineWidth: 0, flowCollectionPadding: true }
@@ -188,6 +188,9 @@ function setTop(doc: Document, k: string, v: unknown) {
   else map.items.splice(i, 0, pair)
 }
 
+// charts/app's defaults for keys the form always has a value for.
+const CHART_DEFAULTS: Record<string, unknown> = { port: 8080, 'database.size': '5Gi' }
+
 function sync(doc: Document, path: string[], want: Obj, owned: { [k: string]: Owned }): boolean {
   let changed = false
   for (const [k, o] of Object.entries(owned)) {
@@ -195,6 +198,9 @@ function sync(doc: Document, path: string[], want: Obj, owned: { [k: string]: Ow
     const w = want[k]
     const cur = doc.getIn(p, false)
     const curJS = cur === undefined ? undefined : (doc.getIn(p, true) as { toJSON?: () => unknown })?.toJSON?.() ?? cur
+    // A key the file leaves to the chart isn't written just to restate the
+    // chart's default (the form reads a missing port as 8080).
+    if (cur === undefined && !doc.hasIn(p) && p.join('.') in CHART_DEFAULTS && same(w, CHART_DEFAULTS[p.join('.')])) continue
     if (o === true || w === undefined || typeof w !== 'object' || Array.isArray(w)) {
       if (w === undefined) {
         if (doc.hasIn(p)) {

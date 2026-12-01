@@ -1,0 +1,73 @@
+{
+ "apps": [
+  {
+   "name": "dashboard",
+   "path": "apps/dashboard.yaml",
+   "sha": "e6d55e57a86c31da47358a8d68c7811740222f12",
+   "content": "# A LAN-only admin page behind a sign-in.\nname: dashboard\nimage: ghcr.io/gethomepage/homepage:v1.4.0\nport: 3000\nhost: dashboard\nexposure: lan\nsso: proxy\nsecretEnv:\n  - dashboard/config\nenv:\n  HOMEPAGE_ALLOWED_HOSTS: dashboard.example.com\n"
+  },
+  {
+   "name": "minecraft",
+   "path": "apps/minecraft.yaml",
+   "sha": "f1d10edb93d5a74b1a38bd144c3cd17a4ae7ed4d",
+   "content": "# A game server: ports on a LAN address, no website.\nname: minecraft\nimage: itzg/minecraft-server:2025.10.0\nport: 8080\nports:\n  - name: java\n    port: 25565\n  - name: bedrock\n    port: 19132\n    protocol: UDP\nloadBalancer:\n  enabled: true\n  address: 192.0.2.210\nenv:\n  EULA: \"TRUE\"\n  TYPE: PAPER\nvolumes:\n  data:\n    size: 10Gi\n    mountPath: /data\nresources:\n  requests: { cpu: 500m, memory: 2Gi }\n  limits: { memory: 3Gi }\n"
+  },
+  {
+   "name": "podinfo",
+   "path": "apps/podinfo.yaml",
+   "sha": "0015b76e477366ece6deb1cb78ec3ab67743365b",
+   "content": "# Brings its own chart: balsa only adds the Application.\nname: podinfo\nnamespace: web\nchart:\n  repoURL: https://stefanprodan.github.io/podinfo\n  name: podinfo\n  version: 6.9.2\n  values:\n    replicaCount: 2\n"
+  },
+  {
+   "name": "reader",
+   "path": "apps/reader.yaml",
+   "sha": "95f937a54f21a52dc392a631722d4d7979947adb",
+   "content": "# Miniflux, an RSS reader, with a Postgres database and Pocket ID sign-in.\nname: reader\nimage: ghcr.io/miniflux/miniflux:2.2.12\nport: 8080\nhost: reader\nhealth:\n  path: /healthcheck\nenv:\n  RUN_MIGRATIONS: \"1\"\n  BASE_URL: https://reader.example.com\nsso: oidc\noidc:\n  callbackPaths: [/oauth2/oidc/callback]\n  groups: [reader-users]\ndatabase:\n  enabled: true\n  size: 2Gi\nresources:\n  requests: { cpu: 20m, memory: 64Mi }\n  limits: { memory: 256Mi }\n"
+  },
+  {
+   "name": "whoami",
+   "path": "apps/whoami.yaml",
+   "sha": "bf3773d5860d537fc3b434a1cf88fa6959cb06b0",
+   "content": "# The smallest useful app: a public web page at https://whoami.<domain>.\nname: whoami\nimage: traefik/whoami:v1.11.0\nport: 80\nhost: whoami\nhealth:\n  path: /health\n"
+  }
+ ],
+ "proposals": [
+  {
+   "number": 40,
+   "title": "Add uptime-kuma",
+   "url": "https://github.com/example/homelab/pull/40",
+   "branch": "balsa-console/add-uptime-kuma-20261127-210405",
+   "author": "balsa-console",
+   "created": "2026-11-30T05:11:05.56963-08:00",
+   "changes": [
+    {
+     "path": "apps/uptime.yaml",
+     "content": "name: uptime\nimage: louislam/uptime-kuma:1.23.16\nport: 3001\nhost: uptime\nexposure: lan\nsso: proxy\nvolumes:\n  data:\n    size: 1Gi\n    mountPath: /app/data\n"
+    }
+   ],
+   "checks": "success"
+  }
+ ],
+ "forwards": [
+  {
+   "name": "minecraft-java",
+   "path": "router/forwards/portforward-minecraft-java.yaml",
+   "sha": "51e4a8cbc2a06c8c734d5926d2be1816c7aa5459",
+   "content": "# Router port forward, staged by balsa console.\napiVersion: router.example.com/v1alpha1\nkind: PortForward\nmetadata:\n  name: minecraft-java\n  namespace: router\nspec:\n  controllerRef:\n    name: gateway\n  mode: Manage\n  source: any\n  wanInterface: wan\n  name: minecraft java\n  protocol: tcp\n  wanPort: \"25565\"\n  forwardIP: 192.0.2.210\n  enabled: true\n"
+  }
+ ],
+ "policies": [
+  {
+   "name": "guest-to-printer",
+   "path": "router/forwards/firewall-guest-to-printer.yaml",
+   "sha": "cd9911f68c84790766499a6e0090160bdc943893",
+   "content": "# Firewall policy, staged by balsa console.\napiVersion: router.example.com/v1alpha1\nkind: FirewallPolicy\nmetadata:\n  name: guest-to-printer\n  namespace: router\nspec:\n  controllerRef:\n    name: gateway\n  mode: Manage\n  deletionPolicy: Delete\n  name: guest-to-printer\n  action: ALLOW\n  protocol: tcp\n  source:\n    zone: Hotspot\n  destination:\n    zone: Internal\n    ips: [198.51.100.31]\n    port: \"631,9100\"\n  enabled: true\n"
+  }
+ ],
+ "dns": {
+  "name": "values.yaml",
+  "path": "balsa/blocky/values.yaml",
+  "sha": "32d545ab6c200ad121344162277c6d1635bd296f",
+  "content": "# Blocky's config for this cluster, merged over balsa's defaults.\nconfig:\n  # Names the router knows (DHCP hostnames) go to it.\n  conditional:\n    mapping:\n      lan: 198.51.100.1\n      100.51.198.in-addr.arpa: 198.51.100.1\n  clientLookup:\n    upstream: 198.51.100.1\n  # Our own names.\n  customDNS:\n    mapping:\n      nas.home.arpa: 198.51.100.30\n      printer.home.arpa: 198.51.100.31\n      # The LAN reaches the cluster directly, not through the router.\n      grafana.example.com: 192.0.2.200\n"
+ }
+}
