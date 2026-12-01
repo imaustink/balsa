@@ -63,6 +63,9 @@ spec:
                     role=vault-snapshot jwt=@/var/run/secrets/vault/token)
                   vault operator raft snapshot save /snapshot/vault.snap
                   ls -l /snapshot/vault.snap
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 256Mi }
               volumeMounts:
                 - { name: snapshot, mountPath: /snapshot }
                 - { name: token, mountPath: /var/run/secrets/vault, readOnly: true }
@@ -90,6 +93,9 @@ spec:
                         rclone deletefile "{{ $remote }}:$BUCKET/{{ $s.prefix }}/$old"
                         echo "pruned {{ $s.prefix }}/$old"
                       done
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 256Mi }
               volumeMounts:
                 - { name: snapshot, mountPath: /snapshot, readOnly: true }
           volumes:

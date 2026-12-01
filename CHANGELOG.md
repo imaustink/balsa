@@ -15,6 +15,9 @@ k3s's CoreDNS no longer runs as a single pod.
 - **ntfy: liveness and readiness probes** on `/v1/health`, so a hung ntfy
   (which delivers the alerts) is restarted instead of failing silently.
   Rolls the ntfy pod once.
+- **Requests for the last BestEffort pods balsa ships:** the
+  system-upgrade-controller (10m/64Mi, 192Mi limit) and vault's nightly
+  snapshot job (50m/64Mi, 256Mi limit).
 
 ## v0.19.0
 
