@@ -20,6 +20,9 @@ config:
 persistence:
   size: 256Mi
   storageClassName: ""        # the cluster default
+  # Labels on the PVC, e.g. a storage provider's backup selection (Longhorn:
+  # recurring-job.longhorn.io/source and recurring-job-group.longhorn.io/<group>).
+  labels: {}
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 

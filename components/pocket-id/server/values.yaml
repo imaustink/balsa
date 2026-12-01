@@ -34,6 +34,9 @@ persistence:
   claimName: pocket-id-data
   storageClassName: longhorn
   size: 1Gi
+  # Labels on the PVC, e.g. a storage provider's backup selection (Longhorn:
+  # recurring-job.longhorn.io/source and recurring-job-group.longhorn.io/<group>).
+  labels: {}
   # Prune=false,Delete=false: Argo CD never deletes the database volume.
   protect: true
 
