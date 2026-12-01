@@ -1,0 +1,73 @@
+name: release
+
+# Merging a PR is the release. On every push to main:
+#
+# - The top "## vX.Y.Z" heading in CHANGELOG.md names the release. If tag
+#   vX.Y.Z doesn't exist yet, it is created on the merged commit and a GitHub
+#   release is published with that section as its notes.
+# - The console image the catalog deploys (balsa-console:X.Y.Z in
+#   charts/bootstrap/catalog/console.yaml) names the console release. If tag
+#   console-vX.Y.Z doesn't exist yet, it is created and the console workflow
+#   is started on it to build and push image X.Y.Z.
+#
+# Both checks look for an existing tag first, so a merge that doesn't bump a
+# version (docs, CI) releases nothing, and re-running this is safe.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # tags and releases
+  actions: write # start the console workflow
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # all tags
+
+      - name: Tag and publish the balsa release
+        run: |
+          version=$(sed -n 's/^## \(v[0-9][0-9.]*[0-9]\)[[:space:]]*$/\1/p' CHANGELOG.md | head -n1)
+          if [ -z "$version" ]; then
+            echo "::error::no '## vX.Y.Z' heading in CHANGELOG.md"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "$version is already released"
+            exit 0
+          fi
+          # The section under the first heading, up to the next one.
+          awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
+          git tag "$version" "$GITHUB_SHA"
+          git push origin "refs/tags/$version"
+          gh release create "$version" --verify-tag --title "$version" --notes-file notes.md --latest
+          echo "Released $version" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag and build the console image
+        run: |
+          version=$(sed -n 's/.*balsa-console:\([0-9][0-9.]*[0-9]\).*/\1/p' charts/bootstrap/catalog/console.yaml | head -n1)
+          if [ -z "$version" ]; then
+            echo "::error::no balsa-console:X.Y.Z image in charts/bootstrap/catalog/console.yaml"
+            exit 1
+          fi
+          tag="console-v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag is already released"
+            exit 0
+          fi
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          # A tag pushed with GITHUB_TOKEN doesn't trigger workflows, so the
+          # console workflow's tag trigger won't fire; start it on the tag.
+          gh workflow run console.yaml --ref "$tag"
+          echo "Tagged $tag; building image $version" >> "$GITHUB_STEP_SUMMARY"
