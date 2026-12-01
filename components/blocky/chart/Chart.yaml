@@ -1,0 +1,6 @@
+apiVersion: v2
+name: blocky
+description: Blocky (https://0xerr0r.github.io/blocky/), a DNS server for the LAN, for balsa.
+type: application
+version: 0.1.0
+appVersion: v0.37.0

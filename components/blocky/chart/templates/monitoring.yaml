@@ -1,0 +1,46 @@
+{{- if .Values.monitoring.enabled }}
+# Prometheus picks up monitors and rules from every namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "blocky.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  endpoints:
+    - port: http
+      path: {{ dig "prometheus" "path" "/metrics" .Values.config }}
+{{- if .Values.monitoring.rules }}
+---
+# Plain file: Prometheus's own {{ "{{ $labels }}" }} templates would clash with Helm's.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: blocky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+spec:
+{{ .Files.Get "rules/blocky.yaml" | replace "__NAMESPACE__" .Release.Namespace | indent 2 }}
+{{- end }}
+{{- if .Values.monitoring.dashboard }}
+---
+# Grafana's sidecar loads ConfigMaps with this label, from every namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blocky-dashboard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "blocky.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  blocky.json: |
+    {{- .Files.Get "dashboards/blocky.json" | nindent 4 }}
+{{- end }}
+{{- end }}
