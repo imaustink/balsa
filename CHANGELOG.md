@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.12.1
+
+Labels on data volumes.
+
+- **ntfy, pocket-id: `persistence.labels`.** Labels for the PVC, empty by
+  default. Use them to select the volume for a storage provider's backups
+  from git, for example Longhorn's
+  `recurring-job.longhorn.io/source: enabled` plus
+  `recurring-job-group.longhorn.io/<group>: enabled`. Nothing changes unless
+  you set them.
+
 ## v0.12.0
 
 DNS for the LAN.

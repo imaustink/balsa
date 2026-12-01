@@ -11,6 +11,10 @@ kind: PersistentVolumeClaim
 metadata:
   name: ntfy-data
   namespace: {{ .Release.Namespace }}
+  {{- with .Values.persistence.labels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .Values.persistence.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}

@@ -13,6 +13,10 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ .Values.persistence.claimName }}
   namespace: {{ .Release.Namespace }}
+  {{- with .Values.persistence.labels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- if .Values.persistence.protect }}
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
