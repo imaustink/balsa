@@ -113,6 +113,14 @@ func providerName(endpoint string) string {
 	return host
 }
 
+// endpointHost: an endpoint without its scheme, case or trailing slash, so
+// two spellings of one are the same.
+func endpointHost(e string) string {
+	e = strings.ToLower(strings.TrimSpace(e))
+	e = strings.TrimPrefix(strings.TrimPrefix(e, "https://"), "http://")
+	return strings.TrimRight(e, "/")
+}
+
 // s3Bucket splits s3://bucket/path (or Longhorn's s3://bucket@region/path)
 // into the bucket and the path.
 func s3Bucket(u string) (bucket, path string) {
@@ -146,8 +154,8 @@ func (r *backupReader) target(bucket, endpoint string) string {
 		endpoint = r.cfg.Endpoint
 	}
 	id := bucket
-	if endpoint != "" && endpoint != r.cfg.Endpoint {
-		id = strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://") + "/" + bucket
+	if host := endpointHost(endpoint); host != "" && host != endpointHost(r.cfg.Endpoint) {
+		id = host + "/" + bucket
 	}
 	if _, ok := r.targets[id]; !ok {
 		r.targets[id] = &BackupTarget{ID: id, Provider: providerName(endpoint), Endpoint: endpoint, Bucket: bucket}

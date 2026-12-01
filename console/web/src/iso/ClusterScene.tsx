@@ -4,6 +4,8 @@ import { fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } fr
 import { Beam, IsoBox, IsoCylinder, IsoLabel, IsoSlab, P, faceMatrix, pts, trafficStyle } from './iso'
 import { uplinks, jobState } from '../lib/backups'
 import { BackupLink, BackupStation, BackupTip, type StationPlace } from './BackupStation'
+import { ProviderStation, ProviderTip, type ProviderPlace } from './ProviderStation'
+import { linkOK, providerHue } from '../lib/providers'
 import { usePanZoom, type Bounds } from './usePanZoom'
 
 const SLAB_H = 0.55
@@ -29,6 +31,7 @@ interface Props {
   onSelectStaged: (s: StagedApp) => void
   onSelectRouter?: () => void
   onSelectBackups?: () => void
+  onSelectProviders?: () => void
 }
 
 interface Seg { z: number; h: number; light: number }
@@ -277,8 +280,8 @@ function Cage({ x, y, z0, z1, hue, hot }: { x: number; y: number; z0: number; z1
   )
 }
 
-export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups }: Props) {
-  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; unit?: string; x: number; y: number } | null>(null)
+export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders }: Props) {
+  const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; unit?: string; x: number; y: number } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
   const podByKey = useMemo(() => {
@@ -342,13 +345,24 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const holoA = (3 * Math.PI) / 2, holoD = L.R + L.w + 3
   const holoW = Math.max(3.4, stagedNew.length * 1.9 + 0.6)
   const holo = { x: holoD * Math.cos(holoA) - holoW / 2, y: holoD * Math.sin(holoA) - 1.5, z: 1.2, w: holoW, d: 3 }
-  // Backup buckets: one station per bucket, in a row across the left.
+  // Outside the cluster, in a row across the left: the services controllers
+  // talk to, then the backup buckets.
   const now = Date.parse(snap.time)
   const ups = useMemo(() => uplinks(snap.backups, now), [snap.backups, now])
   const btargets = snap.backups?.targets ?? []
+  const provs = snap.providers ?? []
+  const outside = provs.length + btargets.length
+  const slot = (i: number) => {
+    const x = routerD * Math.cos(BUCKETS) - 1.2, y = routerD * Math.sin(BUCKETS) - 1.2 + (i - (outside - 1) / 2) * 6
+    return { x, y, w: 2.4 }
+  }
+  const pstations: ProviderPlace[] = provs.map((p, i) => {
+    const s = slot(i)
+    return { p, ...s, top: [s.x + 1.2, s.y + 1.2, 1.5] }
+  })
   const stations: StationPlace[] = btargets.map((t, i) => {
-    const x = routerD * Math.cos(BUCKETS) - 1.2, y = routerD * Math.sin(BUCKETS) - 1.2 + (i - (btargets.length - 1) / 2) * 4.2
-    return { t, x, y, w: 2.4, top: [x + 1.2, y + 1.2, 0.5 + 3 * 0.42] }
+    const s = slot(provs.length + i)
+    return { t, ...s, top: [s.x + 1.2, s.y + 1.2, 0.5 + 3 * 0.42] }
   })
 
   const bounds: Bounds = useMemo(() => {
@@ -356,12 +370,12 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     const corners = all.flatMap(n => [P(n.x, n.y + n.w, 0), P(n.x + n.w, n.y, 0), P(n.x + n.w, n.y + n.w, 0), P(n.x, n.y, 3)])
     corners.push(P(router.x, router.y, 6.5), P(router.x - 3, router.y + 3, 0), P(router.x + 3, router.y, 0))
     if (staged.length) corners.push(P(holo.x, holo.y, 4), P(holo.x + holo.w, holo.y, 3), P(holo.x + holo.w, holo.y + holo.d, 0))
-    for (const s of stations) corners.push(P(s.x, s.y, 3), P(s.x - 4, s.y + s.w + 3, 0), P(s.x + s.w, s.y + s.w, 0))
+    for (const s of [...stations, ...pstations]) corners.push(P(s.x, s.y, 3), P(s.x - 4, s.y + s.w + 3, 0), P(s.x + s.w, s.y + s.w, 0))
     return {
       minX: Math.min(...corners.map(c => c[0])) - 60, maxX: Math.max(...corners.map(c => c[0])) + 30,
       minY: Math.min(...corners.map(c => c[1])) - 40, maxY: Math.max(...corners.map(c => c[1])) + 30,
     }
-  }, [L, router.x, router.y, staged.length, holo.x, holo.y, holo.w, holo.d, stations.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [L, router.x, router.y, staged.length, holo.x, holo.y, holo.w, holo.d, outside]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pz = usePanZoom(bounds, 24, w => (w > 1100 ? { left: 270, right: 330, top: 10, bottom: 10 } : w > 760 ? { left: 260, right: 0, top: 10, bottom: 10 } : { left: 0, right: 0, top: 56, bottom: 64 }))
   const active = hover?.unit ?? focus ?? null
@@ -433,8 +447,19 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         out.push(<BackupLink key={u.key + pp.key} from={top(pp)} to={top(ctrl)} state={jobState(j, now)} feed active={lit(j.namespace, u.namespace)} lift={0.9} />)
       }
     }
+    // Each controller to the services outside it talks to.
+    for (const st of pstations) {
+      for (const l of st.p.links) {
+        const named = new Set(l.pods ?? [])
+        const from = placed.filter(pp => pp.pod.namespace === l.namespace && (named.size ? named.has(pp.pod.name) : !pp.pod.perNode))[0]
+        if (!from) continue
+        const on = hover?.provider?.p.id === st.p.id || (!!active && active === l.namespace)
+        out.push(<BackupLink key={'p' + st.p.id + l.namespace + l.controller + l.service} from={top(from)} to={st.top} state={linkOK(l) ? 'ok' : 'failing'}
+          hue={providerHue(st.p.id)} active={on} lift={2} className="prov-link" />)
+      }
+    }
     return out
-  }, [ups, L, stations.map(s => s.t.id + s.x + s.y).join(), active, hover?.backup, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ups, L, outside, stations.map(s => s.t.id + s.x + s.y).join(), pstations.map(s => s.p.id + s.x + s.y).join(), snap.providers, active, hover?.backup, hover?.provider, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fwd = forwardTargets(snap.router, snap.nodes ?? [], ingressLBs, otherLBs)
   for (const t of fwd) {
@@ -483,6 +508,13 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           <RouterView router={snap.router} at={router} top={routerTop} targets={fwd} rps={wanRps}
             onHover={e => tip(e, { router: true })} onLeave={() => setHover(null)}
             onClick={() => { if (!pz.wasDrag()) onSelectRouter?.() }} />
+
+          {/* what the controllers talk to, out to the left */}
+          {pstations.map(st => (
+            <ProviderStation key={st.p.id} st={st}
+              onHover={e => tip(e, { provider: st })} onLeave={() => setHover(null)}
+              onClick={() => { if (!pz.wasDrag()) onSelectProviders?.() }} />
+          ))}
 
           {/* backup buckets, out to the left */}
           {stations.map(st => (
@@ -575,11 +607,12 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
           {hover.pod && <PodTip pp={hover.pod} />}
           {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && gateFor(u) === hover.gate).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
+          {hover.provider && <ProviderTip p={hover.provider.p} />}
           {hover.backup && <BackupTip t={hover.backup.t} links={ups.filter(u => u.target === hover.backup!.t.id)} now={now} />}
           {hover.router && !snap.router && (
             <>

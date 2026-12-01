@@ -573,6 +573,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	)
 
 	s.Backups = demoPlatformBackups(s, now)
+	s.Providers = demoProviders(s)
 
 	// Tenant apps, from their files.
 	names := make([]string, 0, len(d.apps))
@@ -949,4 +950,27 @@ func demoPlatformBackups(s *Snapshot, now time.Time) *Backups {
 	}
 	b.Jobs = []BackupJob{pocket, vault}
 	return b
+}
+
+// demoProviders: what the demo's controllers talk to outside the cluster.
+func demoProviders(s *Snapshot) []Provider {
+	pods := func(ns, app string) []string {
+		var out []string
+		for _, p := range s.Pods {
+			if p.Namespace == ns && p.App == app {
+				out = append(out, p.Name)
+			}
+		}
+		return out
+	}
+	cm := pods("cert-manager", "cert-manager")
+	return []Provider{
+		{ID: "cloudflare", Name: "Cloudflare", Links: []ProviderLink{
+			{Namespace: "cert-manager", Controller: "cert-manager", Pods: cm, Service: "DNS", What: "DNS-01 challenges (letsencrypt-dns01)", Ready: true},
+			{Namespace: "external-dns", Controller: "external-dns", Pods: pods("external-dns", "external-dns"), Service: "DNS", What: "DNS records for " + demoDomain, Ready: true},
+		}},
+		{ID: "letsencrypt", Name: "Let's Encrypt", Links: []ProviderLink{
+			{Namespace: "cert-manager", Controller: "cert-manager", Pods: cm, Service: "ACME", What: "certificates (letsencrypt-dns01); certificates (letsencrypt-prod)", Ready: true},
+		}},
+	}
 }

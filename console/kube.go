@@ -197,6 +197,11 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		s.Warnings = append(s.Warnings, "backups: "+err.Error())
 	}
 	s.Backups = b
+	prov, err := k.providers(ctx, pods.Items)
+	if err != nil {
+		s.Warnings = append(s.Warnings, "providers: "+err.Error())
+	}
+	s.Providers = prov
 	sort.Slice(s.Nodes, func(i, j int) bool { return s.Nodes[i].Name < s.Nodes[j].Name })
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil

@@ -1,6 +1,7 @@
 import type { Snapshot } from '../lib/api'
 import { ago, appHealth, fileShape, fmtBytes, fmtCPU, forwards, healthColor, type Unit } from '../lib/model'
 import { controllerLabel, describeSchedule, jobState, jobsIn, jobWhat, jobWhere, stateWord } from '../lib/backups'
+import { linkOK, linksFrom, providerHue } from '../lib/providers'
 import { YamlView } from './Diff'
 import { Copy, Dot, Pill, PodBar } from './hud'
 import { IconClose, IconEdit, IconExternal, IconPort, IconTrash } from './icons'
@@ -159,6 +160,18 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
           <h3>Storage</h3>
           {u.volumes.map(v => (
             <div key={v.name} className="vol"><span className="mono">{v.name}</span><span className="dim">{v.size} · {v.storageClass ?? 'default'} · {v.phase}</span></div>
+          ))}
+        </section>
+      )}
+
+      {linksFrom(snap, u.id).length > 0 && (
+        <section className="insp-sec">
+          <h3>Talks to <span>outside the cluster</span></h3>
+          {linksFrom(snap, u.id).map(({ p, l }) => (
+            <div key={p.id + l.controller + l.service} className="vol prov-row" data-ok={linkOK(l)}>
+              <span><b style={{ color: `hsl(${providerHue(p.id)} 100% 70%)` }}>{p.name}</b> <span className="mono">{l.service}</span></span>
+              <span className={linkOK(l) ? 'dim' : 'st-crash'}>{linkOK(l) ? l.what || l.controller : l.error || 'not ready'}</span>
+            </div>
           ))}
         </section>
       )}

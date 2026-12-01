@@ -23,6 +23,9 @@ type Snapshot struct {
 	Traffic *Traffic `json:"traffic,omitempty"`
 	// What's backed up, by whom, and to where. Nil: no backup system found.
 	Backups *Backups `json:"backups,omitempty"`
+	// Services outside the cluster its controllers talk to (clouds, CAs,
+	// secret stores), with the controllers that do.
+	Providers []Provider `json:"providers,omitempty"`
 	// Parts of the snapshot that couldn't be read (no metrics-server, no
 	// Argo CD, ...), by name. The rest is still good.
 	Warnings []string `json:"warnings,omitempty"`

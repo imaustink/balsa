@@ -135,6 +135,20 @@ export function IsoLabel({ x, y, z = 0, children, className, dx = 0, dy = 0, anc
   return <text x={sx + dx} y={sy + dy} textAnchor={anchor} className={className}>{children}</text>
 }
 
+/** Lines of text left of a world point, stacked upward from it, the first
+ *  on top: a station's name and what it says, clear of what's below it. */
+export function LabelStack({ x, y, z = 0, lines }: { x: number; y: number; z?: number; lines: { text: ReactNode; className: string; key?: string }[] }) {
+  const [sx, sy] = P(x, y, z)
+  const n = lines.length
+  return (
+    <g className="label-stack">
+      {lines.map((l, i) => (
+        <text key={l.key ?? i} x={sx - 14} y={sy - 6 - 13 * (n - 1 - i) - (i === 0 ? 3 : 0)} textAnchor="end" className={l.className}>{l.text}</text>
+      ))}
+    </g>
+  )
+}
+
 /** A beam of light between two world points, arcing upward. Active beams
  *  flow; `rps` (requests per second) sends requests along it (see
  *  trafficStyle). Idle beams are still, which keeps a big scene cheap. */

@@ -357,6 +357,34 @@ A failing backup, or one more than twice its interval late, is listed under
 (schedule, how long to keep them) or a volume (the Longhorn job group it
 joins; `backup`, balsa's `nightly-backups`, by default).
 
+## Outside the cluster
+
+Beside the backup bucket, the grid draws the services outside the cluster
+that its controllers talk to, one station per provider (AWS, Cloudflare,
+Let's Encrypt, ...), with a link from each controller, in the provider's
+color, red when it's failing. Hover a station for who talks to it and what
+for; click it for the list; an app's inspector says what it talks to. A
+failing link is under **Needs attention**, on the controller.
+
+It recognizes, read only:
+
+- **external-dns**: its `--provider` (Route 53, Cloudflare, Cloud DNS, ...)
+  and `--domain-filter`.
+- **cert-manager**: each ACME Issuer and ClusterIssuer's CA (Let's Encrypt,
+  ZeroSSL, ...) and its DNS-01 solvers' DNS, with their Ready condition.
+- **AWS Controllers for Kubernetes**: each controller's service, from its
+  image.
+- **Crossplane**: provider packages for clouds, with their Healthy
+  condition.
+- **External Secrets**: stores whose secrets live outside the cluster (AWS,
+  Google, Azure, 1Password, a Vault elsewhere, ...).
+
+For anything else, annotate the controller's pods (its pod template):
+`balsa.imaustink.github.io/provider: Cloudflare`, and optionally
+`.../provider-service: Tunnel` and `.../provider-what: the public hostnames`.
+A link is healthy while the controller's pods are ready and what it reads
+from says so.
+
 ## Notes
 
 - GitHub only for now: the config repo must be on github.com or GitHub

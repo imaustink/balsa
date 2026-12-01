@@ -68,7 +68,13 @@ export interface Snapshot {
   warnings?: string[]
   router?: Router; traffic?: Traffic
   backups?: Backups
+  providers?: Provider[]
 }
+export interface ProviderLink {
+  namespace: string; controller: string; pods?: string[]
+  service: string; what?: string; ready: boolean; error?: string
+}
+export interface Provider { id: string; name: string; links: ProviderLink[] }
 export interface BackupTarget { id: string; provider: string; endpoint?: string; bucket: string; error?: string }
 export interface BackupJob {
   controller: string; controllerNamespace: string; kind: 'volume' | 'database' | 'snapshot' | string
