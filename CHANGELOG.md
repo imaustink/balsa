@@ -11,8 +11,10 @@ k3s's CoreDNS no longer runs as a single pod.
   node stopped in-cluster DNS. It doesn't replace k3s's CoreDNS: k3s's
   manifest never sets `replicas`, and k3s re-applying it at start leaves the
   count alone, so the autoscaler owns it. k3s's manifest already spreads the
-  pods one per node.
-- Nothing changes unless you enable it.
+  pods one per node. Nothing changes unless you enable it.
+- **ntfy: liveness and readiness probes** on `/v1/health`, so a hung ntfy
+  (which delivers the alerts) is restarted instead of failing silently.
+  Rolls the ntfy pod once.
 
 ## v0.19.0
 
