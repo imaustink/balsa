@@ -336,6 +336,10 @@ svg .holo-text.bad { fill: var(--bad); }
 .bk-link.bk-failing .bk-flow { animation: none; stroke-dasharray: 6 4; opacity: .85; }
 .bk-link circle { opacity: .55; }
 .backup-links { pointer-events: none; }
+/* services outside the cluster */
+.provider-box { cursor: pointer; }
+.prov-led { animation: blink 2.4s steps(2) infinite; }
+.prov-led.bad { fill: var(--bad); }
 .bk-state { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
 .bk-row .link { white-space: nowrap; }
 .vol.bk-row { flex-wrap: wrap; }

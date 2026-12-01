@@ -3179,5 +3179,49 @@
     "lastSuccess": "2026-11-30T04:31:00Z"
    }
   ]
- }
+ },
+ "providers": [
+  {
+   "id": "cloudflare",
+   "name": "Cloudflare",
+   "links": [
+    {
+     "namespace": "cert-manager",
+     "controller": "cert-manager",
+     "pods": [
+      "cert-manager-w6z5ww4ps-6mbbr"
+     ],
+     "service": "DNS",
+     "what": "DNS-01 challenges (letsencrypt-dns01)",
+     "ready": true
+    },
+    {
+     "namespace": "external-dns",
+     "controller": "external-dns",
+     "pods": [
+      "external-dns-lh7gpzvz6-rhfgp"
+     ],
+     "service": "DNS",
+     "what": "DNS records for example.com",
+     "ready": true
+    }
+   ]
+  },
+  {
+   "id": "letsencrypt",
+   "name": "Let's Encrypt",
+   "links": [
+    {
+     "namespace": "cert-manager",
+     "controller": "cert-manager",
+     "pods": [
+      "cert-manager-w6z5ww4ps-6mbbr"
+     ],
+     "service": "ACME",
+     "what": "certificates (letsencrypt-dns01); certificates (letsencrypt-prod)",
+     "ready": true
+    }
+   ]
+  }
+ ]
 }

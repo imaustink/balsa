@@ -236,6 +236,18 @@ func TestProviderName(t *testing.T) {
 	}
 }
 
+func TestEndpointHost(t *testing.T) {
+	for in, want := range map[string]string{"https://X.r2.cloudflarestorage.com/": "x.r2.cloudflarestorage.com", "http://minio:9000": "minio:9000", "": ""} {
+		if got := endpointHost(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	r := &backupReader{cfg: BackupConfig{Endpoint: "https://acct.r2.cloudflarestorage.com", Bucket: "b"}, targets: map[string]*BackupTarget{}}
+	if a, b := r.target("b", "https://ACCT.r2.cloudflarestorage.com/"), r.target("b", ""); a != "b" || b != "b" || len(r.targets) != 1 {
+		t.Errorf("one bucket, two spellings: %q %q %d", a, b, len(r.targets))
+	}
+}
+
 func TestS3Bucket(t *testing.T) {
 	for in, want := range map[string][2]string{
 		"s3://b@us-east-1/longhorn/": {"b", "longhorn/"},

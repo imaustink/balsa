@@ -7,6 +7,7 @@ import { CommandPalette, type Command } from './ui/CommandPalette'
 import { Inspector } from './ui/Inspector'
 import { RouterPanel } from './ui/RouterPanel'
 import { BackupsPanel } from './ui/BackupsPanel'
+import { ProvidersPanel } from './ui/ProvidersPanel'
 import { forwardFile, forwardsTo } from './lib/forwards'
 import { IconApps, IconDNS, IconForge, IconGrid, IconPlus, IconSearch, IconShield, IconStaged, IconWarn } from './ui/icons'
 import { Apps } from './views/Apps'
@@ -44,7 +45,12 @@ export default function App() {
   const [focus, setFocusRaw] = useState<string | null>(null)
   const [routerOpen, setRouterOpen] = useState(false)
   const [backupsOpen, setBackupsOpen] = useState(false)
-  const setFocus = (id: string | null) => { setFocusRaw(id); if (id) { setRouterOpen(false); setBackupsOpen(false) } }
+  const [providersOpen, setProvidersOpen] = useState(false)
+  // One panel at a time on the grid.
+  const panel = (which: 'router' | 'backups' | 'providers' | null) => {
+    setRouterOpen(which === 'router'); setBackupsOpen(which === 'backups'); setProvidersOpen(which === 'providers')
+  }
+  const setFocus = (id: string | null) => { setFocusRaw(id); if (id) panel(null) }
   const [palette, setPalette] = useState(false)
   const [decom, setDecom] = useState<string | null>(null)
   // The boot screen is for people: a browser driven by tests skips it.
@@ -58,7 +64,7 @@ export default function App() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
-      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(false) }
+      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(false); setProvidersOpen(false) }
     }
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
@@ -82,8 +88,9 @@ export default function App() {
     { id: 'v-firewall', group: 'Views', label: 'Firewall', hint: 'zones, policies, check a connection', run: () => go('#/firewall') },
     { id: 'v-staged', group: 'Views', label: 'Staged changes', hint: 'open pull requests', run: () => go('#/staged') },
     { id: 'a-new', group: 'Actions', label: 'Provision a new app', hint: 'forge', run: () => go('#/forge') },
-    { id: 'a-router', group: 'Actions', label: 'Router port forwards', hint: 'see, add, remove', run: () => { go('#/grid'); setFocusRaw(null); setBackupsOpen(false); setRouterOpen(true) } },
-    { id: 'a-backups', group: 'Actions', label: 'Backups', hint: 'what goes where, and how it went', run: () => { go('#/grid'); setFocusRaw(null); setRouterOpen(false); setBackupsOpen(true) } },
+    { id: 'a-router', group: 'Actions', label: 'Router port forwards', hint: 'see, add, remove', run: () => { go('#/grid'); setFocusRaw(null); panel('router') } },
+    { id: 'a-backups', group: 'Actions', label: 'Backups', hint: 'what goes where, and how it went', run: () => { go('#/grid'); setFocusRaw(null); panel('backups') } },
+    { id: 'a-providers', group: 'Actions', label: 'Outside the cluster', hint: 'clouds and services the controllers talk to', run: () => { go('#/grid'); setFocusRaw(null); panel('providers') } },
     ...units.map(u => ({ id: 'u-' + u.id, group: 'Inspect', label: u.label, hint: `${u.kind} · ns/${u.id}`, run: () => { setFocus(u.id); if (route.view !== 'apps') go('#/grid') } })),
     ...editable.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
     ...editable.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
@@ -134,8 +141,9 @@ export default function App() {
       <main className="main">
         {snap && route.view === 'grid' && (
           <Grid snap={snap} units={units} staged={staged} history={history} focus={focus} onSelect={setFocus} onOpenStaged={() => go('#/staged')}
-            onOpenRouter={() => { setFocusRaw(null); setBackupsOpen(false); setRouterOpen(true) }}
-            onOpenBackups={() => { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(true) }} />
+            onOpenRouter={() => { setFocusRaw(null); panel('router') }}
+            onOpenBackups={() => { setFocusRaw(null); panel('backups') }}
+            onOpenProviders={() => { setFocusRaw(null); panel('providers') }} />
         )}
         {snap && route.view === 'apps' && <Apps snap={snap} units={units} onSelect={setFocus} onNew={() => go('#/forge')} />}
         {snap && route.view === 'forge' && (route.arg && !editing && repo === null ? null : (
@@ -148,6 +156,9 @@ export default function App() {
 
         {routerOpen && !unit && snap && route.view === 'grid' && (
           <RouterPanel snap={snap} repo={repo} onClose={() => setRouterOpen(false)} onStaged={refresh} />
+        )}
+        {providersOpen && !unit && snap && route.view === 'grid' && (
+          <ProvidersPanel snap={snap} onClose={() => setProvidersOpen(false)} onSelect={setFocus} onOpenBackups={() => panel('backups')} />
         )}
         {backupsOpen && !routerOpen && !unit && snap && route.view === 'grid' && (
           <BackupsPanel snap={snap} onClose={() => setBackupsOpen(false)}

@@ -22,7 +22,7 @@ apps:
       {{- $blockyFile := first ($blockyUser.valueFiles | default list) | default (printf "%s/blocky/values.yaml" (trimSuffix "/" .Values.config.path)) }}
       {{- $sameRepo := eq (trimSuffix ".git" $repo.repoURL) (trimSuffix ".git" .Values.config.repoURL) }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.6.0
+      image: ghcr.io/imaustink/balsa-console:0.7.0
       port: 8080
       health:
         path: /healthz
@@ -115,6 +115,18 @@ apps:
               verbs: [get, list, watch]
             - apiGroups: [barmancloud.cnpg.io]
               resources: [objectstores]
+              verbs: [get, list, watch]
+            # Outside the cluster: what cert-manager's issuers, External
+            # Secrets' stores and Crossplane's providers talk to. Specs and
+            # status only; stores hold references to credentials, not them.
+            - apiGroups: [cert-manager.io]
+              resources: [issuers, clusterissuers]
+              verbs: [get, list, watch]
+            - apiGroups: [external-secrets.io]
+              resources: [secretstores, clustersecretstores]
+              verbs: [get, list, watch]
+            - apiGroups: [pkg.crossplane.io]
+              resources: [providers]
               verbs: [get, list, watch]
         - apiVersion: rbac.authorization.k8s.io/v1
           kind: ClusterRoleBinding

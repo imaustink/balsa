@@ -1,7 +1,7 @@
 import type { BackupTarget } from '../lib/api'
 import { ago } from '../lib/model'
 import { controllerLabel, describeSchedule, jobState, jobWhat, lastSuccess, stateHue, stateWord, worst, type Uplink } from '../lib/backups'
-import { IsoCylinder, IsoLabel, IsoSlab, P } from './iso'
+import { IsoCylinder, IsoSlab, LabelStack, P } from './iso'
 
 export interface StationPlace { t: BackupTarget; x: number; y: number; w: number; top: [number, number, number] }
 
@@ -25,22 +25,18 @@ export function BackupStation({ st, links, now, onHover, onLeave, onClick }: {
           return <circle key={i} cx={lx} cy={ly} r={1.5} className={`bk-led ${i === 0 && state !== 'ok' ? 'warn' : ''}`} style={{ animationDelay: `${i * 0.41}s` }} />
         })}
       </g>
-      <IsoLabel x={st.x} y={st.y + st.w} z={0} dx={-14} dy={18} anchor="end" className="zone-label">
-        BACKUPS · {st.t.provider.toUpperCase()}
-      </IsoLabel>
-      <IsoLabel x={st.x} y={st.y + st.w} z={0} dx={-14} dy={31} anchor="end" className="fwd-label">s3://{st.t.bucket}</IsoLabel>
-      {st.t.error && (
-        <IsoLabel x={st.x} y={st.y + st.w} z={0} dx={-14} dy={44} anchor="end" className="fwd-label warn">{st.t.error}</IsoLabel>
-      )}
-      {links.map((l, i) => {
-        const last = lastSuccess(l.jobs)
-        return (
-          <IsoLabel key={l.key} x={st.x} y={st.y + st.w} z={0} dx={-14} dy={(st.t.error ? 57 : 44) + i * 13} anchor="end"
-            className={`fwd-label ${l.state === 'failing' ? 'warn' : l.state === 'ok' ? '' : 'late'}`}>
-            {l.controller === 'cronjob' ? l.jobs[0].name : controllerLabel(l.controller)} · {count(l)}{last ? ` · ${ago(last, now)} ago` : ''}{l.state !== 'ok' ? ` · ${stateWord(l.state)}` : ''}
-          </IsoLabel>
-        )
-      })}
+      <LabelStack x={st.x} y={st.y + st.w} lines={[
+        { text: `BACKUPS · ${st.t.provider.toUpperCase()}`, className: 'zone-label' },
+        { text: `s3://${st.t.bucket}`, className: 'fwd-label' },
+        ...(st.t.error ? [{ text: st.t.error, className: 'fwd-label warn' }] : []),
+        ...links.map(l => {
+          const last = lastSuccess(l.jobs)
+          return {
+            key: l.key, className: `fwd-label ${l.state === 'failing' ? 'warn' : l.state === 'ok' ? '' : 'late'}`,
+            text: `${l.controller === 'cronjob' ? l.jobs[0].name : controllerLabel(l.controller)} · ${count(l)}${last ? ` · ${ago(last, now)} ago` : ''}${l.state !== 'ok' ? ` · ${stateWord(l.state)}` : ''}`,
+          }
+        }),
+      ]} />
     </g>
   )
 }
@@ -59,15 +55,17 @@ function count(l: Uplink) {
 
 /** A link a backup travels along: dashes flowing toward the bucket. A feed
  *  (data to its controller) is fainter than an uplink (controller out). */
-export function BackupLink({ from, to, state, active, feed, lift = 1.2 }: {
+export function BackupLink({ from, to, state, active, feed, lift = 1.2, hue: ownHue, className = '' }: {
   from: [number, number, number]; to: [number, number, number]; state: ReturnType<typeof jobState>; active?: boolean; feed?: boolean; lift?: number
+  /** A color of its own while it's fine (a provider's). */
+  hue?: number; className?: string
 }) {
   const a = P(...from), b = P(...to)
   const mid = P((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + lift)
   const d = `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`
-  const hue = stateHue(state)
+  const hue = state === 'ok' && ownHue !== undefined ? ownHue : stateHue(state)
   return (
-    <g className={`bk-link ${feed ? 'feed' : 'up'} ${active ? 'active' : ''} bk-${state}`}>
+    <g className={`bk-link ${feed ? 'feed' : 'up'} ${active ? 'active' : ''} bk-${state} ${className}`}>
       {active && <path d={d} fill="none" stroke={`hsl(${hue} 100% 60%)`} strokeWidth={5} opacity={0.16} />}
       <path d={d} fill="none" stroke={`hsl(${hue} 100% 70%)`} className="bk-flow" />
       <circle cx={b[0]} cy={b[1]} r={active ? 2.6 : 1.8} fill={`hsl(${hue} 100% 78%)`} />

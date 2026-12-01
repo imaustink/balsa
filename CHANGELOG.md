@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.16.0
+
+The console draws what the cluster's controllers talk to outside it.
+
+- **console: outside the cluster, on the grid.** Beside the backup bucket,
+  a station per provider (AWS, Cloudflare, Let's Encrypt, ...) with a link
+  from each controller that talks to it: external-dns (its DNS provider),
+  cert-manager (each ACME CA, and the DNS its DNS-01 solvers write to), AWS
+  Controllers for Kubernetes, Crossplane providers, and External Secrets
+  stores outside the cluster. A failing link is red and under Needs
+  attention. Click a station for the list; an app's inspector says what it
+  talks to. Anything else can say so with a
+  `balsa.imaustink.github.io/provider` annotation on its pods.
+- **console: needs read access** to cert-manager's issuers and cluster
+  issuers, External Secrets' stores and Crossplane's providers; the console
+  component's ClusterRole grants it.
+- **console: fixes.** Station labels sit above-left of their station, clear
+  of the next one. One bucket written with two spellings of its endpoint is
+  one bucket.
+- Console image 0.7.0.
+
 ## v0.15.0
 
 Backups in the console: where they go, who copies them, and how the last run

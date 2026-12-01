@@ -57,6 +57,9 @@ func fakeDynamic(objs ...runtime.Object) *dynamicfake.FakeDynamicClient {
 	for g, k := range backupKinds {
 		kinds[g] = k
 	}
+	for g, k := range providerKinds {
+		kinds[g] = k
+	}
 	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), kinds, objs...)
 }
 
