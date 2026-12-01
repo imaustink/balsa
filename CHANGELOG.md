@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.24.0
+
+The console's grid, easier to read: pods with what they bring, the gates
+along the ring, and each site's name over the pods it reaches.
+
+- **console: pods with their sidecars and volumes.** A pod with more than
+  one container, or with volumes, stands on a tile of its own: its main
+  container at the back, the others beside it instead of stacked on it, and
+  each volume it mounts as a cylinder wired to it. Its tooltip lists its
+  volumes. The snapshot's pods now say which claims they mount (`volumes`).
+- **console: the gates along the ring.** Every address traffic comes in by
+  stands in the ring's gap by the router, between the machines; the ring
+  leaves a wider gap when there are more of them. The hub in the middle,
+  and its block, are gone.
+- **console: hovering a gate lights its chain.** An ingress gate lights the
+  sites that come in by it and the pods they reach; everything else fades.
+  A gate lights only the beams leaving it.
+- **console: site names on the grid.** Each Ingress host, over a pod it
+  reaches, without the cluster's domain; LAN-only sites dashed. Hover for
+  the full URLs; click to open the app.
+- **console: outside the cluster, as clouds.** Providers and backup buckets
+  float as clouds over their pads instead of stacked disks.
+- **console: the apps panel** lists tenants or the platform, one at a time;
+  a long list scrolls and can be searched, and a tab says when something on
+  it needs attention. **Events** (was Signals) scroll on their own.
+- **console: no flashing on pan and zoom.** A gesture moves the painted
+  scene; it's redrawn once, sharp, when the gesture rests.
+- **console: fixture mode, for working on it.** `capture-fixture.sh` saves
+  a running console's view of its cluster and repo; `go run . --fixture`
+  replays it, with proposals that merge themselves. See `console/README.md`.
+- Console image 0.8.0.
+
 ## v0.23.3
 
 - **The console reads the cluster only while someone is looking** (console
