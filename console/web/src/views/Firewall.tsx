@@ -5,7 +5,7 @@ import {
   networkZone, policyFile, policyIssues, policyPath, policyYAML, setPolicyEnabled, stagedPolicies, zoneNames, zoneOfIP,
   type Flow, type PolicyDraft,
 } from '../lib/firewall'
-import { forwardTargets, slugID } from '../lib/forwards'
+import { forwardTargets, slugID, typingID } from '../lib/forwards'
 import { StageModal } from '../ui/StageModal'
 import { Panel, Pill } from '../ui/hud'
 import { IconClose, IconEdit, IconPlus, IconShield, IconTrash } from '../ui/icons'
@@ -216,7 +216,7 @@ function Row({ fw, src, zones, cell, onCell }: { fw: FW; src: string; zones: str
         return (
           <button key={dst} className={`mx-cell ${on ? 'on' : ''} ${allow && !block ? 'allow' : block && !allow ? 'block' : allow ? 'mixed' : 'def-' + (def ?? 'unknown')}`}
             title={`${src} → ${dst}: ${ps.length ? `${ps.length} polic${ps.length > 1 ? 'ies' : 'y'}${narrow ? ', for some addresses or ports' : ''}` : 'no policy'}; UniFi's default: ${def ?? 'unknown'}`}
-            onClick={() => onCell([src, dst])}>
+            aria-label={`${src} to ${dst}`} aria-pressed={!!on} onClick={() => onCell([src, dst])}>
             {ps.length ? <>
               {allow > 0 && <b className="ok">{allow}</b>}{block > 0 && <b className="bad">{block}</b>}
               {narrow && <i className="narrow" title="only some addresses or ports">◐</i>}
@@ -367,7 +367,7 @@ function PolicyForm({ snap, fw, init, editing, zones, onCancel, onSave }: {
       <div className="row2">
         <label className="field"><span className="f-label">Name<i>as the router shows it</i></span><input value={d.name} placeholder="lan-to-nas" onChange={e => set({ name: e.target.value })} /></label>
         <label className="field"><span className="f-label">Object name</span>
-          <input value={d.id} disabled={!!editing} spellCheck={false} onChange={e => { setIdTouched(true); setD(x => ({ ...x, id: slugID(e.target.value) })) }} />
+          <input value={d.id} disabled={!!editing} spellCheck={false} onChange={e => { setIdTouched(true); setD(x => ({ ...x, id: typingID(e.target.value) })) }} />
         </label>
       </div>
       {d.src.zone && d.dst.zone && (() => {

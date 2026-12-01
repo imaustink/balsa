@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.14.1
+
+Console fixes found by a new test suite.
+
+- **console: edits change only what you changed.** Editing an app no
+  longer writes `port: 8080` or `database.size: 5Gi` into a file that left
+  them to the chart's defaults. Turning a firewall policy on or off, and
+  editing DNS, no longer restyle the file's `[a]` lists: the pull request
+  shows one changed line.
+- **console: the forge.** A component dropped on a card that can't take it
+  is refused, instead of landing on another card. The highlight no longer
+  flickers while you drag across a card. An app file that isn't valid YAML
+  opens as a blank app instead of breaking the page. The App prompt shows
+  the memory warning its badge counts, and the Resources prompt says why it
+  won't save a bad CPU value.
+- **console: names.** A new port forward is named after the target you
+  picked, not the one before it, and object names can be typed with dashes
+  and spaces.
+- **console: the API.** An unknown `/api/` path, or the wrong method on a
+  real one, is a JSON 404 instead of the app's page.
+- Console image 0.5.1.
+
 ## v0.14.0
 
 The forge is a grid.

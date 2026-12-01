@@ -1,0 +1,213 @@
+import { afterMerge, expect, field, open, stagePR, test, type Page } from './fixtures'
+
+const cell = (page: Page, src: string, dst: string) => page.getByRole('button', { name: `${src} to ${dst}`, exact: true })
+const policy = (page: Page, name: string) => page.locator('.fw-row.pol').filter({ has: page.locator('.fw-main b', { hasText: new RegExp(`^${name}$`) }) })
+const check = (page: Page) => page.locator('.fw-check')
+
+async function checkFlow(page: Page, from: string, to: string, port: string, proto = 'tcp') {
+  const c = check(page)
+  await field(c, 'From').fill(from)
+  await field(c, 'To').fill(to)
+  await field(c, 'Protocol').selectOption(proto)
+  if (proto !== 'icmp') await field(c, 'Port').fill(port)
+  return c.locator('.verdict')
+}
+
+test('zones with their networks', async ({ page }) => {
+  await open(page, '#/firewall')
+  await expect(page.locator('.page-head .eyebrow')).toContainText('7 policies · 2 custom zones')
+  const zones = page.locator('.zone-card')
+  await expect(zones).toHaveCount(6)
+  await expect(zones.filter({ hasText: 'Servers' })).toHaveClass(/custom/)
+  await expect(zones.filter({ hasText: 'Servers' })).toContainText('Servers · VLAN 4 · 192.0.2.1/24')
+  await expect(zones.filter({ hasText: 'Internal' })).toContainText('Default · 198.51.100.1/24')
+  await expect(zones.filter({ hasText: 'Hotspot' })).toContainText('Guest · VLAN 30')
+})
+
+test('the matrix: policies, and UniFi\'s defaults where there are none', async ({ page }) => {
+  await open(page, '#/firewall')
+  // ◐: the policies cover only some addresses or ports.
+  await expect(cell(page, 'Internal', 'Servers')).toHaveText('2◐')
+  await expect(cell(page, 'Internal', 'Servers')).toHaveClass(/allow/)
+  await expect(cell(page, 'External', 'Servers')).toHaveText('1◐')
+  await expect(cell(page, 'Internal', 'External')).toHaveText('≈ allow')
+  await expect(cell(page, 'External', 'Internal')).toHaveText('≈ block')
+  await expect(cell(page, 'Servers', 'IoT')).toHaveText('≈ block')
+  // The disabled iot-no-internet policy doesn't count.
+  await expect(cell(page, 'IoT', 'External')).toHaveText('≈ allow')
+  await expect(cell(page, 'Gateway', 'Gateway')).toHaveText('·')
+})
+
+test('a cell filters the policies, and again shows all', async ({ page }) => {
+  await open(page, '#/firewall')
+  await expect(page.locator('.fw-row.pol')).toHaveCount(7)
+  await cell(page, 'Internal', 'Servers').click()
+  await expect(cell(page, 'Internal', 'Servers')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.fw-policies .panel-head')).toContainText('Policies from Internal to Servers')
+  await expect(page.locator('.fw-row.pol')).toHaveCount(2)
+  await expect(policy(page, 'internal-to-bastion')).toBeVisible()
+  await page.getByRole('button', { name: 'show all' }).click()
+  await expect(page.locator('.fw-row.pol')).toHaveCount(7)
+  // A cell with no policies says what the default does, and offers one.
+  await cell(page, 'Servers', 'IoT').click()
+  await expect(page.locator('.fw-policies .empty')).toContainText("No policies: UniFi's default blocks it.")
+  await page.locator('.fw-policies .empty').getByRole('button', { name: 'add one' }).click()
+  const form = page.locator('.fw-form-panel')
+  await expect(form.locator('.fw-form-grid > div').nth(0).locator('select')).toHaveValue('Servers')
+  await expect(form.locator('.fw-form-grid > div').nth(1).locator('select')).toHaveValue('IoT')
+  // Clicking the selected cell again clears the filter.
+  await cell(page, 'Servers', 'IoT').click()
+  await expect(page.locator('.fw-row.pol')).toHaveCount(7)
+})
+
+test('the policy list: state and where each lives', async ({ page }) => {
+  await open(page, '#/firewall')
+  await expect(policy(page, 'iot-no-internet')).toHaveClass(/off/)
+  await expect(policy(page, 'iot-no-internet').locator('.pill').last()).toHaveText('off')
+  await expect(policy(page, 'internal-to-bastion')).toContainText('Internal⟶Servers 192.0.2.11 :22')
+  await expect(policy(page, 'internal-to-bastion')).toContainText('kept elsewhere in git')
+  await expect(policy(page, 'internal-to-bastion').getByRole('button', { name: 'turn off' })).toHaveCount(0)
+  const own = policy(page, 'guest-to-printer')
+  await expect(own).toContainText('staged by the console')
+  await expect(own.getByRole('button', { name: 'turn off' })).toBeVisible()
+})
+
+test.describe('check a connection', () => {
+  test('allowed, by a policy for that address and port', async ({ page }) => {
+    await open(page, '#/firewall')
+    const v = await checkFlow(page, 'IoT', '192.0.2.210', '8123')
+    await expect(v.locator('.v-head')).toHaveText('Allowed')
+    await expect(v).toContainText('iot-to-home-assistant')
+    await expect(v).toContainText('192.0.2.210 (Servers)')
+  })
+
+  test('not that port: the default blocks it', async ({ page }) => {
+    await open(page, '#/firewall')
+    const v = await checkFlow(page, 'IoT', '192.0.2.210', '22')
+    await expect(v.locator('.v-head')).toHaveText("No policy: UniFi's default blocks it")
+    await expect(v).toHaveClass(/v-block/)
+  })
+
+  test('from an address, placed in its zone by its network', async ({ page }) => {
+    await open(page, '#/firewall')
+    const v = await checkFlow(page, '198.51.100.20', '192.0.2.11', '22')
+    await expect(v.locator('.v-head')).toHaveText('Allowed')
+    await expect(v).toContainText('198.51.100.20 (Internal, network Default)')
+    await expect(v).toContainText('internal-to-bastion')
+  })
+
+  test('the internet, to the port forwards', async ({ page }) => {
+    await open(page, '#/firewall')
+    const v = await checkFlow(page, 'External', '192.0.2.4', '443')
+    await expect(v.locator('.v-head')).toHaveText('Allowed')
+    await expect(v).toContainText('external-port-forwards')
+  })
+
+  test('to the internet: the default allows it', async ({ page }) => {
+    await open(page, '#/firewall')
+    const v = await checkFlow(page, 'Internal', 'External', '443')
+    await expect(v.locator('.v-head')).toHaveText("No policy: UniFi's default allows it")
+  })
+
+  test('ping, and an address it can\'t place', async ({ page }) => {
+    await open(page, '#/firewall')
+    const v = await checkFlow(page, 'Servers', 'Internal', '', 'icmp')
+    await expect(v.locator('.v-head')).toHaveText('Allowed')
+    await expect(v).toContainText('servers-to-internal')
+    await expect(field(check(page), 'Port')).toBeDisabled()
+    await field(check(page), 'To').fill('10.9.9.9') // check-public: ok (an address on no known network)
+    await expect(check(page)).toContainText('10.9.9.9: not a zone, and not on a network the console knows') // check-public: ok (an address on no known network)
+  })
+})
+
+test('a new policy is checked as it\'s written', async ({ page }) => {
+  await open(page, '#/firewall')
+  await page.getByRole('button', { name: /New policy/ }).click()
+  const form = page.locator('.fw-form-panel')
+  const [from, to] = [form.locator('.fw-form-grid > div').nth(0), form.locator('.fw-form-grid > div').nth(1)]
+  await expect(form.getByRole('button', { name: 'Stage pull request' })).toBeDisabled()
+  await to.locator('select').selectOption('Servers')
+  await from.locator('input').fill('198.51.100.0/33')
+  await expect(form).toContainText('198.51.100.0/33: an IPv4 address, a CIDR or a range')
+  await from.locator('input').fill('198.51.100.29')
+  await field(form, 'Ports').fill('22;80')
+  await expect(form).toContainText('Port 22;80: a port, a range')
+  await field(form, 'Ports').fill('22,80')
+  await field(form, 'Protocol').selectOption('all')
+  await expect(form).toContainText('Ports need TCP or UDP')
+  await field(form, 'Protocol').selectOption('tcp')
+  await field(form, 'Object name').fill('guest-to-printer')
+  await expect(form).toContainText("guest-to-printer: there's a policy by that name already")
+  await field(form, 'Object name').fill('admin-to-servers')
+  await expect(form.locator('.issue')).toHaveCount(0)
+  await expect(form).toContainText("Internal → Servers: UniFi's default blocks")
+  await expect(form).toContainText('2 other policies here')
+  await form.getByTitle('Cancel').click()
+  await expect(form).toHaveCount(0)
+})
+
+test('a new policy is staged as one file, and live once merged', async ({ page }) => {
+  await open(page, '#/firewall')
+  await page.getByRole('button', { name: /New policy/ }).click()
+  const form = page.locator('.fw-form-panel')
+  await form.getByRole('button', { name: 'block', exact: true }).click()
+  await form.locator('.fw-form-grid > div').nth(0).locator('select').selectOption('IoT')
+  await form.locator('.fw-form-grid > div').nth(1).locator('select').selectOption('Internal')
+  await field(form, 'Protocol').selectOption('all')
+  await field(form, 'Name').fill('iot-off-the-lan')
+  await expect(field(form, 'Object name')).toHaveValue('iot-off-the-lan')
+  await form.getByRole('button', { name: 'Stage pull request' }).click()
+  const modal = page.locator('.modal')
+  await expect(modal.locator('input').first()).toHaveValue('Firewall: block all traffic from IoT to Internal')
+  await expect(modal).toContainText('router/forwards/firewall-iot-off-the-lan.yaml')
+  const diff = modal.locator('.modal-diff')
+  for (const l of ['kind: FirewallPolicy', 'action: BLOCK', 'protocol: all', 'zone: IoT', 'zone: Internal', 'deletionPolicy: Delete', 'controllerRef']) await expect(diff).toContainText(l)
+  await stagePR(page)
+  await expect(page.locator('.fw-row.staged')).toContainText('iot-off-the-lan')
+  await afterMerge(page)
+  await expect(policy(page, 'iot-off-the-lan').locator('.pill').last()).toHaveText('live')
+  await expect(cell(page, 'IoT', 'Internal')).toHaveText('1')
+  await expect(cell(page, 'IoT', 'Internal')).toHaveClass(/block/)
+})
+
+test('turning the console\'s own policy off, then it\'s off', async ({ page }) => {
+  await open(page, '#/firewall')
+  await policy(page, 'guest-to-printer').getByRole('button', { name: 'turn off' }).click()
+  const modal = page.locator('.modal')
+  await expect(modal.locator('input').first()).toHaveValue('Firewall: turn off guest-to-printer')
+  await expect(modal.locator('.dl-del')).toContainText(['enabled: true'])
+  await expect(modal.locator('.dl-add')).toContainText(['enabled: false'])
+  await stagePR(page)
+  await expect(policy(page, 'guest-to-printer').locator('.pill').last()).toHaveText('changing')
+  await afterMerge(page)
+  await expect(policy(page, 'guest-to-printer').locator('.pill').last()).toHaveText('off')
+  await expect(policy(page, 'guest-to-printer').getByRole('button', { name: 'turn on' })).toBeVisible()
+})
+
+test('editing the console\'s own policy keeps its name', async ({ page }) => {
+  await open(page, '#/firewall')
+  await policy(page, 'guest-to-printer').getByTitle('Edit').click()
+  const form = page.locator('.fw-form-panel')
+  await expect(form.locator('.panel-head')).toContainText('Change guest-to-printer')
+  await expect(field(form, 'Object name')).toBeDisabled()
+  await expect(field(form, 'Ports')).toHaveValue('631,9100')
+  await field(form, 'Ports').fill('631')
+  await form.getByRole('button', { name: 'Stage pull request' }).click()
+  const modal = page.locator('.modal')
+  await expect(modal.locator('textarea')).toHaveValue(/^Changes the firewall policy/)
+  await expect(modal).toContainText('router/forwards/firewall-guest-to-printer.yaml')
+  await expect(modal.locator('.modal-diff')).toContainText('port: "631"')
+})
+
+test('removing the console\'s own policy, then it\'s gone', async ({ page }) => {
+  await open(page, '#/firewall')
+  await policy(page, 'guest-to-printer').getByTitle('Remove (a pull request)').click()
+  const modal = page.locator('.modal')
+  await expect(modal.getByText('REMOVE · 1 file')).toBeVisible()
+  await expect(modal).toContainText('firewall-guest-to-printer.yaml (deleted)')
+  await stagePR(page)
+  await expect(policy(page, 'guest-to-printer').locator('.pill').last()).toHaveText('removing')
+  await afterMerge(page)
+  await expect(policy(page, 'guest-to-printer')).toHaveCount(0)
+  await expect(cell(page, 'Hotspot', 'Internal')).toHaveText('≈ block')
+})

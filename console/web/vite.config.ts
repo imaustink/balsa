@@ -11,7 +11,10 @@ export default defineConfig({
   // Unit tests: next to the code, *.test.ts(x). End-to-end: e2e/, Playwright.
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
+    // Logic in Node; components (*.test.tsx) in happy-dom.
     environment: 'node',
+    environmentMatchGlobs: [['src/**/*.test.tsx', 'happy-dom']],
+    setupFiles: ['src/test/setup.ts'],
     coverage: { include: ['src/**/*.{ts,tsx}'], exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx'] },
   },
 })

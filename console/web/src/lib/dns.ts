@@ -1,6 +1,7 @@
 import { Document, isMap, parseDocument } from 'yaml'
 import type { Answer, Lookup, Proposal, Repo, Snapshot } from './api'
 import { isIPv4 } from './ip'
+import { styleOf } from './yaml'
 
 // Blocky's config, as the console edits it: its values file in the config
 // repo (balsa's blocky component merges `config:` over its defaults). Only
@@ -109,7 +110,7 @@ export function applyDNSEdits(content: string | undefined, edits: DNSEdit[]): st
       doc.setIn([...path, key], value)
     }
   }
-  const s = doc.toString(OUT)
+  const s = doc.toString(parsed && isMap(parsed.contents) ? styleOf(content!) : OUT)
   return s.trim() === '{}' ? '' : s
 }
 

@@ -157,9 +157,11 @@ export function Canvas({ tree, spec, ctx, issues, locked, presets, onPreset, onA
                   role="button" tabIndex={0} title={n.locked ? `${info.label}: ${n.locked}` : `${info.label}: click to configure`}
                   onClick={() => { if (picking) { if (can) add(picking, n) } else if (!locked) onEdit(n) }}
                   onKeyDown={e => { if (e.key === 'Enter' && !locked) onEdit(n) }}
-                  onDragOver={e => { if (can) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOver(n.id) } }}
-                  onDragLeave={() => setOver(o => (o === n.id ? null : o))}
-                  onDrop={e => { if (can && dragging) { e.preventDefault(); e.stopPropagation(); add(dragging, n) } }}>
+                  // A component that can't take it refuses the drop: it doesn't
+                  // fall through to the grid and land somewhere else.
+                  onDragOver={e => { e.stopPropagation(); if (can) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(n.id) } }}
+                  onDragLeave={e => { if (!inside(e)) setOver(o => (o === n.id ? null : o)) }}
+                  onDrop={e => { e.stopPropagation(); if (can && dragging) { e.preventDefault(); add(dragging, n) } }}>
                   <span className="fn-icon"><KindIcon kind={n.kind} width={20} /></span>
                   <span className="fn-text">
                     <em>{info.label}</em>
@@ -192,6 +194,14 @@ export function Canvas({ tree, spec, ctx, issues, locked, presets, onPreset, onA
       </div>
     </div>
   )
+}
+
+/** A drag event still over its element: dragleave also fires when the pointer
+ *  moves onto one of the element's children (and Chromium often leaves
+ *  relatedTarget empty), so ask where the pointer is. */
+function inside(e: React.DragEvent<HTMLElement>) {
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom
 }
 
 /** Why a kind can't be added anywhere right now. */

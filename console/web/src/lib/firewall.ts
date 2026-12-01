@@ -1,6 +1,7 @@
 import { Document, parseDocument } from 'yaml'
 import type { AppFile, Firewall, Network, Policy, Proposal, Repo, RepoState } from './api'
 import { isIPv4 } from './ip'
+import { styleOf } from './yaml'
 
 // The router's zone-based firewall (UniFi's, through unifi-operator's
 // FirewallZone, FirewallPolicy and Network): what reaches what, and the
@@ -199,7 +200,8 @@ export function policyYAML(fw: Firewall, d: PolicyDraft, why: string): string {
 export function setPolicyEnabled(content: string, on: boolean): string {
   const doc = parseDocument(content)
   doc.setIn(['spec', 'enabled'], on)
-  return doc.toString({ lineWidth: 0 })
+  // Only that line changes: the rest is written the way the file had it.
+  return doc.toString(styleOf(content))
 }
 
 /** A draft from a policy, for editing one the console wrote. */

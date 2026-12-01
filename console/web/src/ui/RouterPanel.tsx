@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Forward, RepoState, Snapshot } from '../lib/api'
 import {
   canWriteForwards, forwardFile, forwardIssues, forwardPath, forwardTargets, forwardYAML, fwdTargetLabel,
-  slugID, stagedForwards, type ForwardDraft, type Proto,
+  slugID, stagedForwards, typingID, type ForwardDraft, type Proto,
 } from '../lib/forwards'
 import { StageModal } from '../ui/StageModal'
 import { Pill } from './hud'
@@ -137,7 +137,9 @@ function ForwardForm({ snap, onCancel, onStage }: { snap: Snapshot; onCancel: ()
   const target = targets.find(t => t.ip === d.forwardIP)
   const set = (p: Partial<ForwardDraft>) => setD(x => {
     const n = { ...x, ...p }
-    if (!idTouched) n.id = slugID(`${n.name || target?.label.split('/').pop() || 'forward'}-${n.wanPort}`)
+    // The target as it is after this change, not before it.
+    const t = targets.find(x => x.ip === n.forwardIP)
+    if (!idTouched) n.id = slugID(`${n.name || t?.label.split('/').pop() || 'forward'}-${n.wanPort}`)
     return n
   })
   const issues = d.wanPort || d.forwardIP ? forwardIssues(d, snap.router) : []
@@ -178,7 +180,7 @@ function ForwardForm({ snap, onCancel, onStage }: { snap: Snapshot; onCancel: ()
       </div>
       <div className="row2">
         <label className="field"><span className="f-label">Name<i>as the router shows it</i></span><input value={d.name} placeholder="Minecraft" onChange={e => set({ name: e.target.value })} /></label>
-        <label className="field"><span className="f-label">Object name</span><input value={d.id} spellCheck={false} onChange={e => { setIdTouched(true); setD(x => ({ ...x, id: slugID(e.target.value) })) }} /></label>
+        <label className="field"><span className="f-label">Object name</span><input value={d.id} spellCheck={false} onChange={e => { setIdTouched(true); setD(x => ({ ...x, id: typingID(e.target.value) })) }} /></label>
       </div>
       {issues.map(i => <div key={i} className="issue error">✕ {i}</div>)}
       <div className="modal-actions">

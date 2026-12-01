@@ -100,7 +100,7 @@ export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsF
 }
 
 // Fields whose issues the editor shows under the field itself.
-const FIELD_SHOWN = new Set(['name', 'image', 'port', 'replicas', 'host', 'hostname', 'sso', 'oidc', 'health', 'lb', 'database', 'resources'])
+const FIELD_SHOWN = new Set(['name', 'image', 'port', 'replicas', 'host', 'hostname', 'sso', 'oidc', 'health', 'lb', 'database'])
 
 interface EditorProps {
   kind: Node['kind']; node?: Node

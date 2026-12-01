@@ -30,7 +30,10 @@ var (
 // Kube reads the cluster. It only ever lists and gets: the console changes
 // nothing in the cluster directly, everything goes through git.
 type Kube struct {
-	cs      *kubernetes.Clientset
+	cs kubernetes.Interface
+	// raw GETs an API path (metrics-server's lists, which have no typed
+	// client here).
+	raw     func(ctx context.Context, path string) ([]byte, error)
 	dyn     dynamic.Interface
 	argoNS  string
 	version string
@@ -79,7 +82,9 @@ func newKube(kubeconfig, argoNS string) (*Kube, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := &Kube{cs: cs, dyn: dyn, argoNS: argoNS}
+	k := &Kube{cs: cs, dyn: dyn, argoNS: argoNS, raw: func(ctx context.Context, path string) ([]byte, error) {
+		return cs.RESTClient().Get().AbsPath(path).DoRaw(ctx)
+	}}
 	if v, err := cs.Discovery().ServerVersion(); err == nil {
 		k.version = v.GitVersion
 	}
@@ -521,14 +526,14 @@ func (k *Kube) metrics(ctx context.Context) (nodes map[string][2]int64, pods map
 			} `json:"containers"`
 		} `json:"items"`
 	}
-	raw, err := k.cs.RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").DoRaw(ctx)
+	raw, err := k.raw(ctx, "/apis/metrics.k8s.io/v1beta1/nodes")
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := json.Unmarshal(raw, &nl); err != nil {
 		return nil, nil, err
 	}
-	raw, err = k.cs.RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/pods").DoRaw(ctx)
+	raw, err = k.raw(ctx, "/apis/metrics.k8s.io/v1beta1/pods")
 	if err != nil {
 		return nil, nil, err
 	}

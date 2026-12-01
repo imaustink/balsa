@@ -107,6 +107,11 @@ export function stagedForwards(proposals: Proposal[], repo: Repo) {
 
 export const slugID = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63)
 
+/** An object name as it's typed: the same characters as slugID, but a
+ *  dash may end it for now (the next keystroke may follow it); the issues
+ *  check catches one left at the end. */
+export const typingID = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 63)
+
 export const toProto = (p: string): Proto => (p.toLowerCase() === 'udp' ? 'udp' : p.toLowerCase() === 'tcp_udp' ? 'tcp_udp' : 'tcp')
 
 export const fwdTargetLabel = (f: Forward, targets: ForwardTarget[]) => targets.find(t => t.ip === f.forwardIP)?.label ?? 'outside the cluster'
