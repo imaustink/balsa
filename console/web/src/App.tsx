@@ -45,7 +45,8 @@ export default function App() {
   const setFocus = (id: string | null) => { setFocusRaw(id); if (id) setRouterOpen(false) }
   const [palette, setPalette] = useState(false)
   const [decom, setDecom] = useState<string | null>(null)
-  const [booted, setBooted] = useState(false)
+  // The boot screen is for people: a browser driven by tests skips it.
+  const [booted, setBooted] = useState(() => navigator.webdriver === true)
 
   useEffect(() => {
     const on = () => setRoute(readRoute())

@@ -26,6 +26,7 @@ type Demo struct {
 	nextPR    int
 	lbs       map[string]string  // app -> assigned address
 	forwards  map[string]AppFile // port forward files, by forward name
+	mergeIn   time.Duration      // how long a proposal waits to merge itself
 	policies  map[string]AppFile // firewall policy files, by policy name
 	dns       AppFile            // Blocky's values file
 }
@@ -186,7 +187,7 @@ resources:
 }
 
 func newDemo() *Demo {
-	d := &Demo{start: time.Now(), apps: map[string]*demoApp{}, nextPR: 41, lbs: map[string]string{"traefik": "192.0.2.200", "blocky": "192.0.2.207"}, forwards: map[string]AppFile{}, policies: map[string]AppFile{}}
+	d := &Demo{start: time.Now(), mergeIn: demoMergeIn, apps: map[string]*demoApp{}, nextPR: 41, lbs: map[string]string{"traefik": "192.0.2.200", "blocky": "192.0.2.207"}, forwards: map[string]AppFile{}, policies: map[string]AppFile{}}
 	d.setForward("minecraft-java", demoMinecraftForward)
 	d.setPolicy("guest-to-printer", demoGuestPolicy)
 	d.setDNS(demoDNSValues)
@@ -309,11 +310,11 @@ func (d *Demo) Propose(ctx context.Context, req ProposeRequest, user string) (*P
 			Branch: BranchPrefix + slug(req.Title) + "-" + now.UTC().Format("20060102-150405"),
 			Author: firstNonEmpty(user, "balsa-console"), Created: now, Changes: req.Changes, Checks: "pending",
 		},
-		mergeAt: now.Add(demoMergeIn),
+		mergeAt: now.Add(d.mergeIn),
 	}
 	d.proposals = append(d.proposals, p)
 	go func() { // CI goes green halfway
-		time.Sleep(demoMergeIn / 2)
+		time.Sleep(d.mergeIn / 2)
 		d.mu.Lock()
 		p.Checks = "success"
 		d.mu.Unlock()

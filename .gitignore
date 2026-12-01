@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .DS_Store
+console/web/test-results/
+console/web/playwright-report/
+console/web/coverage/
+console/web/e2e/.bin/

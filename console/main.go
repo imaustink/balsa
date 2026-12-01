@@ -109,10 +109,20 @@ func main() {
 
 	if *demo {
 		d := newDemo()
+		// For tests: proposals merge sooner, or the repo is read-only.
+		if v := env("BALSA_DEMO_MERGE_IN", ""); v != "" {
+			if d.mergeIn, err = time.ParseDuration(v); err != nil {
+				log.Error("BALSA_DEMO_MERGE_IN", "err", err)
+				os.Exit(1)
+			}
+		}
 		s.src, s.git = d, d
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
 		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile}
 		s.dns = d
+		if env("BALSA_DEMO_READONLY", "") == "true" {
+			s.repo.Writable = false
+		}
 		log.Info("demo mode: a pretend cluster and repo")
 	} else {
 		k, err := newKube(*kubeconfig, env("BALSA_ARGOCD_NAMESPACE", "argocd"))
