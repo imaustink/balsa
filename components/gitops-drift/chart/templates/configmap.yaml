@@ -1,0 +1,27 @@
+{{- $defaults := dict "skipResources" (list) "allow" (list) }}
+{{- if .Values.allowlist.defaults }}
+{{- $defaults = .Files.Get "files/default-allowlist.json" | fromJson }}
+{{- end }}
+{{- range .Values.allowlist.extra }}
+{{- if not .reason }}
+{{- fail (printf "gitops-drift: allowlist.extra rule without a reason: %v" .) }}
+{{- end }}
+{{- end }}
+{{- /* concat of two empty lists is nil, which renders as null: start from list. */ -}}
+{{- $skip := concat (list) $defaults.skipResources .Values.skipResources.extra }}
+{{- $allow := concat (list) $defaults.allow .Values.allowlist.extra }}
+{{- $allowlist := dict
+  "skipResources" (ternary $skip (list) (gt (len $skip) 0))
+  "allow" (ternary $allow (list) (gt (len $allow) 0))
+}}
+# The scanner and its allowlist. Each Job reads them when it starts.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitops-drift
+  namespace: {{ .Release.Namespace }}
+data:
+  scan.py: |
+{{ .Files.Get "files/scan.py" | indent 4 }}
+  allowlist.json: |
+{{ toPrettyJson $allowlist | indent 4 }}

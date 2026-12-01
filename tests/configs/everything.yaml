@@ -48,6 +48,15 @@ components:
       vault:
         values:
           auditRole: { enabled: true }
+  gitops-drift:
+    enabled: true
+    apps:
+      gitops-drift:
+        values:
+          allowlist:
+            extra:
+              - { namespace: example, resource: secrets, name: session-.*, reason: an example app's per-user Secrets }
+          skipResources: { extra: ['widgets\\.example\\.com'] }
   tofu-controller:
     enabled: true
     apps:

@@ -1,0 +1,47 @@
+# Filled in by the bootstrap chart from the cluster config.
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+# When the scan runs, in the nodes' local time (kube-controller-manager's).
+schedule: "30 7 * * *"
+
+# Any image with Python 3 (standard library only).
+image: python:3.13-slim
+
+# What isn't drift. The scan reports an object only if Argo CD doesn't track
+# it, no ownerReference points at a controller, and no rule here matches.
+allowlist:
+  # balsa's rules (files/default-allowlist.json): Kubernetes and k3s, and the
+  # runtime state of balsa's own components (Longhorn's volumes and CSI
+  # parts, cert-manager's certificates, Bank-Vaults' unseal keys,
+  # StatefulSet claims, ...). false starts from nothing.
+  defaults: true
+  # Your own, added to the defaults. Each rule matches when every key it has
+  # matches, as full-match regular expressions: `resource` (plural.group, or
+  # plural for the core group), `namespace` ("-" when cluster-scoped), `name`,
+  # and `annotation` / `label` (some key on the object). Every rule needs a
+  # `reason`: the scan refuses to start without one.
+  #   - namespace: myapp
+  #     resource: secrets
+  #     name: session-.*
+  #     reason: myapp's per-user session Secrets, made by the app
+  extra: []
+
+# Resource types never listed (plural.group regexes): high-churn or purely
+# runtime types, on top of the defaults' list (events, pods, Longhorn's
+# volumes, ...).
+skipResources:
+  extra: []
+
+# The GitOpsDrift alert (needs the monitoring component; the catalog switches
+# this on with it): the scan hasn't succeeded for over a day, because it
+# found something or failed.
+monitoring:
+  enabled: false
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []
