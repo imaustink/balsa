@@ -1,5 +1,37 @@
 # balsa
 
+## What belongs here
+
+balsa packages one person's homelab platform so that others can run it on
+their own clusters. A cluster's config repo (the homelab is one) only turns
+components on and sets values. So:
+
+- **Generic goes here.** If someone else running balsa would want it, it's a
+  component, a values option, or an Ansible role in `modules/`, not glue in
+  a config repo. When a config repo has built something generic itself, move
+  it here with its cluster-specific parts turned into values.
+- **Safe by default, opt-in when it isn't.** A new component is off until
+  `components.<c>.enabled`. A new option changes nothing until it's set, and
+  a default render stays byte-identical (check with `helm template` before
+  and after).
+- **Escape hatches, not assumptions.** Other people's clusters are weird.
+  Before hard-coding a choice, give a way around it:
+  - values overrides for every app;
+  - `extraObjects`, `extra*` lists (`extraPolicies`, `extraKubernetesRoles`,
+    ...), and per-item `labels`/`annotations`;
+  - upstream config passed through as-is (`audit`, `purgeUnmanagedConfig`)
+    rather than re-modelled;
+  - allowlists and overrides that merge with balsa's defaults instead of
+    replacing them.
+- **Nothing from one cluster:** no domains, hosts, IPs, account IDs or
+  personal apps. Config repos check with their `tools/check-balsa`.
+- **Reconcile, don't just alert.** Prefer things that keep live state equal
+  to git and revert drift: Argo CD, operators, ACK for AWS, Crossplane for
+  other APIs, `host_pull` for hosts. A drift alert is for what can't be
+  reconciled.
+- **Document the pattern, not just the knob.** A component README says what
+  it's for, what's on by default, and how a cluster bends it.
+
 ## Releases
 
 Merging a PR to main is the release. `.github/workflows/release.yaml` does the
