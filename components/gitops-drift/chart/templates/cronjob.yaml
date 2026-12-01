@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gitops-drift
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # Keep the last failed Job: its log is the list of what was found.
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          annotations:
+            # The script and allowlist, so a changed one shows in the Job.
+            checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        spec:
+          serviceAccountName: gitops-drift
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: scan
+              image: {{ .Values.image }}
+              # -I: ignore the environment and the script's directory for imports.
+              command: ["python3", "-I", "/config/scan.py"]
+              env:
+                - { name: ALLOWLIST, value: /config/allowlist.json }
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: config, mountPath: /config, readOnly: true }
+          volumes:
+            - name: config
+              configMap:
+                name: gitops-drift

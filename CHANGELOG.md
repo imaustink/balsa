@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.22.0
+
+A daily scan for objects that nothing in git accounts for.
+
+- **New component: `gitops-drift`** (off by default). A CronJob lists every
+  object's metadata (never Secret data) and reports what no Argo CD app
+  tracks, no controller owns and no allowlist rule covers: things made by
+  hand that a rebuild from git would lose. With monitoring, `GitOpsDrift`
+  fires when the scan hasn't succeeded for a day.
+- **Allowlist:** balsa's defaults cover Kubernetes, k3s and balsa's own
+  components' runtime state. Your rules go in `allowlist.extra`, and every
+  rule must give a `reason`. `skipResources.extra` adds types to skip.
+- Nothing changes unless you enable it.
+
 ## v0.21.0
 
 A read-only Vault role, for checking Vault's configuration against git.

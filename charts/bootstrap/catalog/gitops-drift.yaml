@@ -1,0 +1,17 @@
+description: A daily scan for live objects that nothing in git accounts for (no Argo CD app tracks them, no controller owns them, no allowlist rule covers them), with an alert. Metadata only. Optional.
+enabled: false
+apps:
+  gitops-drift:
+    namespace: gitops-drift
+    path: components/gitops-drift/chart
+    # The GitOpsDrift alert when monitoring is enabled.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $mon := include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+      monitoring:
+        enabled: {{ ternary "true" "false" (not (empty $mon)) }}
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]

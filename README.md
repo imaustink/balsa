@@ -60,6 +60,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [zot](components/zot/) | Container registry with SSO | off |
 | [ack](components/ack/) | AWS Controllers for Kubernetes (S3, IAM) | off |
 | [tofu-controller](components/tofu-controller/) | OpenTofu stacks from git, re-applied on an interval (GitHub, Cloudflare, ...) | off |
+| [gitops-drift](components/gitops-drift/) | A daily scan for objects nothing in git accounts for, with an alert | off |
 | [system-upgrade-controller](components/system-upgrade-controller/) | k3s and OS upgrades as Plans | off |
 | [k3s-patroni](components/k3s-patroni/) | For a k3s datastore on Patroni: Postgres gateway and database operator | off |
 

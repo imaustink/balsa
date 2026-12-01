@@ -1,0 +1,27 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gitops-drift
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+    - name: gitops-drift
+      rules:
+        - alert: GitOpsDrift
+          # The daily scan exits non-zero when it finds objects outside git
+          # (or can't finish), so it hasn't succeeded for over a day.
+          expr: >-
+            time() - max(kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="gitops-drift"}) > 26 * 3600
+            or absent(kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="gitops-drift"})
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: Objects in the cluster that nothing in git accounts for.
+            description: >-
+              The gitops-drift scan found objects Argo CD doesn't track, no
+              controller owns and the allowlist doesn't cover, or it failed.
+              The list is the failed Job's log: kubectl -n {{ .Release.Namespace }}
+              logs job/<the failed job>. Put each in git, delete it, or (runtime
+              state only) add an allowlist rule with a reason.
+{{- end }}

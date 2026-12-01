@@ -1,0 +1,5 @@
+apiVersion: v2
+name: gitops-drift
+description: A daily scan for live objects that nothing in git accounts for (no Argo CD app tracks them, no controller owns them, no allowlist rule covers them).
+type: application
+version: 0.1.0
