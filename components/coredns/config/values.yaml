@@ -1,0 +1,29 @@
+# Filled in by the bootstrap chart from the cluster config.
+balsa: {}
+
+# The Deployment k3s installs (/var/lib/rancher/k3s/server/manifests/coredns.yaml).
+deployment:
+  name: coredns
+  # Its pods' labels, for the PodDisruptionBudget.
+  selector:
+    k8s-app: kube-dns
+
+# k3s runs one CoreDNS pod. Its manifest never sets `replicas` (1 is only the
+# Kubernetes default), and k3s re-applying the manifest at start leaves the
+# count alone, so a HorizontalPodAutoscaler can own it. k3s's manifest
+# already spreads the pods one per node and gives them a CPU request, which
+# the autoscaler needs (metrics-server, also bundled with k3s).
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 3
+  # Average CPU use, as a percentage of the pods' request (k3s: 100m).
+  targetCPUUtilizationPercentage: 70
+
+# At most this many CoreDNS pods down at once for a drain.
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# Objects of your own, deployed in the same Application, rendered as is.
+extraObjects: []
