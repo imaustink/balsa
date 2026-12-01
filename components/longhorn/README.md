@@ -31,11 +31,20 @@ middlewares, the UI also needs `oauth2-proxy`.
   (`s3://<bucket>@<region>/longhorn/`). The credentials are Secret
   `longhorn-backup-secret` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
   `AWS_ENDPOINTS`), from the secret store. The recurring job `nightly-backups`
-  backs up the volumes in group `backup`. Add a volume by labelling it
-  (`recurring-job-group.longhorn.io/backup: enabled`); an app's volume
-  through the app interface takes `backup: true` (or a group's name), which
-  labels its claim for Longhorn to copy to the volume. Never point a backup
-  job at the `default` group: every volume is in it.
+  backs up the volumes in group `backup`. Put a volume in it **through its
+  PersistentVolumeClaim**, in git, so the choice survives the volume being
+  recreated: an app's volume through the app interface takes `backup: true`
+  (or a group's name); any other chart, set these two labels on the claim
+  (balsa's ntfy and pocket-id take them as `persistence.labels`):
+
+  ```yaml
+  recurring-job.longhorn.io/source: enabled          # Longhorn copies the claim's job labels to its volume
+  recurring-job-group.longhorn.io/backup: enabled    # the group
+  ```
+
+  Don't label the Longhorn Volume itself: that lives only in the cluster,
+  and a restored or rebuilt volume silently drops out of backups. Never
+  point a backup job at the `default` group: every volume is in it.
 - **Postgres.** Databases that replicate themselves (CloudNativePG) don't need
   Longhorn's replicas as well: give them `storageClass: longhorn-single` (1
   replica, `dataLocality: best-effort`), so each instance keeps a local volume
