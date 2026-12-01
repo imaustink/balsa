@@ -31,13 +31,17 @@ configuration:
   alertFilterRegexp: >-
     ^(LonghornVolumeDegraded|LonghornVolumeFaulted|CNPGInstanceDown|CNPGReplicaNotStreaming|CNPGReplicationLag|K3sDatastoreMemberDown|K3sDatastoreNoPrimary|K3sDatastorePostgresDown|K3sDatastoreReplicaNotStreaming|K3sDatastoreReplicationLag|K3sDatastoreTooFewReplicas|K3sDatastoreFailsafeActive|K3sDatastorePaused|KubeNodeNotReady|KubeNodeUnreachable|KubeNodeReadinessFlapping|KubeStatefulSetReplicasMismatch)$
 
-  # Drain, but don't wait forever: Longhorn's last-replica PodDisruptionBudgets
-  # and Postgres primaries' PDBs (0 disruptions allowed) would block a drain
-  # indefinitely. After 10 minutes, reboot anyway: CNPG fails the primary over,
-  # Longhorn reattaches the volume when the node is back.
-  drainTimeout: 10m
+  # Drain, and only reboot once the drain has finished: PodDisruptionBudgets
+  # are respected, never overridden. The drain doesn't block for long:
+  # CloudNativePG switches a primary over as soon as its node is cordoned,
+  # and Longhorn (node-drain-policy block-for-eviction-if-contains-last-replica,
+  # longhorn component) copies a volume's last replica to another node before
+  # releasing it. If the drain still isn't done after an hour, kured
+  # uncordons the node, releases the lock and tries again on a later check.
+  # The node isn't rebooted until then.
+  drainTimeout: 60m
   skipWaitForDeleteTimeout: "60"
-  forceReboot: true
+  forceReboot: false
 
   annotateNodes: true
 
@@ -47,4 +51,5 @@ metrics:
 
 resources:
   requests: { cpu: 10m, memory: 32Mi }
-  limits: { memory: 64Mi }
+  # 64Mi was too close: kured sits at 50-55Mi on a Raspberry Pi.
+  limits: { memory: 128Mi }

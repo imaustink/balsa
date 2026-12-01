@@ -9,6 +9,12 @@ cluster comes from the secret store (Vault, by default) through an
 | `external-secrets` | chart `external-secrets` | `external-secrets` |
 | `external-secrets-config` | [`config/`](config/) (balsa chart) | `external-secrets` |
 
+The chart's webhook runs **2 pods** on different nodes with a
+PodDisruptionBudget ([values/external-secrets.yaml](values/external-secrets.yaml)):
+the API server refuses ExternalSecret and SecretStore changes while it's
+unreachable, which fails the sync of every app that has one. Your overrides:
+`<config.path>/external-secrets/values.yaml`.
+
 ## external-secrets-config
 
 [`config/values.yaml`](config/values.yaml) documents every setting. Your

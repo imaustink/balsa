@@ -10,6 +10,10 @@ backs them up (base backups and WAL) to S3.
 | `cloudnative-pg` | The operator and its CRDs | [`values/cloudnative-pg.yaml`](values/cloudnative-pg.yaml); yours in `<config.path>/cloudnative-pg/values.yaml` |
 | `barman-cloud-plugin` | The backup plugin (`barmancloud.cnpg.io` `ObjectStore`) | chart defaults; yours in `<config.path>/barman-cloud-plugin/values.yaml` |
 
+The operator runs **2 pods** on different nodes (leader election picks the
+one that reconciles): it also serves the admission webhooks for `Cluster`,
+`Backup` and friends, which the API server refuses while they're unreachable.
+
 Both apps have `prune: false`: the charts own the CRDs, and deleting a CRD
 deletes every Cluster.
 

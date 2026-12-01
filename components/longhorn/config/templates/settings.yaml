@@ -11,6 +11,7 @@
 {{- end }}
 {{- $settings := merge (deepCopy (.Values.settings | default dict)) (get $profiles $profile | default dict) }}
 {{- range $name, $value := $settings }}
+{{- if not (kindIs "invalid" $value) }}
 ---
 apiVersion: longhorn.io/v1beta2
 kind: Setting
@@ -18,4 +19,5 @@ metadata:
   name: {{ $name }}
   namespace: {{ $.Release.Namespace }}
 value: {{ $value | toString | quote }}
+{{- end }}
 {{- end }}
