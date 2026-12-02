@@ -106,9 +106,10 @@ monitoring:
   rules: true
   dashboard: true
 
+# ~25Mi; CPU follows query volume (~50m per replica answering a household).
 resources:
   requests:
-    cpu: 20m
+    cpu: 50m
     memory: 64Mi
   limits:
     # Large blocklists live in memory; raise this if you add many.

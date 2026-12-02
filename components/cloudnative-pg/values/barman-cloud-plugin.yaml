@@ -1,0 +1,10 @@
+# balsa's defaults for the plugin-barman-cloud chart (app barman-cloud-plugin).
+# Your overrides: <config.path>/barman-cloud-plugin/values.yaml.
+
+# Requests and memory limits: without requests these pods are BestEffort
+# (first evicted under memory pressure) and scheduled as if they used nothing.
+# From 7 days of use on a Raspberry Pi cluster. No CPU limits: on small nodes
+# they only throttle.
+resources:              # ~65Mi
+  requests: { cpu: 10m, memory: 96Mi }
+  limits: { memory: 192Mi }

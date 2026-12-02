@@ -15,6 +15,9 @@ crds:
 # with a PodDisruptionBudget so a drain never takes both.
 webhook:
   replicaCount: 2
+  resources:            # ~62Mi each
+    requests: { cpu: 10m, memory: 80Mi }
+    limits: { memory: 160Mi }
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
@@ -26,3 +29,15 @@ webhook:
         matchLabels:
           app.kubernetes.io/instance: cert-manager
           app.kubernetes.io/component: webhook
+
+# Requests and memory limits: without requests these pods are BestEffort
+# (first evicted under memory pressure) and scheduled as if they used nothing.
+# From 7 days of use on a Raspberry Pi cluster. No CPU limits: on small nodes
+# they only throttle.
+resources:              # the controller, ~95Mi
+  requests: { cpu: 10m, memory: 128Mi }
+  limits: { memory: 256Mi }
+cainjector:
+  resources:            # ~90Mi, peaks of 105Mi
+    requests: { cpu: 10m, memory: 128Mi }
+    limits: { memory: 256Mi }

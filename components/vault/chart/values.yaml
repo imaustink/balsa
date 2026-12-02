@@ -20,8 +20,9 @@ podDisruptionBudget:
   enabled: true
   maxUnavailable: 1
 
+# Each Vault server: ~270Mi and ~90m with a small KV store.
 resources:
-  requests: { memory: 128Mi, cpu: 50m }
+  requests: { memory: 320Mi, cpu: 100m }
   limits: { memory: 512Mi, cpu: 500m }
 
 # The bank-vaults containers: the unsealer sidecar in each Vault pod and the

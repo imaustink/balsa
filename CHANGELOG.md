@@ -2,10 +2,24 @@
 
 ## v0.23.2
 
-Resource defaults that didn't match what the software uses, measured on a
-Raspberry Pi cluster over 7 days. Requests now cover typical use; memory
-limits are unchanged unless noted.
+Resource defaults that match what the software uses, measured on a 9-node
+Raspberry Pi cluster over 7 days: memory requests cover the p95 working set,
+memory limits ~1.5x the peak, CPU requests the p95 of 30-minute averages, and
+no CPU limits. A cluster's own values still override any of them.
 
+- **Requests and memory limits where there were none** (BestEffort pods,
+  first evicted under memory pressure): Argo CD (controller 1Gi, repo-server
+  384Mi, server 192Mi, redis, ApplicationSet and notifications controllers),
+  cert-manager (controller, webhook, cainjector), External Secrets
+  (controller, webhook, cert-controller), the CloudNativePG operator, the
+  Barman Cloud plugin (new defaults file), external-dns, MetalLB (controller,
+  speaker 75m/112Mi), Traefik's structured `values`, Grafana's sidecars and
+  the Prometheus/Alertmanager config-reloader.
+- **Raised:** Prometheus 1Gi/2Gi -> 1.5Gi/3Gi (OOM-killed at 2Gi on a
+  five-server cluster; raise it further for bigger ones), Grafana 128Mi ->
+  576Mi (limit 768Mi; it peaked at the old 512Mi limit), kube-state-metrics
+  64 -> 96Mi, Vault 128Mi/50m -> 320Mi/100m, zot 128 -> 320Mi (CPU 50 ->
+  25m), blocky CPU 20 -> 50m.
 - **Memory requests raised to cover real use:** kured 32 -> 80Mi (uses
   50-55Mi), kube-vip 32 -> 80Mi (~64Mi), ext-postgres-operator 32 -> 96Mi
   (65-75Mi), Alertmanager 32 -> 64Mi (~48Mi).
