@@ -128,6 +128,22 @@ func checkDevices(c FileChange, old string, exists bool) error {
 	return nil
 }
 
+// holdsDevice: the file, as it is, has a Device object in it. Where the
+// devices share their folder with the router objects the console writes,
+// only such files are device files; the rest are the router rules'.
+func holdsDevice(content string) bool {
+	docs, err := yamlDocs(content)
+	if err != nil {
+		return true // can't tell: the stricter rule
+	}
+	for _, d := range docs {
+		if d != nil && d["kind"] == "Device" {
+			return true
+		}
+	}
+	return false
+}
+
 // withoutFirmware: a copy of a Device document without spec.firmware
 // (other documents as they are).
 func withoutFirmware(doc map[string]any) map[string]any {
@@ -268,7 +284,8 @@ func validateChanges(req *ProposeRequest, r Rules) error {
 			}
 			continue
 		}
-		if dp := strings.Trim(r.DevicesPath, "/"); dp != "" && clean == c.Path && path.Dir(clean) == dp && dp != appsPath {
+		if dp := strings.Trim(r.DevicesPath, "/"); dp != "" && clean == c.Path && path.Dir(clean) == dp && dp != appsPath &&
+			(dp != r.RouterPath || holdsDevice(r.DeviceFiles[clean])) {
 			if !strings.HasSuffix(clean, ".yaml") && !strings.HasSuffix(clean, ".yml") {
 				return fmt.Errorf("%s: in %s the console only changes YAML files", c.Path, dp)
 			}

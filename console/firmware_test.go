@@ -275,3 +275,46 @@ func TestNetDeviceFirmware(t *testing.T) {
 		t.Fatalf("unmanaged: %+v", d.Firmware)
 	}
 }
+
+// Devices in the folder the console writes router objects to: files with a
+// Device in them are device files; the router objects are the router rules',
+// and the folder's other files are still nobody's.
+func TestCheckDevicesSharedFolder(t *testing.T) {
+	obj := func(kind, name string) string {
+		return "apiVersion: example.com/v1alpha1\nkind: " + kind + "\nmetadata:\n  name: " + name + "\nspec: {}\n"
+	}
+	rules := Rules{AppsPath: "apps", DevicesPath: "unifi", RouterPath: "unifi",
+		RouterKinds: []RouterKind{{Prefix: ForwardPrefix, APIVersion: "example.com/v1alpha1", Kind: "PortForward"}},
+		DeviceFiles: map[string]string{
+			"unifi/050-devices.yaml":       demoDevicesYAML,
+			"unifi/030-port-forwards.yaml": obj("PortForward", "web"),
+			"unifi/portforward-game.yaml":  obj("PortForward", "game"),
+		}}
+	propose := func(c FileChange) error {
+		return validateChanges(&ProposeRequest{Title: "t", Changes: []FileChange{c}}, rules)
+	}
+	ok := withFirmware(t, demoDevicesYAML, "switch-rack", "7.2.123.16565")
+	if err := propose(FileChange{Path: "unifi/050-devices.yaml", Content: ok}); err != nil {
+		t.Errorf("firmware: %v", err)
+	}
+	if err := propose(FileChange{Path: "unifi/050-devices.yaml", Content: strings.Replace(ok, "mode: Manage", "mode: Observe", 1)}); err == nil {
+		t.Error("a device file changed otherwise")
+	}
+	for _, c := range []FileChange{
+		{Path: "unifi/portforward-new.yaml", Content: obj("PortForward", "new")},
+		{Path: "unifi/portforward-game.yaml", Content: obj("PortForward", "game") + "# edited\n"},
+		{Path: "unifi/portforward-game.yaml", Delete: true},
+	} {
+		if err := propose(c); err != nil {
+			t.Errorf("%s: %v", c.Path, err)
+		}
+	}
+	if err := propose(FileChange{Path: "unifi/030-port-forwards.yaml", Delete: true}); err == nil || !strings.Contains(err.Error(), "only writes portforward-<name>.yaml") {
+		t.Errorf("a file that's neither: %v", err)
+	}
+	// A new file pretending to be a forward but holding a Device: the router
+	// rules refuse its kind.
+	if err := propose(FileChange{Path: "unifi/portforward-x.yaml", Content: obj("Device", "x")}); err == nil {
+		t.Error("a Device written as a forward")
+	}
+}

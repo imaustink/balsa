@@ -386,8 +386,11 @@ components:
 ```
 
 It reads the YAML files directly in that folder (any number of objects to a
-file: unifi-export's multi-document `050-devices.yaml` works as it is), and
-on the Network page a device with a firmware upgrade waiting gets an
+file: unifi-export's multi-document `050-devices.yaml` works as it is). It
+can be the folder the console writes [router objects](#the-router) to
+(`BALSA_ROUTER_FORWARDS_PATH`): then only the files with a `Device` in them
+are device files, and the forwards and policies keep their own rules. On
+the Network page a device with a firmware upgrade waiting gets an
 **Update** button; **Update all** covers every such device at once.
 
 - **What a pull request changes.** One line pair per device:

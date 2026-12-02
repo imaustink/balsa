@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.24.1
+
+- **console: devices next to the router objects.**
+  `components.console.network.devicesPath` can now be the same folder as
+  the router objects the console writes (`BALSA_ROUTER_FORWARDS_PATH`), as
+  when unifi-export's `050-devices.yaml` sits with the other unifi
+  manifests. Only files with a `Device` in them get the firmware-only rule;
+  before, every file there did, so the console couldn't open, change or
+  close a port forward or firewall policy in that folder. A devices folder
+  of its own is as strict as before.
+- Console image 0.8.1.
+
 ## v0.24.0
 
 The console's grid, easier to read: pods with what they bring, the gates
