@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.23.3
+
+- **The console reads the cluster only while someone is looking** (console
+  0.7.1). It listed every pod, service, event and Argo CD Application every 4
+  seconds around the clock: ~0.3 cores on a Raspberry Pi with nobody
+  watching, plus the API servers' share. It now stops after 2 minutes without
+  a page asking (`--idle`; `0` restores the old behaviour), and the first
+  request after that reads before it answers.
+
 ## v0.23.2
 
 Resource defaults that match what the software uses, measured on a 9-node

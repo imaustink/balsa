@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -179,6 +180,75 @@ func TestHandleSnapshot(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &snap)
 	if w.Code != 200 || snap.Cluster.Domain != "cluster.example" || snap.Cluster.User != "alice" || len(snap.Warnings) != 1 || !strings.HasPrefix(snap.Warnings[0], "stale: ") {
 		t.Errorf("stale: %d %+v", w.Code, snap)
+	}
+}
+
+// countingSource counts reads of the demo cluster.
+type countingSource struct {
+	*Demo
+	n atomic.Int64
+}
+
+func (c *countingSource) Snapshot(ctx context.Context) (*Snapshot, error) {
+	c.n.Add(1)
+	return c.Demo.Snapshot(ctx)
+}
+
+func TestReadsOnlyWhileWatched(t *testing.T) {
+	t.Parallel()
+	src := &countingSource{Demo: newDemo()}
+	s := &server{src: src, auth: &auth{mode: "none"}, idle: 200 * time.Millisecond, interval: 10 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.loop(ctx, s.interval)
+
+	// One read at start, then nothing while nobody looks.
+	time.Sleep(100 * time.Millisecond)
+	if n := src.n.Load(); n != 1 {
+		t.Fatalf("unwatched: %d reads, want 1", n)
+	}
+
+	// A page asks: the snapshot is old, so it's read before the answer...
+	before := time.Now()
+	w := do(http.HandlerFunc(s.handleSnapshot), "GET", "/", "")
+	var snap Snapshot
+	_ = json.Unmarshal(w.Body.Bytes(), &snap)
+	if w.Code != 200 || snap.Time.Before(before) {
+		t.Fatalf("first request after idle: %d, snapshot from %v (asked at %v)", w.Code, snap.Time, before)
+	}
+	// ...and the loop reads on every tick while it keeps asking.
+	n := src.n.Load()
+	time.Sleep(60 * time.Millisecond)
+	if src.n.Load() < n+3 {
+		t.Errorf("watched: %d reads in 60ms, want several", src.n.Load()-n)
+	}
+
+	// Asking again within 2 ticks reuses the loop's read.
+	n = src.n.Load()
+	do(http.HandlerFunc(s.handleSnapshot), "GET", "/", "")
+	if src.n.Load() > n+1 {
+		t.Errorf("fresh snapshot read again: %d reads", src.n.Load()-n)
+	}
+
+	// Nobody asks for longer than idle: the loop stops.
+	time.Sleep(300 * time.Millisecond)
+	n = src.n.Load()
+	time.Sleep(100 * time.Millisecond)
+	if d := src.n.Load() - n; d != 0 {
+		t.Errorf("idle again: %d reads, want 0", d)
+	}
+}
+
+func TestReadsAlwaysWithoutIdle(t *testing.T) {
+	t.Parallel()
+	src := &countingSource{Demo: newDemo()}
+	s := &server{src: src, auth: &auth{mode: "none"}, interval: 10 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.loop(ctx, s.interval)
+	time.Sleep(100 * time.Millisecond)
+	if n := src.n.Load(); n < 4 {
+		t.Errorf("idle 0: %d reads in 100ms, want one per tick", n)
 	}
 }
 
