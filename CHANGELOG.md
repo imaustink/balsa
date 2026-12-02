@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.24.3
+
+- **longhorn-config: replica counts from git** (`replicaCount.followStorageClass`,
+  off by default). An hourly CronJob sets each Longhorn volume's replica count
+  to its StorageClass's `numberOfReplicas`, which Longhorn otherwise copies only
+  at creation: a class change now reaches existing volumes, and hand edits are
+  undone. Lowered counts are trimmed by Longhorn itself while
+  `replica-auto-balance` isn't `disabled`. A PVC annotated
+  `longhorn-config.balsa/replicas: manual` is skipped.
+
 ## v0.24.2
 
 Fewer writes to the k3s datastore and a lighter Prometheus, measured on a

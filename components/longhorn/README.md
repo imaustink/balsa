@@ -81,6 +81,21 @@ health is about replicas, not the filesystem on top. When an app logs `EIO`
 or a read-only remount, check the node's kernel log (`dmesg`) and the pod's
 mount, even if the UI is green.
 
+## Replica counts from git
+
+Longhorn copies a StorageClass's `numberOfReplicas` into a volume only when it
+creates it, so changing the class (say, `longhorn` from 3 to 2 once every
+volume is backed up off-site) never reaches existing volumes, and a count
+edited in the UI stays edited. `replicaCount.followStorageClass: true` in
+`longhorn-config` adds an hourly CronJob that sets each volume's count to its
+class's. For a lowered count Longhorn deletes the extra replica itself, but
+only while `replica-auto-balance` isn't `disabled` (set it to `least-effort`
+in `settings`). A PVC annotated `longhorn-config.balsa/replicas: manual` is
+left alone. Change the class (the Longhorn chart's
+`persistence.defaultClassReplicaCount`, and the `default-replica-count`
+setting) in the same change that turns this on, or it raises volumes back to
+the old count.
+
 ## Operating it
 
 - Upgrade one minor version at a time. The `longhorn` app has `prune: false`

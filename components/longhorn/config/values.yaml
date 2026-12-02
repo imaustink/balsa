@@ -73,5 +73,17 @@ settings:
   # (longhorn-single) is forever.
   node-drain-policy: block-for-eviction-if-contains-last-replica
 
+# Keep each volume's replica count equal to its StorageClass's
+# numberOfReplicas (Longhorn copies it only when it creates the volume, so a
+# class change or a hand edit never reaches existing volumes). An hourly
+# CronJob patches the Volumes that differ; for a lowered count Longhorn
+# deletes the extra replica itself, as long as `replica-auto-balance` (in
+# settings) isn't `disabled`. A PVC annotated
+# `longhorn-config.balsa/replicas: manual` is left alone.
+replicaCount:
+  followStorageClass: false
+  schedule: "23 * * * *"
+  image: alpine/k8s:1.37.1
+
 # Objects of your own, deployed in the same Application, rendered as is.
 extraObjects: []
