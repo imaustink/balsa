@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { nodeAction, type Node, type NodeActionName, type RepoState, type Snapshot } from '../lib/api'
 import { fmtBytes, fmtCPU } from '../lib/model'
+import { canPower, powerCycleBy, powerOnBy, powerWays } from '../lib/network'
 import { canAct, newestKernels, nextRun, nodeUpdate, readRun, rollablePlan, setRun, stagedRolls, toneHue } from '../lib/nodes'
 import { StageModal } from './StageModal'
 import { IconClose, IconWarn } from './icons'
@@ -27,9 +28,21 @@ const ACTIONS: Record<Exclude<NodeActionName, 'upgrade'>, { label: string; confi
   },
   shutdown: {
     label: 'Shut down', danger: true,
-    confirm: (n, moving) => `Power ${n.name} off. Nothing brings it back but its power button, or cycling its PoE port.${moving ? ` It isn't drained: ${moving === 1 ? 'its pod goes' : `its ${moving} pods go`} down with it.` : ''}`,
+    confirm: (n, moving) => `Power ${n.name} off, cleanly.${n.power?.can?.includes('power-on')
+      ? ' Power on, here, brings it back.'
+      : ' Nothing here brings it back: only its power button.'}${notDrained(moving)}`,
+  },
+  'power-cycle': {
+    label: 'Power cycle', danger: true,
+    confirm: (n, moving) => `Cut ${n.name}'s power and turn it back on: it ${powerCycleBy(n)}. The OS isn't shut down first: for a node that's hung, not one that answers (reboot that).${n.ready ? notDrained(moving) : ''}`,
+  },
+  'power-on': {
+    label: 'Power on',
+    confirm: n => `Power ${n.name} on: the console ${powerOnBy(n)}.`,
   },
 }
+
+const notDrained = (moving: number) => moving ? ` It isn't drained: ${moving === 1 ? 'its pod goes' : `its ${moving} pods go`} down with it.` : ''
 
 /** One node: what it runs, how up to date it is, and what can be done to
  *  it: straight away (cordon, drain, reboot, run its OS upgrade again), or
@@ -38,6 +51,7 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
   const node = snap.nodes?.find(n => n.name === name)
   const newest = useMemo(() => newestKernels(snap.nodes ?? []), [snap.nodes])
   const acts = canAct(snap)
+  const power = canPower(snap)
   const [confirm, setConfirm] = useState<NodeActionName | null>(null)
   const [confirmPlan, setConfirmPlan] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
@@ -169,6 +183,29 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
         </section>
       )}
 
+      {node.power && (
+        <section className="insp-sec">
+          <h3>Power <span>from outside the node</span></h3>
+          {powerWays(node).map(([k, v]) => <div key={k} className="kv"><span>{k}</span><b className={k === 'MAC' ? 'mono' : undefined}>{v}</b></div>)}
+          {node.power.poe?.requested && (
+            <div className="upd-row t-applying power-pending">
+              <i className="upd-dot" />
+              <div className="grow"><div><b>Power cycle asked for</b></div><div className="dim small">waiting for the network's operator to cycle port {node.power.poe.port}</div></div>
+            </div>
+          )}
+          {power && !!node.power.can?.length && (
+            <div className="node-actions">
+              {!node.ready && node.power.can.includes('power-on') && (
+                <button disabled={busy} className={`act${confirm === 'power-on' ? ' on' : ''}`} onClick={() => ask('power-on')}>Power on</button>
+              )}
+              {node.power.can.includes('power-cycle') && (
+                <button disabled={busy || !!node.power.poe?.requested} className={`act bad${confirm === 'power-cycle' ? ' on' : ''}`} onClick={() => ask('power-cycle')}>Power cycle</button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {confirm && (
         <div className={`confirm-box ${confirm !== 'upgrade' && ACTIONS[confirm].danger ? 'danger' : ''}`}>
           <p>{confirm === 'upgrade'
@@ -183,7 +220,7 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
         </div>
       )}
       {result && <div className={result.ok ? 'ok-line' : 'err-line'}>{!result.ok && <IconWarn width={15} />} {result.text}</div>}
-      {acts && snap.cluster.demo && <p className="insp-note holo-text">Demo: nothing real happens; the grid shows what would.</p>}
+      {(acts || (power && node.power)) && snap.cluster.demo && <p className="insp-note holo-text">Demo: nothing real happens; the grid shows what would.</p>}
 
       {roll && rollPlan && (() => {
         const file = repo?.upgrades

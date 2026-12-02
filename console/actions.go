@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -28,6 +28,7 @@ import (
 // Actor does what the console may do to the cluster directly.
 type Actor interface {
 	NodeAction(ctx context.Context, req NodeAction) (string, error)
+	DeviceAction(ctx context.Context, req DeviceAction) (string, error)
 }
 
 // NodeAction: one act on one node.
@@ -46,6 +47,18 @@ var nodeActions = map[string]string{
 	"reboot":   "rebooted",
 	"shutdown": "shut down",
 	"upgrade":  "upgraded",
+	// Power from outside the node (power.go): its PoE port, an outlet, or
+	// Wake-on-LAN. BALSA_ACTIONS "power".
+	"power-on":    "powered on",
+	"power-cycle": "power cycled",
+}
+
+// actionGroup: the BALSA_ACTIONS name that turns a node action on.
+func actionGroup(action string) string {
+	if strings.HasPrefix(action, "power-") {
+		return "power"
+	}
+	return "nodes"
 }
 
 func (s *server) actionsFor(id identity) []string {
@@ -58,13 +71,13 @@ func (s *server) actionsFor(id identity) []string {
 // handleNodeAction: POST /api/nodes/{node}/{action}.
 func (s *server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	if !contains(s.actionsFor(id), "nodes") {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "node actions are off (BALSA_ACTIONS), or you can't use them"})
-		return
-	}
 	req := NodeAction{Node: r.PathValue("node"), Action: r.PathValue("action"), User: firstNonEmpty(id.Name, "someone")}
 	if _, ok := nodeActions[req.Action]; !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such action: " + req.Action})
+		return
+	}
+	if g := actionGroup(req.Action); !contains(s.actionsFor(id), g) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": g + " actions are off (BALSA_ACTIONS), or you can't use them"})
 		return
 	}
 	if r.ContentLength != 0 {
@@ -78,19 +91,7 @@ func (s *server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg, err := s.act.NodeAction(r.Context(), req)
-	if err != nil {
-		code := http.StatusBadGateway
-		var ae *actionError
-		if errors.As(err, &ae) {
-			code = ae.code
-		}
-		slog.Warn("node action", "node", req.Node, "action", req.Action, "user", req.User, "err", err)
-		writeJSON(w, code, map[string]string{"error": err.Error()})
-		return
-	}
-	slog.Info("node action", "node", req.Node, "action", req.Action, "user", req.User)
-	s.refresh()
-	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
+	s.actionResult(w, err, msg, "node action", "node", req.Node, "action", req.Action, "user", req.User)
 }
 
 // nodeName: a DNS subdomain (node names may have dots).
@@ -148,6 +149,8 @@ func (k *Kube) NodeAction(ctx context.Context, req NodeAction) (string, error) {
 		msg, err = k.hostStop(ctx, node, req.Action)
 	case "upgrade":
 		msg, err = k.rerun(ctx, node, req.Plan)
+	case "power-on", "power-cycle":
+		msg, err = k.powerAction(ctx, node, req.Action)
 	}
 	if err != nil {
 		return "", err

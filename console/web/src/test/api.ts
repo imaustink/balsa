@@ -20,8 +20,8 @@ export interface FakeAPI {
   repo: RepoState | { status: number; body: unknown }
   dns: (names: string[]) => Answer[]
   proposeError?: { status: number; body: unknown }
-  // Node actions asked for, and what they get when they fail.
-  acted: { node: string; action: string; plan?: string }[]
+  // Node and network device actions asked for, and what they get when they fail.
+  acted: { node?: string; device?: string; action: string; plan?: string; port?: number }[]
   actError?: { status: number; body: unknown }
 }
 
@@ -53,7 +53,14 @@ export function fakeAPI(o: Partial<Pick<FakeAPI, 'snapshot' | 'repo' | 'dns'>> =
       const out: DNSAnswers = { server: 'blocky.blocky-system.svc:53', public: '1.1.1.1:53', answers: api.dns(names) }
       return json(200, out)
     }
-    const nodeAct = u.pathname.match(/^\/api\/nodes\/([^/]+)\/([a-z]+)$/)
+    const devAct = u.pathname.match(/^\/api\/network\/devices\/([^/]+)\/([^/]+)\/([a-z-]+)$/)
+    if (devAct && init?.method === 'POST') {
+      const body = init.body ? JSON.parse(String(init.body)) : {}
+      api.acted.push({ device: `${decodeURIComponent(devAct[1])}/${decodeURIComponent(devAct[2])}`, action: devAct[3], port: body.port })
+      if (api.actError) return json(api.actError.status, api.actError.body)
+      return json(200, { message: `${devAct[3]} ${devAct[2]}: done` })
+    }
+    const nodeAct = u.pathname.match(/^\/api\/nodes\/([^/]+)\/([a-z-]+)$/)
     if (nodeAct && init?.method === 'POST') {
       const body = init.body ? JSON.parse(String(init.body)) : {}
       api.acted.push({ node: decodeURIComponent(nodeAct[1]), action: nodeAct[2], plan: body.plan })

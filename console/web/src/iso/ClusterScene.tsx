@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Container, Forward, Node, Pod, Router, Service, Snapshot, Volume } from '../lib/api'
-import { fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
+import type { Container, Forward, Node, Pod, Router, Service, SiteCheck, Snapshot, Volume } from '../lib/api'
+import { ago, fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
+import { siteChecks, siteLine, siteTone } from '../lib/network'
 import { Beam, CLOUD_Z, IsoBox, IsoCylinder, IsoLabel, IsoSlab, LabelStack, P, T, faceMatrix, pts, trafficStyle } from './iso'
 import { uplinks, jobState } from '../lib/backups'
 import { BackupLink, BackupStation, BackupTip, type StationPlace } from './BackupStation'
@@ -620,6 +621,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       ...item, x, y, gate: item.lan ? lanGate : wanGate ?? lanGate,
     }))
   }, [L, units, snap.cluster.domain, lanGate?.s.name, wanGate?.s.name]) // eslint-disable-line react-hooks/exhaustive-deps
+  const checks = useMemo(() => siteChecks(snap), [snap.sites]) // eslint-disable-line react-hooks/exhaustive-deps
   const siteScale = Math.min(SITE_SCALE, Math.max(1, 1 / pz.view.k))
   // What a hovered site or gate, or the active units, light.
   const siteOn = (st: Site) => hover?.site ? hover.site.host === st.host
@@ -871,6 +873,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
               const hue = u.kind === 'tenant' ? u.hue : 188
               const on = siteOn(st)
               const faded = (!!hover?.site || !!hover?.gate || !!active) && !on
+              const check = siteTone(checks.get(st.host))
               const [px, py] = P(st.x, st.y, 0.05)
               const lock = st.tls ? 10 : 0
               const w = st.name.length * 5.7 + 16 + lock
@@ -878,7 +881,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
               // the pad: a ring on the floor, a world ellipse
               const rx = 0.42 * T * Math.SQRT2 * Math.cos(Math.PI / 6), ry = 0.42 * T * Math.SQRT2 * 0.5
               return (
-                <g key={st.host} className={`site ${st.lan ? 'lan' : ''} ${faded ? 'dim' : ''} ${on ? 'on' : ''}`}
+                <g key={st.host} className={`site ${st.lan ? 'lan' : ''} ${faded ? 'dim' : ''} ${on ? 'on' : ''} ${check === 'bad' ? 'down' : ''}`} data-check={check}
                   style={{ '--hue': hue } as React.CSSProperties}
                   onPointerEnter={e => tip(e, siteHover(st))} onPointerMove={e => tip(e, siteHover(st))}
                   onPointerLeave={() => setHover(null)}
@@ -891,7 +894,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
                     <g transform={`translate(0,${-SITE_STEM})`}>
                       <rect x={-w / 2} y={-H} width={w} height={H} rx={3} className="site-plate" />
                       <path d={`M${-w / 2 + 0.5},${-H + SITE_BAR} h${w - 1}`} className="site-rule" />
-                      {[0, 1, 2].map(i => <circle key={i} cx={-w / 2 + 5 + i * 4} cy={-H + SITE_BAR / 2 + 0.3} r={1.1} className="site-dot" />)}
+                      {/* the first dot is the site's check: up, slow, down */}
+                      {[0, 1, 2].map(i => <circle key={i} cx={-w / 2 + 5 + i * 4} cy={-H + SITE_BAR / 2 + 0.3} r={1.1} className={`site-dot${i === 0 && check ? ` t-${check}` : ''}`} />)}
                       {st.tls && (
                         <g className="site-lock" transform={`translate(${-w / 2 + 6},${-SITE_PLATE / 2 - 3.4})`}>
                           <rect x={0} y={2.8} width={6} height={4.4} rx={0.8} />
@@ -924,7 +928,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
       {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.site) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
-          {hover.site && <SiteTip st={hover.site} />}
+          {hover.site && <SiteTip st={hover.site} check={checks.get(hover.site.host)} />}
           {hover.pod && <PodTip pp={hover.pod} />}
           {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && sameGate(gateFor(u), hover.gate)).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
@@ -1076,11 +1080,12 @@ function Gate({ x, y, z, h, hue, lit, span = 0.8, along = 'x' }: { x: number; y:
   )
 }
 
-function SiteTip({ st }: { st: Site }) {
+function SiteTip({ st, check }: { st: Site; check?: SiteCheck }) {
   const u = st.targets[0].unit
   return (
     <>
       <div className="tt-title" style={{ color: `hsl(${u.kind === 'tenant' ? u.hue : 188} 100% 72%)` }}>{st.tls ? 'https' : 'http'}://{st.host}</div>
+      {check && <div className="tt-row"><span>check</span><b style={check.up ? undefined : { color: 'var(--bad)' }}>{siteLine(check)} · {ago(check.checked)}</b></div>}
       <div className="tt-row"><span>from</span><b>{st.lan ? 'the LAN only' : 'the internet and the LAN'}{st.gate?.s.addresses?.[0] ? ` · ${st.gate.s.addresses[0]}` : ''}</b></div>
       {st.targets.map(t => (
         <div key={t.unit.id} className="tt-row"><span>to</span><b>{t.unit.label} · {t.pods.length} pod{t.pods.length === 1 ? '' : 's'}</b></div>

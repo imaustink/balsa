@@ -3,7 +3,8 @@ import { ago, appHealth, fileShape, fmtBytes, fmtCPU, forwards, healthColor, typ
 import { controllerLabel, describeSchedule, jobState, jobsIn, jobWhat, jobWhere, stateWord } from '../lib/backups'
 import { linkOK, linksFrom, providerHue } from '../lib/providers'
 import { YamlView } from './Diff'
-import { Copy, Dot, Pill, PodBar } from './hud'
+import { siteChecks, siteLine } from '../lib/network'
+import { Copy, Dot, Pill, PodBar, SiteLight } from './hud'
 import { IconClose, IconEdit, IconExternal, IconPort, IconTrash } from './icons'
 
 interface Props {
@@ -21,6 +22,7 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
   const addrs = new Set(u.services.flatMap(s => s.type === 'LoadBalancer' ? s.addresses ?? [] : []))
   const routed = (snap.router?.forwards ?? []).filter(f => addrs.has(f.forwardIP))
   const lbs = u.services.filter(s => s.type === 'LoadBalancer')
+  const checks = siteChecks(snap)
   const tenant = u.kind === 'tenant'
   const byo = !!u.file && fileShape(u.file).byo
   const canWrite = snap.cluster.repo.writable && !!u.file
@@ -87,6 +89,7 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
             <div key={h} className="ep">
               <a href={`https://${h}`} target="_blank" rel="noreferrer" className="ep-host">https://{h}</a>
               <span className="ep-tags">
+                {checks.has(h) && <span className="ep-check"><SiteLight check={checks.get(h)} /> {siteLine(checks.get(h)!)}</span>}
                 {i.tls && <Pill tone="ok">TLS</Pill>}
                 <Pill tone={i.lan ? 'accent' : 'holo'}>{i.lan ? 'LAN' : 'PUBLIC'}</Pill>
                 {i.sso && <Pill tone="accent">SSO</Pill>}

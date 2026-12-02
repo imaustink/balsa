@@ -75,3 +75,11 @@ func (d *Demo) NodeAction(ctx context.Context, req NodeAction) (string, error) {
 	}
 	return d.sim.act(req, s, time.Now())
 }
+
+func (d *Demo) DeviceAction(ctx context.Context, req DeviceAction) (string, error) {
+	s, err := d.Snapshot(ctx)
+	if err != nil {
+		return "", err
+	}
+	return d.sim.device(req, s, time.Now())
+}

@@ -22,6 +22,16 @@ type nodeSim struct {
 	events  []Event
 	reboot  time.Duration // how long a reboot takes
 	upgrade time.Duration // how long a Plan runs on one node
+	// Network device requests (namespace/device/action): when asked, and
+	// the device's state then.
+	asked  map[string]simAsk
+	settle time.Duration // how long the pretend operator takes to act
+}
+
+type simAsk struct {
+	at        time.Time
+	request   string
+	upgradeTo string
 }
 
 type simRun struct {
@@ -32,8 +42,8 @@ type simRun struct {
 func newNodeSim() *nodeSim {
 	return &nodeSim{
 		cordon: map[string]bool{}, down: map[string]time.Time{}, off: map[string]bool{},
-		runs: map[string]simRun{}, roll: map[string]time.Time{},
-		reboot: 40 * time.Second, upgrade: 20 * time.Second,
+		runs: map[string]simRun{}, roll: map[string]time.Time{}, asked: map[string]simAsk{},
+		reboot: 40 * time.Second, upgrade: 20 * time.Second, settle: 3 * time.Second,
 	}
 }
 
@@ -78,6 +88,36 @@ func (n *nodeSim) act(req NodeAction, s *Snapshot, now time.Time) (string, error
 	case "shutdown":
 		n.off[req.Node] = true
 		msg = req.Node + " is shutting down; it stays off until it's powered on again"
+	case "power-on", "power-cycle":
+		p := node.Power
+		way := powerCycleWay(p)
+		if req.Action == "power-on" {
+			if node.Ready {
+				return "", badAction("%s is up already", req.Node)
+			}
+			way = powerOnWay(p, &PowerConfig{}, true)
+		}
+		switch way {
+		case "":
+			return "", badAction("the console can't %s %s: nothing to do it with", strings.ReplaceAll(req.Action, "-", " "), req.Node)
+		case "poe":
+			if p.PoE.Requested != "" {
+				return "", badAction("a power cycle of %s is already asked for; waiting for the operator", req.Node)
+			}
+			ns, dev, _ := strings.Cut(p.PoE.Device, "/")
+			n.asked[fmt.Sprintf("%s/%s/power-cycle-port.%d", ns, dev, p.PoE.Port)] = simAsk{at: now, request: now.UTC().Format(time.RFC3339Nano)}
+			msg = fmt.Sprintf("port %d on %s is power cycling: %s loses power and starts again", p.PoE.Port, p.PoE.Name, req.Node)
+		case "wol":
+			msg = fmt.Sprintf("Wake-on-LAN sent to %s (%s); it powers on if its firmware listens for it", req.Node, p.MAC)
+		default:
+			msg = req.Node + "'s outlet is power cycling"
+			if req.Action == "power-on" {
+				msg = req.Node + " is powering on (its outlet)"
+			}
+		}
+		// It starts again a moment after the operator gets to it.
+		n.down[req.Node] = now.Add(n.settle + n.reboot)
+		delete(n.off, req.Node)
 	case "upgrade":
 		plan := firstNonEmpty(req.Plan, rollablePlan)
 		var on *NodeUpgrade
@@ -110,10 +150,66 @@ func (n *nodeSim) act(req NodeAction, s *Snapshot, now time.Time) (string, error
 	return msg, nil
 }
 
+// device: a pretend network device action, checked as the real one is.
+func (n *nodeSim) device(req DeviceAction, s *Snapshot, now time.Time) (string, error) {
+	key, d, err := deviceRequest(s.Network, req)
+	if err != nil {
+		return "", err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	name := strings.TrimPrefix(key, annDevice)
+	n.asked[req.Namespace+"/"+req.Device+"/"+name] = simAsk{at: now, request: now.UTC().Format(time.RFC3339Nano), upgradeTo: d.UpgradeTo}
+	return deviceMessage(d, req), nil
+}
+
+// applyNetwork: devices restart and upgrade, and requests are done, a
+// moment after they're asked for.
+func (n *nodeSim) applyNetwork(s *Snapshot, now time.Time) {
+	if s.Network == nil {
+		return
+	}
+	for di := range s.Network.Devices {
+		d := &s.Network.Devices[di]
+		for key, a := range n.asked {
+			ns, rest, _ := strings.Cut(key, "/")
+			dev, name, _ := strings.Cut(rest, "/")
+			if ns != d.Namespace || dev != d.ID {
+				continue
+			}
+			na := NetAction{Name: name, Request: a.request}
+			if done := a.at.Add(n.settle); !now.Before(done) {
+				na.Result, na.Message, na.Time = "Succeeded", "done (pretend)", done.UTC()
+				switch {
+				case name == "restart" && now.Before(done.Add(n.reboot)):
+					d.State, d.Uptime = "Provisioning", 0
+				case name == "restart":
+					d.Uptime = int64(now.Sub(done.Add(n.reboot)).Seconds())
+				case name == "upgrade" && now.Before(done.Add(n.upgrade)):
+					d.State = "Upgrading"
+				case name == "upgrade":
+					d.Version, d.Upgradable, d.UpgradeTo = firstNonEmpty(a.upgradeTo, d.Version), false, ""
+				}
+			}
+			replaced := false
+			for i := range d.Actions {
+				if d.Actions[i].Name == name {
+					d.Actions[i], replaced = na, true
+				}
+			}
+			if !replaced {
+				d.Actions = append(d.Actions, na)
+			}
+		}
+		sort.Slice(d.Actions, func(i, j int) bool { return d.Actions[i].Name < d.Actions[j].Name })
+	}
+}
+
 // apply lays what's been done over a snapshot.
 func (n *nodeSim) apply(s *Snapshot, now time.Time) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.applyNetwork(s, now)
 	byName := map[string]*Node{}
 	for i := range s.Nodes {
 		nd := &s.Nodes[i]

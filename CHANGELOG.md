@@ -6,7 +6,9 @@ The console's grid, easier to read: pods with what they bring, the gates
 along the ring, and each site's name over the pods it reaches. Each node
 shows its OS and whether it's up to date, the same cluster can be read as a
 rack or traced app by app, and, if a cluster turns them on, nodes can be
-cordoned, drained, rebooted and upgraded from the console.
+cordoned, drained, rebooted, upgraded and powered from the console. The
+console also checks every site, and shows the LAN (devices, ports, PoE,
+clients, the internet link) when an operator keeps it in the cluster.
 
 - **console: is each node up to date?** Each node shows its OS and a light:
   green when it has had the latest run of every system-upgrade-controller
@@ -29,7 +31,7 @@ cordoned, drained, rebooted and upgraded from the console.
   and reboot or shut down (a one-shot privileged Job on the node, in
   `kube-system`, that never retries). Each asks first and leaves an Event
   on the node naming who. Turning them on gives the console's ServiceAccount
-  `patch` on nodes, `create` on `pods/eviction` and events, and `create` on
+  `patch` on nodes, `create` on `pods/eviction`, events (in `default`) and
   Jobs in `kube-system`.
 - **console: rack and trace.** Besides the map, the grid reads as a rack (a
   unit per node, its pods slotted in by memory, its load and update light)
@@ -69,6 +71,31 @@ cordoned, drained, rebooted and upgraded from the console.
 - **console: fixture mode, for working on it.** `capture-fixture.sh` saves
   a running console's view of its cluster and repo; `go run . --fixture`
   replays it, with proposals that merge themselves. See `console/README.md`.
+- **console: is each site up?** Every Ingress host is fetched once a
+  minute from inside the cluster; its window on the grid, and the trace,
+  show a light and the response time, and why when it's down (5xx, timeout,
+  a certificate that doesn't verify). On by default; `balsa.dev/check-path`
+  and `balsa.dev/check: "false"` on an Ingress bend it, and
+  `BALSA_SITE_CHECKS: "off"` turns it off.
+- **console: the network.** With `components.console.network.devices` naming
+  an operator's device resource (unifi-operator's
+  `unifi.imaustink.github.io/v1alpha1/devices`, which needs unifi-operator
+  0.8.0 for the live status), a Network page shows the internet link (from
+  the router object, `BALSA_ROUTER`), every switch, access point and gateway
+  with its firmware, ports, PoE draw and clients, and which client is which
+  node. The catalog grants the console read on that resource. Off unless
+  set.
+- **console: network actions, off by default.** With `network` in
+  `components.console.actions`: restart a device, upgrade its firmware, power
+  cycle a PoE port. Each is an annotation on the device object that the
+  operator carries out once; the console gets `patch` on the devices.
+- **console: power a node from outside, off by default.** With `power` in
+  `components.console.actions`, a node's panel offers power on (when it's
+  down) and power cycle, by whatever the node has: its switch port's PoE
+  (found from the network, or `components.console.power.nodes.<node>.poe`),
+  an outlet with an HTTP API (a smart plug, PDU or BMC: `on`, `off`,
+  `cycle` URLs), or Wake-on-LAN (a short, unprivileged Job of the console's
+  image on another node's host network). See the component README.
 - Console image 0.8.0.
 
 ## v0.23.3

@@ -28,6 +28,12 @@ type Snapshot struct {
 	Providers []Provider `json:"providers,omitempty"`
 	// OS and k3s upgrades (system-upgrade-controller). Nil: none.
 	Upgrades *Upgrades `json:"upgrades,omitempty"`
+	// Each site (Ingress host), as the console last fetched it. Nil: the
+	// checks are off.
+	Sites []SiteCheck `json:"sites,omitempty"`
+	// The LAN's switches, access points and gateway, and the internet
+	// link, when an operator keeps them in the cluster. Nil: unknown.
+	Network *LAN `json:"network,omitempty"`
 	// Parts of the snapshot that couldn't be read (no metrics-server, no
 	// Argo CD, ...), by name. The rest is still good.
 	Warnings []string `json:"warnings,omitempty"`
@@ -45,7 +51,9 @@ type Cluster struct {
 	SignOut string `json:"signOut,omitempty"`
 	// What this person may do to the cluster directly (BALSA_ACTIONS, and
 	// only those who may stage changes): "nodes" (cordon, drain, reboot,
-	// re-run an upgrade). Empty: nothing; every change is a pull request.
+	// re-run an upgrade), "power" (power a node on or cycle it from
+	// outside), "network" (restart and upgrade network devices, cycle a PoE
+	// port). Empty: nothing; every change is a pull request.
 	Actions []string `json:"actions,omitempty"`
 }
 
@@ -95,6 +103,9 @@ type Node struct {
 	// Whether the node waits for a reboot after an update (kured's
 	// kured_reboot_required). Nil: unknown (no kured).
 	RebootRequired *bool `json:"rebootRequired,omitempty"`
+	// How the console can power it from outside (its PoE port, an outlet,
+	// Wake-on-LAN). Nil: it can't.
+	Power *NodePower `json:"power,omitempty"`
 }
 
 // NodeUpgrade is one Plan on one node.
@@ -215,6 +226,8 @@ type Ingress struct {
 	LAN       bool     `json:"lan"`
 	SSO       bool     `json:"sso"`
 	Backends  []string `json:"backends"`
+	// Its balsa.dev/check and balsa.dev/check-path annotations (sites.go).
+	check, checkPath string
 }
 
 type Volume struct {

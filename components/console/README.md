@@ -47,6 +47,10 @@ that stays GitOps. Optional (`enabled: false` by default).
   policies behind each cell, a check for one connection ("can this laptop
   reach the bastion on 22?"), and policies of the console's own. See
   [the firewall](#the-firewall).
+- **Network** (if an operator keeps the LAN's devices in the cluster):
+  the internet link, each switch, access point and gateway with its
+  firmware, ports, PoE draw and clients, and which client is which node.
+  See [the network](#the-network).
 - **Staged**: the pull requests it opened.
 
 It reads the cluster every 4 seconds while someone has it open, and not at
@@ -54,6 +58,9 @@ all once nobody has asked for 2 minutes (`--idle`): each read lists every
 pod, service, event and Argo CD Application, which on small nodes costs the
 console and the API servers a steady few hundred millicores. The first page
 load after a quiet spell reads before it answers, so it's never stale.
+
+Every site (Ingress host) is fetched now and then, and its window on the
+grid says whether it answered and how fast. See [site checks](#site-checks).
 
 It doesn't change the cluster itself unless you let it act on nodes (see
 [nodes](#nodes)): its RBAC is read-only and excludes Secrets. Every change
@@ -188,8 +195,12 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
 | `BALSA_KURED_METRICS` | each kured pod's `metrics` port | kured's, the same way: which nodes wait for a reboot |
 | `BALSA_UPGRADES_FILE` | `<config.path>/k3s-config/values.yaml`, with the system-upgrade-controller component | k3s-config's values file, whose `nodesOs.run` a rolling OS upgrade bumps (see [nodes](#nodes)) |
-| `BALSA_ACTIONS` | `components.console.actions` | what it may do to the cluster straight away: `nodes`. Empty: nothing |
-| `BALSA_HOST_NAMESPACE`, `BALSA_HOST_IMAGE` | `kube-system`, `ubuntu:24.04` | where a reboot or shutdown Job runs, and its image (needs `nsenter`) |
+| `BALSA_ACTIONS` | `components.console.actions` | what it may do to the cluster straight away: `nodes`, `power`, `network`. Empty: nothing |
+| `BALSA_HOST_NAMESPACE`, `BALSA_HOST_IMAGE` | `kube-system`, `ubuntu:24.04` | where a reboot, shutdown or Wake-on-LAN Job runs, and the reboot's image (needs `nsenter`) |
+| `BALSA_NETWORK_DEVICES` | `components.console.network.devices` | the LAN's devices, as `group/version/resource` (see [the network](#the-network)) |
+| `BALSA_POWER` | `components.console.power`, as JSON | how nodes are powered, when the network can't tell (see [power](#power)) |
+| `BALSA_SELF_IMAGE` | the console's image, with `power` actions | the image a Wake-on-LAN Job runs. Empty: no Wake-on-LAN |
+| `BALSA_SITE_CHECKS`, `BALSA_SITE_CHECK_INTERVAL` | `on`, `60s` | fetch each site (`off` not to), and how often (see [site checks](#site-checks)) |
 
 ## The forge
 
@@ -310,6 +321,56 @@ policies on and off, changes and removes them; policies kept in other files
 are shown, never touched. UniFi numbers custom policies in the order they're
 created and its API can't reorder them, so when an ALLOW and a BLOCK both
 match a connection, the check says so rather than guessing.
+
+## The network
+
+If an operator keeps the LAN's devices in the cluster
+([unifi-operator](https://github.com/imaustink/unifi-operator)'s `Device`,
+say), name the resource and the console reads it (the catalog grants get,
+list and watch on it):
+
+```yaml
+components:
+  console:
+    network:
+      devices: unifi.imaustink.github.io/v1alpha1/devices
+```
+
+The console reads each device's `status.observed`: `state`, `model` (or
+`modelName`), `type`, `version`, `upgradable`, `upgradeTo`, `ip`, `uptime`,
+`ports` (each with `idx`, `name`, `up`, `speed`, `poe: {mode, powerW}` and
+wired `clients`) and, on an access point, wireless `clients` (`mac`, `ip`,
+`name`, `essid`, `signal`, `rxBytes`, `txBytes`). With `BALSA_ROUTER` set
+(see [the router](#the-router)), the router object's `status.site` gives the
+internet link (`wan: {up, ip, isp, latencyMs, downloadBps, uploadBps,
+uptime, availability}`) and client counts. Only devices with an object are
+shown: unifi-operator's `unifi-export` writes one for every adopted device.
+
+A client whose address is a node's is that node: its row says so, and the
+node's panel says which switch port it's on.
+
+With `network` in `components.console.actions`, people who may stage
+changes can restart a device, upgrade its firmware (when there's an upgrade
+waiting) and power cycle a PoE port. Each is a request, not a change: the
+console sets an annotation on the device object (`<group>/restart`,
+`<group>/upgrade`, `<group>/power-cycle-port.<port>`, with the time asked as
+its value), and the operator carries it out once and reports how it went in
+`status.actions`, which the console shows. The catalog adds `patch` on the
+devices to the console's ClusterRole for that.
+
+## Site checks
+
+Every minute, the console fetches each Ingress host (`https://` when the
+Ingress has TLS) from inside the cluster, the way a browser would: anything
+below 500 is up, a redirect to a sign-in and a 401 included; a certificate
+that doesn't verify, a timeout or a 5xx is down, and says why. The grid's
+site windows and the trace show a light, with the response time on hover.
+
+An Ingress bends it with annotations: `balsa.dev/check-path: /healthz` to
+fetch a path other than `/`, `balsa.dev/check: "false"` not to fetch it.
+`BALSA_SITE_CHECKS: "off"` turns the checks off; a NetworkPolicy that keeps
+the console from reaching the ingress has the same effect, with every site
+down.
 
 ## DNS
 
@@ -446,9 +507,53 @@ node's panel:
 | Reboot, shut down | a Job pinned to the node (privileged, host PID, in `kube-system`) that runs `systemctl reboot` or `poweroff` through `nsenter`. It never retries, so a node can't reboot again when it's back. A node shut down stays off until its power button (or PoE port) brings it back |
 
 Each asks first, and leaves an Event on the node: who did what. The console's
-ServiceAccount gets `patch` on nodes, `create` on `pods/eviction` and events,
-and `create` on Jobs in `kube-system`. That last one runs privileged pods:
-anyone who can use the console's node actions can restart any node.
+ServiceAccount gets `patch` on nodes, `create` on `pods/eviction`, `create`
+on events in `default`, and `create` on Jobs in `kube-system`. That last one
+runs privileged pods: anyone who can use the console's node actions can
+restart any node.
+
+### Power
+
+A node that's shut down, or hung, can't be asked to do anything. With
+`power` in `components.console.actions`, the console can power it from
+outside, whichever way the node has:
+
+| Way | How the console knows | Power on | Power cycle |
+|---|---|---|---|
+| Its switch port's PoE | the node's address is the only client on a PoE port (see [the network](#the-network)), or `power.nodes.<node>.poe` | cycles the port | cycles the port |
+| An outlet: a smart plug, PDU or BMC with an HTTP API | `power.nodes.<node>.on`, `off`, `cycle` | `on` | `cycle`, or `off`, 5 seconds, `on` |
+| Wake-on-LAN | the node's MAC address, from the network or `power.nodes.<node>.mac` | a magic packet | |
+
+Power on is offered when a node isn't Ready, and tries an outlet, then
+Wake-on-LAN, then PoE. Power cycle cuts the power without shutting the node
+down (drain it first), and tries PoE, then an outlet.
+
+```yaml
+components:
+  console:
+    actions: [nodes, power]
+    power:
+      nodes:
+        nuc-1:
+          mac: aa:bb:cc:dd:ee:ff          # if the network doesn't show it
+          cycle:                          # a Shelly plug: off, back on after 5s
+            url: http://plug-nuc-1.lan/rpc/Switch.Set?id=0&on=false&toggle_after=5
+            method: GET
+        pi-7:
+          poe: { device: unifi/usw-lite-8, port: 5 }   # namespace/name of the device object
+        printer-node:
+          none: true                      # never offer power actions here
+      wol: true                           # default; false: no Wake-on-LAN
+```
+
+An outlet takes `url`, `method` (default `POST`), `body` and `headers`;
+`${VAR}` in them is an environment variable, for a token from a Secret
+(`secretEnv` on the console). Outlet errors never repeat the URL.
+
+Wake-on-LAN is sent by a short Job of the console's own image (`/console wol
+<mac>`), unprivileged but on the host network of another node that's up, in
+`kube-system`, to the LAN's broadcast addresses. The node's firmware has to
+listen for it, and it can only power a node on.
 
 ## Notes
 

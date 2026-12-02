@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import type { Sample } from '../lib/api'
+import type { Sample, SiteCheck } from '../lib/api'
+import { siteLine, siteTone } from '../lib/network'
 import { healthColor, type Health } from '../lib/model'
 
 export function Panel({ title, right, children, className = '', tone }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; tone?: 'bad' | 'holo' }) {
@@ -61,6 +62,14 @@ export function Sparkline({ data, k, w = 220, h = 44, hue = 187 }: { data: Sampl
 
 export function Dot({ health, pulse }: { health: Health | string; pulse?: boolean }) {
   return <i className={`dot ${pulse || health === 'degraded' || health === 'progressing' ? 'pulse' : ''}`} style={{ '--c': healthColor(health) } as React.CSSProperties} />
+}
+
+/** A site's last check, as a small light: up, slow, down. Nothing when
+ *  the site isn't checked. */
+export function SiteLight({ check }: { check?: SiteCheck }) {
+  const tone = siteTone(check)
+  if (!check || !tone) return null
+  return <i className={`site-check t-${tone}`} title={`${check.url}: ${siteLine(check)}`} aria-label={siteLine(check)} />
 }
 
 export function Pill({ children, tone = 'dim', title }: { children: ReactNode; tone?: 'ok' | 'warn' | 'bad' | 'dim' | 'holo' | 'accent'; title?: string }) {

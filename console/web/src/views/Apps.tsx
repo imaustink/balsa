@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import type { Snapshot } from '../lib/api'
 import { fmtBytes, fmtCPU, type Unit } from '../lib/model'
-import { Dot, Pill, PodBar } from '../ui/hud'
+import { siteChecks } from '../lib/network'
+import { Dot, Pill, PodBar, SiteLight } from '../ui/hud'
 import { IconPlus, IconSearch } from '../ui/icons'
 
 export function Apps({ snap, units, onSelect, onNew }: { snap: Snapshot; units: Unit[]; onSelect: (id: string) => void; onNew: () => void }) {
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<'all' | 'tenant' | 'platform'>('all')
+  const checks = siteChecks(snap)
   const shown = units.filter(u =>
     (kind === 'all' || (kind === 'tenant' ? u.kind === 'tenant' : u.kind !== 'tenant')) &&
     (!q || (u.label + ' ' + u.id + ' ' + u.ingresses.flatMap(i => i.hosts ?? []).join(' ')).toLowerCase().includes(q.toLowerCase())))
@@ -44,7 +46,7 @@ export function Apps({ snap, units, onSelect, onNew }: { snap: Snapshot; units: 
                 {a ? <><Pill tone={a.sync === 'Synced' ? 'ok' : 'warn'}>{a.sync}</Pill><Pill tone={a.health === 'Healthy' ? 'ok' : a.health === 'Degraded' ? 'bad' : 'warn'}>{a.health}</Pill></> : <span className="dim">unmanaged</span>}
               </span>
               <span className="at-ep">
-                {u.ingresses.flatMap(x => x.hosts ?? []).slice(0, 2).map(h => <span key={h} className="mono">{h}</span>)}
+                {u.ingresses.flatMap(x => x.hosts ?? []).slice(0, 2).map(h => <span key={h} className="mono">{h} <SiteLight check={checks.get(h)} /></span>)}
                 {lbs.map(s => <span key={s.name} className="mono lbip">{s.addresses?.[0] ?? 'pending'} · {(s.ports ?? []).map(p => p.port).join(',')}</span>)}
               </span>
               <span><PodBar statuses={u.pods.map(p => p.status)} /></span>

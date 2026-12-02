@@ -6,7 +6,7 @@ export interface Repo { url: string; branch: string; appsPath: string; writable:
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
   argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
-  actions?: string[] // what this person may do to the cluster directly: 'nodes'
+  actions?: string[] // what this person may do to the cluster directly: 'nodes', 'power', 'network'
 }
 export type UpgradeState = 'current' | 'pending' | 'applying'
 export interface NodeUpgrade { plan: string; kind: 'os' | 'k3s'; version?: string; state: UpgradeState }
@@ -16,6 +16,16 @@ export interface Node {
   cpu: Resource; memory: Resource; podCapacity: number; created: string
   upgrades?: NodeUpgrade[]
   rebootRequired?: boolean // undefined: unknown (no kured)
+  power?: NodePower // how the console can power it from outside; undefined: it can't
+}
+export interface NodePoE { device: string /* namespace/name */; name: string; port: number; portName?: string; powerW?: string; requested?: string }
+export interface NodePower {
+  poe?: NodePoE
+  mac?: string // for Wake-on-LAN
+  outlet?: string[] // which of on, off, cycle its outlet has
+  can?: ('power-on' | 'power-cycle')[]
+  onBy?: 'outlet' | 'wol' | 'poe' // how power-on would be done
+  cycleBy?: 'poe' | 'outlet' | 'outlet-off-on'
 }
 export interface UpgradePlan {
   namespace: string; name: string; kind: 'os' | 'k3s'; version?: string
@@ -73,6 +83,24 @@ export interface Pool { name: string; addresses: string[]; autoAssign: boolean }
 export interface KEvent {
   time: string; type: string; namespace: string; object: string; reason: string; message: string; count: number
 }
+// Mirrors console/network.go and sites.go.
+export interface WAN {
+  up: boolean; ip?: string; isp?: string; latencyMs?: number
+  downloadBps: number; uploadBps: number; uptime?: number; availability?: string
+}
+export interface NetClient { mac: string; ip?: string; name?: string; essid?: string; signal?: number; rxBytes?: number; txBytes?: number; node?: string }
+export interface NetPort { idx: number; name?: string; up: boolean; speed?: number; poe?: { mode?: string; powerW?: string }; clients?: NetClient[] }
+export interface NetRequest { name: string; request: string; result?: 'Succeeded' | 'Failed' | string; message?: string; time?: string }
+export interface NetDevice {
+  id: string; namespace?: string; name: string; mac: string; model?: string; type?: string
+  state?: string; version?: string; upgradable?: boolean; upgradeTo?: string; ip?: string; uptime?: number
+  ports?: NetPort[]; clients?: NetClient[]
+  requests?: NetRequest[] // the last request of each kind; no result: the operator hasn't done it yet
+  observedAt?: string; ready: boolean; message?: string
+}
+export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number }
+export interface SiteCheck { host: string; url: string; up: boolean; code?: number; ms: number; error?: string; checked: string }
+
 export interface Snapshot {
   time: string; cluster: Cluster
   nodes: Node[] | null; apps: App[] | null; pods: Pod[] | null; services: Service[] | null
@@ -82,6 +110,8 @@ export interface Snapshot {
   backups?: Backups
   providers?: Provider[]
   upgrades?: Upgrades
+  sites?: SiteCheck[] // undefined: the checks are off
+  network?: LAN
 }
 export interface ProviderLink {
   namespace: string; controller: string; pods?: string[]
@@ -133,19 +163,31 @@ export async function propose(title: string, body: string, changes: FileChange[]
   return out as ProposeResult
 }
 
-export type NodeActionName = 'cordon' | 'uncordon' | 'drain' | 'reboot' | 'shutdown' | 'upgrade'
+export type NodeActionName = 'cordon' | 'uncordon' | 'drain' | 'reboot' | 'shutdown' | 'upgrade' | 'power-on' | 'power-cycle'
 
-/** One act on one node, straight to the cluster (BALSA_ACTIONS=nodes). */
-export async function nodeAction(node: string, action: NodeActionName, plan?: string): Promise<string> {
-  const r = await fetch(`/api/nodes/${encodeURIComponent(node)}/${action}`, {
+async function act(url: string, body: unknown): Promise<string> {
+  const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Balsa-Console': '1' },
-    body: JSON.stringify(plan ? { plan } : {}),
+    body: JSON.stringify(body),
   })
   const out = await r.json().catch(() => ({}))
   signIn(r, out)
   if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
   return out.message as string
+}
+
+/** One act on one node, straight to the cluster (BALSA_ACTIONS=nodes, or
+ *  power for power-on and power-cycle). */
+export async function nodeAction(node: string, action: NodeActionName, plan?: string): Promise<string> {
+  return act(`/api/nodes/${encodeURIComponent(node)}/${action}`, plan ? { plan } : {})
+}
+
+export type DeviceActionName = 'restart' | 'upgrade' | 'power-cycle-port'
+
+/** One act on one network device, by its operator (BALSA_ACTIONS=network). */
+export async function deviceAction(d: Pick<NetDevice, 'id' | 'namespace'>, action: DeviceActionName, port?: number): Promise<string> {
+  return act(`/api/network/devices/${encodeURIComponent(d.namespace ?? '')}/${encodeURIComponent(d.id)}/${action}`, port ? { port } : {})
 }
 
 export interface Sample { t: number; cpu: number; mem: number }

@@ -368,6 +368,24 @@ describe('ClusterScene', () => {
     expect(document.querySelector('.tooltip')!.textContent).toContain(host)
   })
 
+  it("each site's check: its first dot up, slow or down; the tooltip says how it answered", () => {
+    show()
+    const site = (name: string) => [...document.querySelectorAll('.site')].find(s => s.querySelector('.site-text')!.textContent === name)!
+    expect(site('grafana').getAttribute('data-check')).toBe('ok')
+    expect(site('grafana').querySelector('.site-dot.t-ok')).not.toBeNull()
+    expect(site('prometheus').getAttribute('data-check')).toBe('slow')
+    expect(site('alertmanager')).toHaveClass('down')
+    expect(site('alertmanager').querySelectorAll('.site-dot.t-bad')).toHaveLength(1)
+    fireEvent.pointerEnter(site('alertmanager'), { clientX: 1, clientY: 1 })
+    expect(document.querySelector('.tooltip')!.textContent).toContain('down: Bad Gateway')
+  })
+
+  it('no checks, no lights', () => {
+    show({ snap: { ...snap, sites: undefined } })
+    expect(document.querySelectorAll('.site-dot[class*="t-"]')).toHaveLength(0)
+    expect(document.querySelectorAll('.site[data-check]')).toHaveLength(0)
+  })
+
   it('tooltips: a pod, the router, a gate, a staged app', () => {
     show()
     const scene = document.querySelector('.scene')!

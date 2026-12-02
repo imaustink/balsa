@@ -40,7 +40,23 @@
     "used": 2583953572
    },
    "podCapacity": 110,
-   "created": "2025-10-26T20:11:05.56963-07:00"
+   "created": "2025-10-26T20:11:05.56963-07:00",
+   "power": {
+    "poe": {
+     "device": "unifi/switch-rack",
+     "name": "Rack switch",
+     "port": 1,
+     "portName": "pi-01",
+     "powerW": "5.38"
+    },
+    "mac": "dc:a6:32:9f:bb:02",
+    "can": [
+     "power-cycle",
+     "power-on"
+    ],
+    "onBy": "wol",
+    "cycleBy": "poe"
+   }
   },
   {
    "name": "pi-02",
@@ -64,7 +80,23 @@
     "used": 4991890137
    },
    "podCapacity": 110,
-   "created": "2025-11-25T19:11:05.56963-08:00"
+   "created": "2025-11-25T19:11:05.56963-08:00",
+   "power": {
+    "poe": {
+     "device": "unifi/switch-rack",
+     "name": "Rack switch",
+     "port": 2,
+     "portName": "pi-02",
+     "powerW": "5.70"
+    },
+    "mac": "dc:a6:32:9f:b9:4f",
+    "can": [
+     "power-cycle",
+     "power-on"
+    ],
+    "onBy": "wol",
+    "cycleBy": "poe"
+   }
   },
   {
    "name": "pi-03",
@@ -88,7 +120,23 @@
     "used": 2053245688
    },
    "podCapacity": 110,
-   "created": "2025-12-25T19:11:05.56963-08:00"
+   "created": "2025-12-25T19:11:05.56963-08:00",
+   "power": {
+    "poe": {
+     "device": "unifi/switch-rack",
+     "name": "Rack switch",
+     "port": 3,
+     "portName": "pi-03",
+     "powerW": "5.86"
+    },
+    "mac": "dc:a6:32:9f:b7:9c",
+    "can": [
+     "power-cycle",
+     "power-on"
+    ],
+    "onBy": "wol",
+    "cycleBy": "poe"
+   }
   },
   {
    "name": "nuc-01",
@@ -109,7 +157,19 @@
     "used": 1591244834
    },
    "podCapacity": 110,
-   "created": "2026-01-24T19:11:05.56963-08:00"
+   "created": "2026-01-24T19:11:05.56963-08:00",
+   "power": {
+    "mac": "dc:a6:32:00:34:e3",
+    "outlet": [
+     "cycle"
+    ],
+    "can": [
+     "power-cycle",
+     "power-on"
+    ],
+    "onBy": "wol",
+    "cycleBy": "outlet"
+   }
   },
   {
    "name": "pi-04",
@@ -130,7 +190,23 @@
     "used": 1314685511
    },
    "podCapacity": 110,
-   "created": "2026-02-23T19:11:05.56963-08:00"
+   "created": "2026-02-23T19:11:05.56963-08:00",
+   "power": {
+    "poe": {
+     "device": "unifi/switch-rack",
+     "name": "Rack switch",
+     "port": 5,
+     "portName": "pi-04",
+     "powerW": "6.03"
+    },
+    "mac": "dc:a6:32:9f:b5:e9",
+    "can": [
+     "power-cycle",
+     "power-on"
+    ],
+    "onBy": "wol",
+    "cycleBy": "poe"
+   }
   }
  ],
  "apps": [
@@ -3222,6 +3298,365 @@
      "ready": true
     }
    ]
+  }
+ ],
+ "network": {
+  "devices": [
+   {
+    "id": "gateway",
+    "namespace": "unifi",
+    "name": "Gateway",
+    "mac": "f4:e2:c6:00:00:01",
+    "model": "Dream Machine Pro",
+    "type": "udm",
+    "state": "Connected",
+    "version": "4.3.6",
+    "ip": "192.0.2.1",
+    "uptime": 5520960,
+    "ports": [
+     {
+      "idx": 1,
+      "name": "Rack switch",
+      "up": true,
+      "speed": 10000,
+      "clients": [
+       {
+        "mac": "f4:e2:c6:00:00:02",
+        "ip": "192.0.2.2",
+        "name": "Rack switch"
+       }
+      ]
+     },
+     {
+      "idx": 2,
+      "name": "Desk",
+      "up": true,
+      "speed": 1000,
+      "clients": [
+       {
+        "mac": "3c:22:fb:00:10:01",
+        "ip": "192.0.2.50",
+        "name": "workstation"
+       }
+      ]
+     },
+     {
+      "idx": 9,
+      "name": "WAN",
+      "up": true,
+      "speed": 1000
+     }
+    ],
+    "observedAt": "2026-12-02T13:15:56.703867Z",
+    "ready": true
+   },
+   {
+    "id": "switch-rack",
+    "namespace": "unifi",
+    "name": "Rack switch",
+    "mac": "f4:e2:c6:00:00:02",
+    "model": "USW Pro 8 PoE",
+    "type": "usw",
+    "state": "Connected",
+    "version": "7.1.26.15869",
+    "upgradable": true,
+    "upgradeTo": "7.2.123.16565",
+    "ip": "192.0.2.2",
+    "uptime": 3559680,
+    "ports": [
+     {
+      "idx": 1,
+      "name": "pi-01",
+      "up": true,
+      "speed": 1000,
+      "poe": {
+       "mode": "auto",
+       "powerW": "5.38"
+      },
+      "clients": [
+       {
+        "mac": "dc:a6:32:9f:bb:02",
+        "ip": "192.0.2.11",
+        "name": "pi-01",
+        "node": "pi-01"
+       }
+      ]
+     },
+     {
+      "idx": 2,
+      "name": "pi-02",
+      "up": true,
+      "speed": 1000,
+      "poe": {
+       "mode": "auto",
+       "powerW": "5.70"
+      },
+      "clients": [
+       {
+        "mac": "dc:a6:32:9f:b9:4f",
+        "ip": "192.0.2.12",
+        "name": "pi-02",
+        "node": "pi-02"
+       }
+      ]
+     },
+     {
+      "idx": 3,
+      "name": "pi-03",
+      "up": true,
+      "speed": 1000,
+      "poe": {
+       "mode": "auto",
+       "powerW": "5.86"
+      },
+      "clients": [
+       {
+        "mac": "dc:a6:32:9f:b7:9c",
+        "ip": "192.0.2.13",
+        "name": "pi-03",
+        "node": "pi-03"
+       }
+      ]
+     },
+     {
+      "idx": 4,
+      "name": "nuc-01",
+      "up": true,
+      "speed": 2500,
+      "clients": [
+       {
+        "mac": "dc:a6:32:00:34:e3",
+        "ip": "192.0.2.21",
+        "name": "nuc-01",
+        "node": "nuc-01"
+       }
+      ]
+     },
+     {
+      "idx": 5,
+      "name": "pi-04",
+      "up": true,
+      "speed": 1000,
+      "poe": {
+       "mode": "auto",
+       "powerW": "6.03"
+      },
+      "clients": [
+       {
+        "mac": "dc:a6:32:9f:b5:e9",
+        "ip": "192.0.2.14",
+        "name": "pi-04",
+        "node": "pi-04"
+       }
+      ]
+     },
+     {
+      "idx": 6,
+      "name": "Port 6",
+      "up": false,
+      "poe": {
+       "mode": "auto"
+      }
+     },
+     {
+      "idx": 7,
+      "name": "Access point",
+      "up": true,
+      "speed": 1000,
+      "poe": {
+       "mode": "auto",
+       "powerW": "6.40"
+      },
+      "clients": [
+       {
+        "mac": "f4:e2:c6:00:00:03",
+        "ip": "192.0.2.3",
+        "name": "Hallway AP"
+       }
+      ]
+     },
+     {
+      "idx": 8,
+      "name": "Uplink",
+      "up": true,
+      "speed": 10000,
+      "clients": [
+       {
+        "mac": "f4:e2:c6:00:00:01",
+        "ip": "192.0.2.1",
+        "name": "Gateway"
+       }
+      ]
+     }
+    ],
+    "observedAt": "2026-12-02T13:15:56.703867Z",
+    "ready": true
+   },
+   {
+    "id": "ap-hallway",
+    "namespace": "unifi",
+    "name": "Hallway AP",
+    "mac": "f4:e2:c6:00:00:03",
+    "model": "U6 Lite",
+    "type": "uap",
+    "state": "Connected",
+    "version": "6.6.77.15402",
+    "ip": "192.0.2.3",
+    "uptime": 1071360,
+    "clients": [
+     {
+      "mac": "dc:a6:32:86:5d:6f",
+      "ip": "192.0.2.100",
+      "name": "phone",
+      "essid": "home",
+      "signal": -74,
+      "rxBytes": 378727564,
+      "txBytes": 40365947
+     },
+     {
+      "mac": "dc:a6:32:dd:d0:ed",
+      "ip": "192.0.2.101",
+      "name": "laptop",
+      "essid": "home",
+      "signal": -50,
+      "rxBytes": 184605262,
+      "txBytes": 9005134
+     },
+     {
+      "mac": "dc:a6:32:9f:f7:71",
+      "ip": "192.0.2.102",
+      "name": "tablet",
+      "essid": "home",
+      "signal": -54,
+      "rxBytes": 68445650,
+      "txBytes": 56909866
+     },
+     {
+      "mac": "dc:a6:32:3b:ba:94",
+      "ip": "192.0.2.103",
+      "name": "thermostat",
+      "essid": "iot",
+      "signal": -47,
+      "rxBytes": 264688043,
+      "txBytes": 6345261
+     },
+     {
+      "mac": "dc:a6:32:6a:cf:ef",
+      "ip": "192.0.2.104",
+      "name": "tv",
+      "essid": "iot",
+      "signal": -54,
+      "rxBytes": 247196574,
+      "txBytes": 45508992
+     },
+     {
+      "mac": "dc:a6:32:23:92:94",
+      "ip": "192.0.2.105",
+      "name": "doorbell",
+      "essid": "iot",
+      "signal": -59,
+      "rxBytes": 224689795,
+      "txBytes": 45122131
+     }
+    ],
+    "observedAt": "2026-12-02T13:15:56.703867Z",
+    "ready": true
+   }
+  ],
+  "wan": {
+   "up": true,
+   "ip": "198.51.100.23",
+   "isp": "Example Fiber",
+   "latencyMs": 12,
+   "downloadBps": 44149033,
+   "uploadBps": 4868957,
+   "uptime": 5520960,
+   "availability": "99.98"
+  },
+  "wired": 6,
+  "wireless": 6
+ },
+ "sites": [
+  {
+   "host": "argocd.example.com",
+   "url": "https://argocd.example.com/",
+   "up": true,
+   "code": 200,
+   "ms": 130,
+   "checked": "2026-12-02T13:15:30.703867Z"
+  },
+  {
+   "host": "grafana.example.com",
+   "url": "https://grafana.example.com/",
+   "up": true,
+   "code": 200,
+   "ms": 46,
+   "checked": "2026-12-02T13:15:58.703867Z"
+  },
+  {
+   "host": "prometheus.example.com",
+   "url": "https://prometheus.example.com/",
+   "up": true,
+   "code": 200,
+   "ms": 1900,
+   "checked": "2026-12-02T13:15:56.703867Z"
+  },
+  {
+   "host": "alertmanager.example.com",
+   "url": "https://alertmanager.example.com/",
+   "up": false,
+   "code": 502,
+   "ms": 169,
+   "error": "Bad Gateway",
+   "checked": "2026-12-02T13:15:47.703867Z"
+  },
+  {
+   "host": "longhorn.example.com",
+   "url": "https://longhorn.example.com/",
+   "up": true,
+   "code": 302,
+   "ms": 66,
+   "checked": "2026-12-02T13:15:53.703867Z"
+  },
+  {
+   "host": "vault.example.com",
+   "url": "https://vault.example.com/",
+   "up": true,
+   "code": 200,
+   "ms": 150,
+   "checked": "2026-12-02T13:16:02.703867Z"
+  },
+  {
+   "host": "pocket-id.example.com",
+   "url": "https://pocket-id.example.com/",
+   "up": true,
+   "code": 302,
+   "ms": 171,
+   "checked": "2026-12-02T13:15:54.703867Z"
+  },
+  {
+   "host": "dashboard.example.com",
+   "url": "https://dashboard.example.com/",
+   "up": true,
+   "code": 200,
+   "ms": 64,
+   "checked": "2026-12-02T13:16:02.703867Z"
+  },
+  {
+   "host": "reader.example.com",
+   "url": "https://reader.example.com/",
+   "up": true,
+   "code": 302,
+   "ms": 43,
+   "checked": "2026-12-02T13:16:01.703867Z"
+  },
+  {
+   "host": "whoami.example.com",
+   "url": "https://whoami.example.com/",
+   "up": true,
+   "code": 302,
+   "ms": 112,
+   "checked": "2026-12-02T13:16:03.703867Z"
   }
  ]
 }

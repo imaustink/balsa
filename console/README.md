@@ -3,7 +3,8 @@
 The [console component](../components/console/)'s server and frontend.
 
 - `*.go`: the server. It reads the cluster (`kube.go`; node actions, when
-  turned on, in `actions.go`), lists and
+  turned on, in `actions.go` and `power.go`; the LAN's devices in
+  `network.go`; site checks in `sites.go`), lists and
   proposes changes to the config repo (`github.go`), and serves the frontend
   embedded from `web/dist`. `demo.go` is a pretend cluster and repo whose
   pull requests merge themselves after 45 seconds.
@@ -69,4 +70,5 @@ in four shards.
 | `GET /api/repo` | the app files and the console's open pull requests |
 | `POST /api/proposals` | `{title, body, changes: [{path, content} or {path, delete: true}]}`: one commit on a new branch, and a pull request. Only `<appsPath>/<name>.yaml`, the router's `portforward-<name>.yaml` and `firewall-<name>.yaml` (one object each), and Blocky's values file (`rules.go`). Needs the `X-Balsa-Console: 1` header. |
 | `GET /api/dns?name=a&name=b` | each name as the LAN's DNS (Blocky) and a public resolver answer it, up to 100 at once (`dns.go`) |
-| `POST /api/nodes/{node}/{action}` | `cordon`, `uncordon`, `drain`, `reboot`, `shutdown`, or `upgrade` (`{"plan": "nodes-os"}`): straight to the cluster, only with `BALSA_ACTIONS=nodes` and for people who may stage changes (`actions.go`). Needs the `X-Balsa-Console: 1` header. The demo and fixture modes pretend (`nodesim.go`). |
+| `POST /api/nodes/{node}/{action}` | `cordon`, `uncordon`, `drain`, `reboot`, `shutdown`, or `upgrade` (`{"plan": "nodes-os"}`): straight to the cluster, only with `BALSA_ACTIONS=nodes` and for people who may stage changes (`actions.go`). `power-on` and `power-cycle` need `power` (`power.go`). Needs the `X-Balsa-Console: 1` header. The demo and fixture modes pretend (`nodesim.go`). |
+| `POST /api/network/devices/{namespace}/{device}/{action}` | `restart`, `upgrade`, or `power-cycle-port` (`{"port": 5}`): an annotation on the device object, for its operator. Needs `network` in `BALSA_ACTIONS` (`network.go`). |

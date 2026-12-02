@@ -40,6 +40,14 @@ func (f *Fixture) NodeAction(ctx context.Context, req NodeAction) (string, error
 	return f.sim.act(req, s, time.Now())
 }
 
+func (f *Fixture) DeviceAction(ctx context.Context, req DeviceAction) (string, error) {
+	s, err := f.Snapshot(ctx)
+	if err != nil {
+		return "", err
+	}
+	return f.sim.device(req, s, time.Now())
+}
+
 func newFixture(dir string) (*Fixture, error) {
 	snap, err := os.ReadFile(filepath.Join(dir, "snapshot.json"))
 	if err != nil {

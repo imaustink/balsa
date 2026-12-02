@@ -625,7 +625,10 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	demoMounts(s)
 	demoUpgrades(s)
 	s.Events = d.events(now)
+	s.Network = demoLAN(now)
+	s.Sites = demoSites(s, now)
 	d.sim.apply(s, now)
+	applyPower(s, demoPower, true)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -98,6 +99,14 @@ func githubAuth() (tokenSource, error) {
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	// A Wake-on-LAN Job runs this image too (power.go).
+	if len(os.Args) > 1 && os.Args[1] == "wol" {
+		if err := wakeOnLAN(os.Args[2:]); err != nil {
+			slog.Error("wol", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := run(ctx, os.Args[1:], nil)
@@ -160,10 +169,10 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 	for _, a := range strings.Split(env("BALSA_ACTIONS", ""), ",") {
 		switch a = strings.TrimSpace(a); a {
 		case "":
-		case "nodes":
+		case "nodes", "power", "network":
 			s.actions = append(s.actions, a)
 		default:
-			return stepError{"BALSA_ACTIONS", errors.New("unknown action " + strconv.Quote(a) + " (want: nodes)")}
+			return stepError{"BALSA_ACTIONS", errors.New("unknown action " + strconv.Quote(a) + " (want: nodes, power, network)")}
 		}
 	}
 	a, err := authFromEnv()
@@ -193,7 +202,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		}
 		s.src, s.git, s.repo, s.act = f, f, f.repoInfo, f
 		if os.Getenv("BALSA_ACTIONS") == "" {
-			s.actions = []string{"nodes"} // pretend: nothing reaches the cluster
+			s.actions = []string{"nodes", "power", "network"} // pretend: nothing reaches the cluster
 		}
 		s.argo = firstNonEmpty(env("BALSA_ARGOCD_URL", ""), f.argo)
 		log.Info("fixture mode: a captured cluster and repo", "from", *fixture)
@@ -207,7 +216,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		}
 		s.src, s.git, s.act = d, d, d
 		if os.Getenv("BALSA_ACTIONS") == "" && env("BALSA_DEMO_READONLY", "") != "true" {
-			s.actions = []string{"nodes"}
+			s.actions = []string{"nodes", "power", "network"}
 		}
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
 		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile, UpgradesFile: demoUpgradesFile}
@@ -227,6 +236,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		}{
 			{&k.forwards, "BALSA_ROUTER_FORWARDS"}, {&k.controller, "BALSA_ROUTER"},
 			{&k.policies, "BALSA_ROUTER_POLICIES"}, {&k.zones, "BALSA_ROUTER_ZONES"}, {&k.networks, "BALSA_ROUTER_NETWORKS"},
+			{&k.devices, "BALSA_NETWORK_DEVICES"},
 		} {
 			if *g.to, err = parseGVR(os.Getenv(g.env)); err != nil {
 				break
@@ -237,6 +247,21 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		}
 		k.backupCfg = BackupConfig{Endpoint: env("BALSA_BACKUP_ENDPOINT", ""), Bucket: env("BALSA_BACKUP_BUCKET", "")}
 		k.host = hostJob{Namespace: env("BALSA_HOST_NAMESPACE", "kube-system"), Image: env("BALSA_HOST_IMAGE", "ubuntu:24.04")}
+		if k.power, err = parsePowerConfig(os.Getenv("BALSA_POWER")); err != nil {
+			return stepError{"BALSA_POWER", err}
+		}
+		k.selfImage = os.Getenv("BALSA_SELF_IMAGE")
+		if k.devices != nil && k.devices.Group != "" {
+			annDevice = k.devices.Group + "/"
+		}
+		if sc := env("BALSA_SITE_CHECKS", "on"); sc != "off" && sc != "false" {
+			every, err := time.ParseDuration(env("BALSA_SITE_CHECK_INTERVAL", "60s"))
+			if err != nil || every < 5*time.Second {
+				return stepError{"BALSA_SITE_CHECK_INTERVAL", fmt.Errorf("%q: want a duration of 5s or more", env("BALSA_SITE_CHECK_INTERVAL", ""))}
+			}
+			k.sites = newSiteChecker(every)
+			go k.sites.run(ctx)
+		}
 		s.src, s.act = k, k
 		if v := env("BALSA_DNS_SERVER", ""); v != "" {
 			pub := env("BALSA_DNS_PUBLIC", "1.1.1.1")
@@ -299,6 +324,7 @@ func (s *server) routes(web fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/proposals", s.handlePropose)
 	mux.HandleFunc("GET /api/dns", s.handleDNS)
 	mux.HandleFunc("POST /api/nodes/{node}/{action}", s.handleNodeAction)
+	mux.HandleFunc("POST /api/network/devices/{namespace}/{device}/{action}", s.handleDeviceAction)
 	// Not an API call: JSON, not the frontend's page.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such API call: " + r.Method + " " + r.URL.Path})

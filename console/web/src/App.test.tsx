@@ -43,14 +43,22 @@ describe('App', () => {
 
   it('every view by its hash, the rail and the tab bar', async () => {
     await boot()
-    for (const [hash, name] of [['#/apps', 'Apps'], ['#/forge', 'Forge'], ['#/dns', 'DNS'], ['#/firewall', 'Firewall'], ['#/staged', 'Staged'], ['#/nowhere', 'Grid'], ['#/forge/whoami', 'Forge / whoami']] as const) {
+    for (const [hash, name] of [['#/apps', 'Apps'], ['#/forge', 'Forge'], ['#/dns', 'DNS'], ['#/firewall', 'Firewall'], ['#/network', 'Network'], ['#/staged', 'Staged'], ['#/nowhere', 'Grid'], ['#/forge/whoami', 'Forge / whoami']] as const) {
       await go(hash)
       expect(where()).toBe(name)
     }
     const rail = document.querySelector('.rail') as HTMLElement
     expect(within(rail).getByText('Staged').closest('a')!.querySelector('.badge')!.textContent).toBe('1')
     expect(within(rail).getByText('Grid').closest('a')).toHaveAttribute('href', '#/grid')
+    expect(document.querySelectorAll('.tabbar a')).toHaveLength(7)
+  })
+
+  it('no Network tab when the console doesn\u2019t read the LAN', async () => {
+    fakeAPI({ snapshot: demoSnap({ network: undefined }) })
+    render(<App />)
+    await tick(1500)
     expect(document.querySelectorAll('.tabbar a')).toHaveLength(6)
+    expect(within(document.querySelector('.rail') as HTMLElement).queryByText('Network')).toBeNull()
   })
 
   it('the command palette: ⌘K, jump to a view; Ctrl+K toggles it', async () => {

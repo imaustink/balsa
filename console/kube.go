@@ -48,6 +48,14 @@ type Kube struct {
 	policies, zones, networks *schema.GroupVersionResource
 	// The cluster's backup bucket (backups.s3).
 	backupCfg BackupConfig
+	// The LAN's devices (BALSA_NETWORK_DEVICES), how nodes are powered
+	// (BALSA_POWER), and this console's image, for the Wake-on-LAN Job
+	// (BALSA_SELF_IMAGE; empty: no Wake-on-LAN).
+	devices   *schema.GroupVersionResource
+	power     *PowerConfig
+	selfImage string
+	// Fetches each site now and then. Nil: off.
+	sites *siteChecker
 }
 
 // parseGVR reads "group/version/resource" ("v1/resource" for the core group).
@@ -87,7 +95,7 @@ func newKube(kubeconfig, argoNS string) (*Kube, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := &Kube{cs: cs, dyn: dyn, argoNS: argoNS, raw: func(ctx context.Context, path string) ([]byte, error) {
+	k := &Kube{cs: cs, dyn: dyn, argoNS: argoNS, power: &PowerConfig{}, raw: func(ctx context.Context, path string) ([]byte, error) {
 		return cs.RESTClient().Get().AbsPath(path).DoRaw(ctx)
 	}}
 	if v, err := cs.Discovery().ServerVersion(); err == nil {
@@ -117,6 +125,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		apps    []App
 		pools   []Pool
 		router  *Router
+		network *LAN
 		plans   []unstructured.Unstructured
 		nodeUse map[string][2]int64
 		podUse  map[string]map[string][2]int64
@@ -150,6 +159,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	run("metallb", false, func() (err error) { pools, err = k.pools(ctx); return })
 	run("metrics", false, func() (err error) { nodeUse, podUse, err = k.metrics(ctx); return })
 	run("router", false, func() (err error) { router, err = k.router(ctx); return })
+	run("network", false, func() (err error) { network, err = k.network(ctx); return })
 	run("upgrades", false, func() (err error) { plans, err = k.upgrades(ctx); return })
 	wg.Wait()
 	if fatal != nil {
@@ -163,12 +173,18 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		Ingresses: ings,
 		Pools:     pools,
 		Router:    router,
+		Network:   network,
 		Warnings:  warnings,
 	}
 	for _, n := range nodes.Items {
 		s.Nodes = append(s.Nodes, toNode(&n, nodeUse))
 	}
 	s.Upgrades = applyUpgrades(plans, nodes.Items, s.Nodes)
+	applyPower(s, k.power, k.selfImage != "")
+	if k.sites != nil {
+		k.sites.want(siteTargets(ings))
+		s.Sites = k.sites.read()
+	}
 	if need, err := k.reboots.read(ctx, pods.Items); err != nil {
 		s.Warnings = append(s.Warnings, "reboots: "+err.Error())
 	} else if need != nil {
@@ -463,6 +479,7 @@ func (k *Kube) ingresses(ctx context.Context) ([]Ingress, error) {
 		in := Ingress{
 			Namespace: i.Namespace, Name: i.Name, TLS: len(i.Spec.TLS) > 0,
 			LAN: strings.Contains(mw, "lan-only"), SSO: strings.Contains(mw, "forward-auth"),
+			check: i.Annotations[annCheck], checkPath: i.Annotations[annCheckPath],
 		}
 		seen := map[string]bool{}
 		for _, r := range i.Spec.Rules {

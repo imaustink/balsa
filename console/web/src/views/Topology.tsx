@@ -3,7 +3,8 @@ import type { Pod, Snapshot } from '../lib/api'
 import { fmtBytes, fmtCPU, type Unit } from '../lib/model'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 import type { Filter } from '../iso/ClusterScene'
-import { Dot } from '../ui/hud'
+import { siteChecks } from '../lib/network'
+import { Dot, SiteLight } from '../ui/hud'
 
 export type ListBy = 'node' | 'app'
 
@@ -158,6 +159,7 @@ function Flows({ snap, units, lit, onHot, onSelect, onOpenNode }: {
 }) {
   const order = [...units].sort((a, b) => Number(a.kind !== 'tenant') - Number(b.kind !== 'tenant') || b.rps - a.rps || a.label.localeCompare(b.label))
   const nodes = snap.nodes ?? []
+  const checks = siteChecks(snap)
   return (
     <div className="flows">
       <div className="flow head"><span>Way in</span><span>App</span><span>Pods, by node</span></div>
@@ -179,7 +181,7 @@ function Flows({ snap, units, lit, onHot, onSelect, onOpenNode }: {
             <div className="ways">
               {hosts.map(x => (
                 <span key={x.h} className={`way site ${x.lan ? 'lan' : 'wan'}`} title={`${x.tls ? 'https' : 'http'}://${x.h} · ${x.lan ? 'LAN only' : 'from the internet'}`}>
-                  <em>{x.lan ? 'lan' : 'www'}</em>{x.tls && <i className="lock" />}{x.h}
+                  <em>{x.lan ? 'lan' : 'www'}</em>{x.tls && <i className="lock" />}{x.h}<SiteLight check={checks.get(x.h)} />
                 </span>
               ))}
               {lbs.map(s => (
