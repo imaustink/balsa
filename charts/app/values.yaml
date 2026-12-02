@@ -123,6 +123,16 @@ database:
   size: 5Gi
   storageClass: ""       # default: the cluster's default class
   imageName: ""          # default: CloudNativePG's
+  # The primary's lease (Cluster spec.primaryLease). The primary renews it
+  # every retryPeriodSeconds, a datastore write each time on k3s with an
+  # external datastore; CloudNativePG's 15/10/2 made it one of the busiest
+  # writers. A standby promotes only after leaseDurationSeconds when the
+  # primary's node dies hard (a switchover releases it at once). {}:
+  # CloudNativePG's defaults.
+  primaryLease:
+    leaseDurationSeconds: 30
+    renewDeadlineSeconds: 20
+    retryPeriodSeconds: 10
   env:
     url: DATABASE_URL
   backup:

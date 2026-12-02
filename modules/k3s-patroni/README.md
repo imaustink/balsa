@@ -69,6 +69,7 @@ backup_bucket: my-backups
 k3s_tls_sans: [192.0.2.5]                # an API VIP, if you'll run one (kube-vip)
 # k3s_server_config: { tls-san: [198.51.100.5] }   # settings that reach running servers (a drop-in)
 # k3s_agent_config: { kubelet-arg: [image-gc-high-threshold=70] }   # the same for agents
+# k3s_leader_election: {}   # Kubernetes' 2 s lease renewals instead of 10 s (each one a datastore write)
 # ntfy_url: https://ntfy.example.com/cluster-alerts
 ```
 

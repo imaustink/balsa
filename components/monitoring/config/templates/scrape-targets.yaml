@@ -19,6 +19,12 @@ spec:
       app: longhorn-manager
   endpoints:
     - port: manager
+      # longhorn-manager's REST client and workqueue histograms are ~25k
+      # series on a 9-node cluster, and no rule or dashboard reads them.
+      metricRelabelings:
+        - action: drop
+          sourceLabels: [__name__]
+          regex: longhorn_(rest_client|workqueue)_.+_bucket
 ---
 # The Longhorn chart's internal NetworkPolicies admit only Longhorn's own pods
 # to longhorn-manager. NetworkPolicies are additive: this one adds Prometheus.

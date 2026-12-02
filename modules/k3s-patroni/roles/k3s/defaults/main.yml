@@ -34,6 +34,20 @@ k3s_tls_sans: []
 #     tls-san: [198.51.100.5]
 k3s_server_config: {}
 k3s_server_config_file: 50-balsa.yaml
+# Leader election for the controllers inside each k3s server: the
+# controller-manager and scheduler (as their leader-elect-* args, added to
+# k3s_server_config) and k3s's own (CATTLE_ELECTION_* in a unit drop-in). The
+# holder renews every retry_period seconds, and with an external datastore
+# every renewal is a database write: Kubernetes' 2 s made these leases most
+# of the datastore's writes on a small cluster. With these values a server
+# that dies hard is replaced as leader within about lease_duration seconds
+# (a clean stop hands over at once); workloads and the API are unaffected.
+# A change restarts k3s, one server at a time. {} keeps Kubernetes' defaults
+# (15/10/2).
+k3s_leader_election:
+  lease_duration: 60
+  renew_deadline: 40
+  retry_period: 10
 # The same for every agent: written to
 # /etc/rancher/k3s/config.yaml.d/<k3s_agent_config_file>, k3s-agent restarted
 # on one agent at a time when it changes. For example, kubelet settings that

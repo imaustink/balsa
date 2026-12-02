@@ -31,6 +31,17 @@ defaultRules:
     kubeSchedulerRecording: false
     kubeProxy: false
     windows: false
+    # The API server's SLO rules (availability, burn rate, latency quantiles)
+    # are the most expensive thing Prometheus evaluates here, ~2.5 s of every
+    # minute on a Raspberry Pi, for an error-budget model built for large
+    # production clusters. They also need apiserver_request_sli_duration's
+    # buckets, ~20k series on a 5-server cluster, which go below. Turn all
+    # four back on (and drop the relabeling) to get the API server
+    # dashboard's SLO and latency panels back.
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverHistogram: false
+    kubeApiserverSlos: false
 # The kubelet's /metrics on a k3s server is the k3s process's, so it also
 # carries the embedded API server's and its datastore's metrics (apiserver_*,
 # etcd_*, kine_*): the same series the apiserver job scrapes, again for every
@@ -47,6 +58,12 @@ kubelet:
       - action: drop
         sourceLabels: [__name__]
         regex: (apiserver|etcd|kine)_.+
+      # Also in that registry: the embedded scheduler's and controller-
+      # manager's metrics, the watch cache's, and a series per feature gate.
+      # No rule or dashboard reads them from this job.
+      - action: drop
+        sourceLabels: [__name__]
+        regex: (scheduler|watch_cache|aggregator|node_authorizer|field_validation)_.+|kubernetes_feature_enabled|workqueue_.+_bucket
 # The apiserver job's histograms that no rule or dashboard in the chart (or
 # here) reads, 12 of them, were most of its series: on a 5-server k3s cluster
 # about 180k of 224k samples per scrape, plus steady churn. Only their _bucket
@@ -66,6 +83,16 @@ kubeApiServer:
       - action: drop
         sourceLabels: [__name__]
         regex: (apiserver_(request_duration_seconds|request_body_size_bytes|watch_events_dispatch_duration_seconds|watch_list_duration_seconds|storage_list_duration_seconds|watch_cache_read_wait_seconds|watch_cache_initialization_duration_seconds|response_sizes|watch_events_sizes|admission_controller_admission_duration_seconds)|etcd_request_duration_seconds|kine_sql_time_seconds)_bucket
+      # Only the API server SLO rules (off above) read this histogram.
+      - action: drop
+        sourceLabels: [__name__]
+        regex: apiserver_request_sli_duration_seconds_bucket
+      # The same registry carries the k3s server's kubelet, scheduler and
+      # volume metrics; the kubelet job has the kubelet's for every node, and
+      # no rule reads the rest from here.
+      - action: drop
+        sourceLabels: [__name__]
+        regex: (kubelet|scheduler|storage_operation|csi_operations|prober|volume_manager|kubeproxy)_.+|kubernetes_feature_enabled|workqueue_.+_bucket
 
 # --- Prometheus --------------------------------------------------------------
 # https://prometheus.<domain>: LAN only (traefik's lan-only middleware), behind

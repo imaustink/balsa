@@ -15,10 +15,16 @@ subnet: "32"
 instance: api
 leaseName: plndr-cp-lock
 # Leader election timings, in seconds. Slower than kube-vip's 5/3/1 defaults,
-# so a renew that misses by a moment on a slow node doesn't move the VIP.
-leaseDuration: 15
-renewDeadline: 10
-retryPeriod: 2
+# so a renew that misses by a moment on a slow node doesn't move the VIP. The
+# holder renews every retryPeriod, a datastore write each time (k3s on an
+# external datastore): 2 s was one of the cluster's busiest writers. If the
+# holder's node dies hard, the VIP moves after about leaseDuration +
+# retryPeriod (~35 s here, ~17 s at 15/10/2); a clean stop releases it at
+# once. Agents and nodes keep reaching the API through k3s's own server
+# list, so only clients that use the VIP notice.
+leaseDuration: 30
+renewDeadline: 20
+retryPeriod: 5
 
 metricsAddress: ":2112"
 

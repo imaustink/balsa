@@ -20,7 +20,8 @@ Prometheus' TSDB) has to ride that out.
   local to the pod). Three Longhorn replicas of a Postgres volume means every
   write lands on three SD cards ([cloudnative-pg](../components/cloudnative-pg/README.md)).
 - **Keep write-heavy work off Longhorn** where you can: Prometheus scrapes
-  every 60 s instead of 30 s, and metrics are on a single replica
+  every 60 s instead of 30 s, keeps no series that k3s reports twice, has
+  the API server's SLO rules off, and its metrics are on a single replica
   ([monitoring](../components/monitoring/README.md)).
 - **A volume can report healthy while its filesystem has I/O errors.**
   Longhorn's health is about replicas, not the filesystem on top. When an app
@@ -46,6 +47,12 @@ If the cluster's state lives in PostgreSQL on dedicated hosts
   Patroni.
 - smartd is turned off on hosts with no SMART data (SD cards), instead of
   sitting in a failed state and alerting forever.
+- **Leader-election leases renew every 10 s, not 2 s,** and each renewal is
+  a datastore write: at Kubernetes' defaults they were three quarters of the
+  datastore's writes. The k3s servers' controllers (`k3s_leader_election`),
+  kube-vip (5 s) and app databases (`database.primaryLease`) are set; a hard
+  node failure then hands leadership over in 30-60 s instead of 15 s. Many
+  operators (controller-runtime's 2 s) can't be changed.
 
 ## Reboots and upgrades
 
