@@ -94,10 +94,14 @@ export default function App() {
     { id: 'a-router', group: 'Actions', label: 'Router port forwards', hint: 'see, add, remove', run: () => { go('#/grid'); setFocusRaw(null); panel('router') } },
     { id: 'a-backups', group: 'Actions', label: 'Backups', hint: 'what goes where, and how it went', run: () => { go('#/grid'); setFocusRaw(null); panel('backups') } },
     { id: 'a-providers', group: 'Actions', label: 'Outside the cluster', hint: 'clouds and services the controllers talk to', run: () => { go('#/grid'); setFocusRaw(null); panel('providers') } },
+    ...(snap?.nodes ?? []).map(n => ({
+      id: 'n-' + n.name, group: 'Nodes', label: n.name, hint: `${n.os} · ${!n.ready ? 'not ready' : n.unschedulable ? 'cordoned' : 'ready'}`,
+      run: () => { go('#/grid'); setFocusRaw(null); panel(null, n.name) },
+    })),
     ...units.map(u => ({ id: 'u-' + u.id, group: 'Inspect', label: u.label, hint: `${u.kind} · ns/${u.id}`, run: () => { setFocus(u.id); if (route.view !== 'apps') go('#/grid') } })),
     ...editable.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
     ...editable.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
-  ], [units, files, route.view])
+  ], [units, files, route.view, snap?.nodes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = !!snap && booted
   const editing = route.view === 'forge' && route.arg ? editable.find(f => f.name === route.arg) : undefined

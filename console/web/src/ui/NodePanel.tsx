@@ -14,7 +14,7 @@ interface Props {
 }
 
 /** What each action does, said before it's done. */
-const ACTIONS: Record<Exclude<NodeActionName, 'upgrade'>, { label: string; confirm: (n: Node) => string; danger?: boolean }> = {
+const ACTIONS: Record<Exclude<NodeActionName, 'upgrade'>, { label: string; confirm: (n: Node, moving: number) => string; danger?: boolean }> = {
   cordon: { label: 'Cordon', confirm: n => `Stop scheduling new pods on ${n.name}. What runs there keeps running.` },
   uncordon: { label: 'Uncordon', confirm: n => `Let pods be scheduled on ${n.name} again.` },
   drain: {
@@ -23,11 +23,11 @@ const ACTIONS: Record<Exclude<NodeActionName, 'upgrade'>, { label: string; confi
   },
   reboot: {
     label: 'Reboot', danger: true,
-    confirm: n => `Restart ${n.name} now, cleanly (systemd), from a short privileged Job on it.${n.unschedulable ? '' : ' It isn\'t drained: its pods go down with it.'} It stays cordoned if it was.`,
+    confirm: (n, moving) => `Restart ${n.name} now, cleanly (systemd), from a short privileged Job on it.${moving ? ` It isn't drained: ${moving === 1 ? 'its pod goes' : `its ${moving} pods go`} down with it.` : ''} It stays cordoned if it was.`,
   },
   shutdown: {
     label: 'Shut down', danger: true,
-    confirm: n => `Power ${n.name} off. Nothing brings it back but its power button, or cycling its PoE port.${n.unschedulable ? '' : ' It isn\'t drained: its pods go down with it.'}`,
+    confirm: (n, moving) => `Power ${n.name} off. Nothing brings it back but its power button, or cycling its PoE port.${moving ? ` It isn't drained: ${moving === 1 ? 'its pod goes' : `its ${moving} pods go`} down with it.` : ''}`,
   },
 }
 
@@ -173,7 +173,7 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
         <div className={`confirm-box ${confirm !== 'upgrade' && ACTIONS[confirm].danger ? 'danger' : ''}`}>
           <p>{confirm === 'upgrade'
             ? `Run ${confirmPlan} on ${node.name} again: an apt dist-upgrade${plans.find(p => p.name === confirmPlan)?.cordon ? ', cordoned while it runs' : ''}. It never reboots; kured does, in its window, if the update needs it.`
-            : ACTIONS[confirm].confirm(node)}</p>
+            : ACTIONS[confirm].confirm(node, moving)}</p>
           <div className="modal-actions">
             <button onClick={() => setConfirm(null)} disabled={busy}>Cancel</button>
             <button className={confirm === 'upgrade' || !ACTIONS[confirm].danger ? 'primary' : 'danger'} disabled={busy} onClick={() => run(confirm, confirmPlan)}>

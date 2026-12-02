@@ -5,6 +5,15 @@ import { ClusterScene, type Filter } from '../iso/ClusterScene'
 import { Dot, Gauge, Panel, Sparkline } from '../ui/hud'
 import { IconWarn } from '../ui/icons'
 import { summarizeUpdates } from '../lib/nodes'
+import { Topology } from './Topology'
+
+type Mode = 'map' | 'rack' | 'trace'
+const MODES: [Mode, string, string][] = [
+  ['map', 'map', 'the cluster, isometric'],
+  ['rack', 'rack', 'by node: each node a rack unit, its pods slotted in'],
+  ['trace', 'trace', 'by app: the way in, the app, its pods on their nodes'],
+]
+const MODE_KEY = 'balsa.grid.mode'
 
 interface Props {
   snap: Snapshot
@@ -36,6 +45,10 @@ export function useNarrow(px = 760) {
 
 export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged, onOpenRouter, onOpenBackups, onOpenProviders, onOpenNode, pickedNode }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
+  const [mode, setModeRaw] = useState<Mode>(() => {
+    try { const m = localStorage.getItem(MODE_KEY); return MODES.some(([x]) => x === m) ? m as Mode : 'map' } catch { return 'map' }
+  })
+  const setMode = (m: Mode) => { setModeRaw(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* private window */ } }
   const [sheet, setSheet] = useState(false)
   const narrow = useNarrow()
   const nodes = snap.nodes ?? []
@@ -146,10 +159,20 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   )
 
   return (
-    <div className="grid-view">
-      <ClusterScene snap={snap} units={units} staged={staged} focus={focus} filter={filter} onSelect={select}
-        onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} onSelectBackups={onOpenBackups} onSelectProviders={onOpenProviders}
-        onSelectNode={onOpenNode} pickedNode={pickedNode} />
+    <div className={`grid-view mode-${mode}`}>
+      {mode === 'map'
+        ? <ClusterScene snap={snap} units={units} staged={staged} focus={focus} filter={filter} onSelect={select}
+          onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} onSelectBackups={onOpenBackups} onSelectProviders={onOpenProviders}
+          onSelectNode={onOpenNode} pickedNode={pickedNode} />
+        : <Topology snap={snap} units={units} focus={focus} filter={filter} by={mode === 'rack' ? 'node' : 'app'}
+          onSelect={select} onOpenNode={onOpenNode} pickedNode={pickedNode} />}
+
+      {/* the same cluster, three ways: the map, the rack (by node), the trace (by app) */}
+      <div className="seg small mode-switch" role="tablist" aria-label="View">
+        {MODES.map(([m, label, hint]) => (
+          <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} title={hint} onClick={() => setMode(m)}>{label}</button>
+        ))}
+      </div>
 
       {narrow ? (
         <>

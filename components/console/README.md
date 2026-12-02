@@ -55,8 +55,9 @@ pod, service, event and Argo CD Application, which on small nodes costs the
 console and the API servers a steady few hundred millicores. The first page
 load after a quiet spell reads before it answers, so it's never stale.
 
-It never changes the cluster itself: its RBAC is read-only and excludes
-Secrets. Every change is a pull request against your tenant repo's `apps/`
+It doesn't change the cluster itself unless you let it act on nodes (see
+[nodes](#nodes)): its RBAC is read-only and excludes Secrets. Every change
+is a pull request against your tenant repo's `apps/`
 folder (one file per app, [adding an app](../../docs/adding-an-app.md)).
 Merge it and Argo CD deploys it. Editing an existing app changes only what you
 changed: comments and keys the form doesn't know about are kept.
@@ -185,6 +186,10 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_DNS_FILE` | `<config.path>/blocky/values.yaml`, with the blocky component | Blocky's values file in the config repo, which the DNS page edits |
 | `BALSA_BACKUP_BUCKET`, `BALSA_BACKUP_ENDPOINT` | `backups.s3` | the backup bucket and its endpoint, for drawing where backups go (see [backups](#backups)) |
 | `BALSA_TRAEFIK_METRICS` | each Traefik pod's `metrics` port | Traefik's Prometheus endpoints, comma separated (for running it outside the cluster) |
+| `BALSA_KURED_METRICS` | each kured pod's `metrics` port | kured's, the same way: which nodes wait for a reboot |
+| `BALSA_UPGRADES_FILE` | `<config.path>/k3s-config/values.yaml`, with the system-upgrade-controller component | k3s-config's values file, whose `nodesOs.run` a rolling OS upgrade bumps (see [nodes](#nodes)) |
+| `BALSA_ACTIONS` | `components.console.actions` | what it may do to the cluster straight away: `nodes`. Empty: nothing |
+| `BALSA_HOST_NAMESPACE`, `BALSA_HOST_IMAGE` | `kube-system`, `ubuntu:24.04` | where a reboot or shutdown Job runs, and its image (needs `nsenter`) |
 
 ## The forge
 
@@ -390,6 +395,60 @@ For anything else, annotate the controller's pods (its pod template):
 `.../provider-service: Tunnel` and `.../provider-what: the public hostnames`.
 A link is healthy while the controller's pods are ready and what it reads
 from says so.
+
+## Nodes
+
+Each node on the grid shows its OS and an update light, from what's in the
+cluster already, nothing installed on the nodes:
+
+- **system-upgrade-controller's Plans** (the
+  [system-upgrade-controller](../system-upgrade-controller/) component): a
+  node that carries a Plan's label at its latest hash has had its latest
+  run. Green: every Plan that selects it has; amber: one waits its turn;
+  cyan: one runs now. A Plan with the k3s upgrade image counts as k3s, any
+  other as the OS.
+- **kured's `kured_reboot_required`** (the [kured](../kured/) component),
+  read from each kured pod: magenta while a node waits for a reboot.
+- **Kernels**: amber too when a node's kernel is older than other nodes'
+  with the same OS and architecture.
+
+Click a node, or find it with ⌘K, for its panel. **Roll an OS upgrade across
+all nodes** stages a pull request that bumps `nodesOs.run` in k3s-config's
+values (balsa's `nodes-os` Plan); once merged, every node runs it again, one
+at a time. It's offered when that file is in the repo the console opens
+pull requests on, and not while a run is going (changing a Plan mid-run
+kills its Job).
+
+The grid's **rack** and **trace** buttons show the same cluster as lists:
+a rack unit per node with its pods slotted in, or each app from its way in
+to the nodes its pods run on.
+
+### Node actions
+
+Some things aren't a state to keep in git, just something to do now. They're
+off until you name them:
+
+```yaml
+components:
+  console:
+    enabled: true
+    actions: [nodes]
+```
+
+Then people who may stage changes (see [sign-in](#sign-in)) get, in a
+node's panel:
+
+| Action | What it does |
+|---|---|
+| Update now | removes the node's label for the OS Plan, so system-upgrade-controller runs it there again (in its turn) |
+| Cordon, uncordon | `spec.unschedulable` |
+| Drain | cordons, then evicts every pod but per-node ones; evictions respect PodDisruptionBudgets, so a pod one holds stays, and drain again retries it. It doesn't wait for the pods to go |
+| Reboot, shut down | a Job pinned to the node (privileged, host PID, in `kube-system`) that runs `systemctl reboot` or `poweroff` through `nsenter`. It never retries, so a node can't reboot again when it's back. A node shut down stays off until its power button (or PoE port) brings it back |
+
+Each asks first, and leaves an Event on the node: who did what. The console's
+ServiceAccount gets `patch` on nodes, `create` on `pods/eviction` and events,
+and `create` on Jobs in `kube-system`. That last one runs privileged pods:
+anyone who can use the console's node actions can restart any node.
 
 ## Notes
 

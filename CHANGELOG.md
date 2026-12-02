@@ -3,7 +3,39 @@
 ## v0.24.0
 
 The console's grid, easier to read: pods with what they bring, the gates
-along the ring, and each site's name over the pods it reaches.
+along the ring, and each site's name over the pods it reaches. Each node
+shows its OS and whether it's up to date, the same cluster can be read as a
+rack or traced app by app, and, if a cluster turns them on, nodes can be
+cordoned, drained, rebooted and upgraded from the console.
+
+- **console: is each node up to date?** Each node shows its OS and a light:
+  green when it has had the latest run of every system-upgrade-controller
+  Plan that selects it, amber when one waits its turn (or its kernel is
+  older than its peers'), cyan while one runs, magenta when kured says it
+  waits for a reboot. A sign floats over a node mid-update. The cluster
+  panel sums it up. Needs the system-upgrade-controller component (and
+  kured for reboots); the console now reads Plans (`upgrade.cattle.io`).
+- **console: a panel per node.** Click a node (or find it with ⌘K): its OS,
+  kernel and k3s version, each Plan's state on it, and a pending reboot.
+- **console: roll an OS upgrade across the nodes**, by pull request: it
+  bumps `nodesOs.run` in k3s-config's values, and system-upgrade-controller
+  runs `nodes-os` on every node again, one at a time. Offered when that
+  values file is in the repo the console opens pull requests on
+  (`BALSA_UPGRADES_FILE`, set by the catalog), and not while a run is going.
+- **console: node actions, off by default.** With
+  `components.console.actions: [nodes]`, people who may stage changes can,
+  straight away rather than through git: run the OS Plan on one node now,
+  cordon and uncordon, drain (evictions, which respect disruption budgets),
+  and reboot or shut down (a one-shot privileged Job on the node, in
+  `kube-system`, that never retries). Each asks first and leaves an Event
+  on the node naming who. Turning them on gives the console's ServiceAccount
+  `patch` on nodes, `create` on `pods/eviction` and events, and `create` on
+  Jobs in `kube-system`.
+- **console: rack and trace.** Besides the map, the grid reads as a rack (a
+  unit per node, its pods slotted in by memory, its load and update light)
+  or as a trace (each app from its way in, through the app, to the nodes
+  its pods run on). Hover lights an app everywhere; the choice is
+  remembered.
 
 - **console: pods with their sidecars and volumes.** A pod with more than
   one container, or with volumes, stands on a tile of its own: its main
