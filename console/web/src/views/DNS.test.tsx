@@ -42,7 +42,7 @@ const stage = async (user: ReturnType<typeof userEvent.setup>) => {
 describe('DNS', () => {
   it('heads with Blocky’s address and file; lists records with their live state', async () => {
     await show()
-    expect(screen.getByText('DNS · BLOCKY · 192.0.2.207:53 · balsa/blocky/values.yaml')).toBeInTheDocument()
+    expect(screen.getByText('DNS · Blocky · 192.0.2.207:53 · balsa/blocky/values.yaml')).toBeInTheDocument()
     expect(within(row('nas.home.arpa')).getByText('live')).toBeInTheDocument()
     expect(within(row('printer.home.arpa')).getByText('not live')).toBeInTheDocument()
     const g = document.querySelectorAll('.dns-records .dt-row')
@@ -231,7 +231,7 @@ describe('DNS', () => {
     await show({ snap: s, repo: demoRepo({ error: 'rate limited' }) })
     expect(screen.getByText(/needs Blocky's values file/)).toBeInTheDocument()
     expect(screen.getByText('Config repo: rate limited')).toBeInTheDocument()
-    expect(screen.getByText('DNS · BLOCKY')).toBeInTheDocument()
+    expect(screen.getByText('DNS · Blocky')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Record' })).toBeNull()
   })
   it('read-only says why', async () => {

@@ -47,7 +47,7 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
   if (!node) {
     return (
       <aside className="inspector node-panel">
-        <header className="insp-head"><div><div className="eyebrow">NODE</div><h2>{name}</h2></div>
+        <header className="insp-head"><div><div className="eyebrow">Node</div><h2>{name}</h2></div>
           <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button></header>
         <p className="insp-note">This node isn't in the cluster any more.</p>
       </aside>
@@ -77,23 +77,23 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
       <div className="insp-glow" />
       <header className="insp-head">
         <div>
-          <div className="eyebrow">NODE · {node.ip}{node.roles?.length ? ` · ${node.roles.filter(r => r !== 'master').join(', ')}` : ''}</div>
+          <div className="eyebrow">Node · {node.ip}{node.roles?.length ? ` · ${node.roles.filter(r => r !== 'master').join(', ')}` : ''}</div>
           <h2>{node.name}</h2>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button>
       </header>
 
       <div className="insp-stats">
-        <div><span>state</span><b style={{ color: state === 'ready' ? 'var(--ok)' : state === 'not ready' ? 'var(--bad)' : 'var(--warn)' }}>{state}</b></div>
-        <div><span>pods</span><b>{pods.length}</b></div>
-        <div><span>cpu</span><b>{fmtCPU(node.cpu.capacity)}</b></div>
-        <div><span>memory</span><b>{fmtBytes(node.memory.capacity)}</b></div>
+        <div><span>State</span><b style={{ color: state === 'ready' ? 'var(--ok)' : state === 'not ready' ? 'var(--bad)' : 'var(--warn)' }}>{state}</b></div>
+        <div><span>Pods</span><b>{pods.length}</b></div>
+        <div><span>CPU</span><b>{fmtCPU(node.cpu.capacity)}</b></div>
+        <div><span>Memory</span><b>{fmtBytes(node.memory.capacity)}</b></div>
       </div>
 
       <section className="insp-sec">
         <h3>System <span>{node.arch}</span></h3>
         <div className="kv"><span>OS</span><b>{node.os}</b></div>
-        <div className="kv"><span>kernel</span><b className="mono">{node.kernel}{up.behind && <em className="warn-text"> · others run {up.behind}</em>}</b></div>
+        <div className="kv"><span>Kernel</span><b className="mono">{node.kernel}{up.behind && <em className="warn-text"> · others run {up.behind}</em>}</b></div>
         <div className="kv"><span>k3s</span><b className="mono">{node.kubelet}</b></div>
       </section>
 

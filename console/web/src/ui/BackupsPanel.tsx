@@ -30,7 +30,7 @@ export function BackupsPanel({ snap, editable, onConfigure, onClose }: Props) {
       <div className="insp-glow" />
       <header className="insp-head">
         <div>
-          <div className="eyebrow">BACKUPS{b?.targets.length ? ` · ${[...new Set(b.targets.map(t => t.provider))].join(', ')}` : ''}</div>
+          <div className="eyebrow">Backups{b?.targets.length ? ` · ${[...new Set(b.targets.map(t => t.provider))].join(', ')}` : ''}</div>
           <h2>{b?.targets.length === 1 ? `s3://${b.targets[0].bucket}` : 'Backups'}</h2>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button>
@@ -46,10 +46,10 @@ export function BackupsPanel({ snap, editable, onConfigure, onClose }: Props) {
       {b && (
         <>
           <div className="insp-stats">
-            <div><span>backups</span><b>{jobs.length}</b></div>
-            <div><span>failing</span><b style={{ color: bad ? 'var(--bad)' : undefined }}>{bad}</b></div>
-            <div><span>late</span><b style={{ color: late ? 'var(--warn)' : undefined }}>{late}</b></div>
-            <div><span>buckets</span><b>{b.targets.length}</b></div>
+            <div><span>Backups</span><b>{jobs.length}</b></div>
+            <div><span>Failing</span><b style={{ color: bad ? 'var(--bad)' : undefined }}>{bad}</b></div>
+            <div><span>Late</span><b style={{ color: late ? 'var(--warn)' : undefined }}>{late}</b></div>
+            <div><span>Buckets</span><b>{b.targets.length}</b></div>
           </div>
 
           <section className="insp-sec">

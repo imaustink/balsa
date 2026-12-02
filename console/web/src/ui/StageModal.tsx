@@ -28,11 +28,11 @@ export function StageModal({ title: t0, body: b0, changes, before, demo, onClose
   return createPortal(
     <div className="modal-back" onClick={state === 'sending' ? undefined : onClose}>
       <div className={`modal ${state}`} onClick={e => e.stopPropagation()}>
-        <i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" />
+        
         {state === 'done' && res ? (
           <div className="sent">
             <div className="sent-icon"><IconBolt width={34} /></div>
-            <div className="eyebrow">TRANSMITTED</div>
+            <div className="eyebrow">Sent</div>
             <h2>Pull request #{res.number} is staged</h2>
             <p>It's waiting for review on <span className="mono">{res.branch}</span>. Once you merge it, Argo CD syncs it within a few minutes and it shows up in the grid.</p>
             {demo && <p className="holo-text">Demo: it merges itself in about 45 seconds. Watch the grid.</p>}
@@ -43,7 +43,7 @@ export function StageModal({ title: t0, body: b0, changes, before, demo, onClose
           </div>
         ) : (
           <>
-            <div className="eyebrow">{danger ? 'REMOVE' : 'STAGE CHANGE'} · {changes.length} file{changes.length > 1 ? 's' : ''}</div>
+            <div className="eyebrow">{danger ? 'Remove' : 'Stage a change'} · {changes.length} file{changes.length > 1 ? 's' : ''}</div>
             <label className="field"><span className="f-label">Title</span><input value={title} onChange={e => setTitle(e.target.value)} /></label>
             <label className="field"><span className="f-label">Description</span><textarea rows={6} value={body} onChange={e => setBody(e.target.value)} /></label>
             <div className="modal-diff">

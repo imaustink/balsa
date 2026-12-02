@@ -35,7 +35,7 @@ const button = (name: RegExp | string) => screen.getByRole('button', { name })
 describe('Prompt: the app', () => {
   it('a new app: errors wait until you try; then it’s added', async () => {
     const { user, onSave, saved } = show({ nodeId: 'app', spec: { ...mkSpec(), name: '', image: '' } })
-    expect(screen.getByText('ADD · App')).toBeInTheDocument()
+    expect(screen.getByText('Add · App')).toBeInTheDocument()
     expect(screen.getByText('New app')).toBeInTheDocument()
     expect(screen.queryByText(/A name is required/)).toBeNull()
     await user.click(button('Add app'))

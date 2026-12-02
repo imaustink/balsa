@@ -42,7 +42,7 @@ export function RouterPanel({ snap, repo, onClose, onStaged }: Props) {
       <div className="insp-glow" />
       <header className="insp-head">
         <div>
-          <div className="eyebrow">ROUTER{router?.address ? ` · ${router.address.replace(/^https?:\/\//, '')}` : ''}</div>
+          <div className="eyebrow">Router{router?.address ? ` · ${router.address.replace(/^https?:\/\//, '')}` : ''}</div>
           <h2>{router?.name ?? 'Router'}</h2>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button>
@@ -58,10 +58,10 @@ export function RouterPanel({ snap, repo, onClose, onStaged }: Props) {
       {router && (
         <>
           <div className="insp-stats">
-            <div><span>status</span><b style={{ color: router.ready ? 'var(--ok)' : 'var(--warn)' }}>{router.ready ? 'in sync' : 'not ready'}</b></div>
-            <div><span>forwards</span><b>{router.forwards.length}</b></div>
-            <div><span>version</span><b>{router.version ?? '—'}</b></div>
-            <div><span>staged</span><b>{staged.length}</b></div>
+            <div><span>Status</span><b style={{ color: router.ready ? 'var(--ok)' : 'var(--warn)' }}>{router.ready ? 'in sync' : 'not ready'}</b></div>
+            <div><span>Forwards</span><b>{router.forwards.length}</b></div>
+            <div><span>Version</span><b>{router.version ?? '—'}</b></div>
+            <div><span>Staged</span><b>{staged.length}</b></div>
           </div>
 
           <section className="insp-sec">

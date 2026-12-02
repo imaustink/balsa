@@ -19,7 +19,7 @@ function show(o: { snap?: ReturnType<typeof demoSnap>; repo?: ReturnType<typeof 
 describe('RouterPanel', () => {
   it('lists the forwards, which are the console’s, and their state', async () => {
     const { user, onClose } = show()
-    expect(screen.getByText('ROUTER · 192.0.2.1')).toBeInTheDocument()
+    expect(screen.getByText('Router · 192.0.2.1')).toBeInTheDocument()
     expect(screen.getByText('gateway')).toBeInTheDocument()
     const rows = document.querySelectorAll('.fw-row')
     expect(rows).toHaveLength(4)

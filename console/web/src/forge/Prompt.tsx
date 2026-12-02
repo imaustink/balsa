@@ -71,7 +71,7 @@ export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsF
         <div className="prompt-head">
           <span className="prompt-icon"><KindIcon kind={kind} width={22} /></span>
           <div>
-            <div className="eyebrow">{mode === 'add' ? 'ADD' : 'CONFIGURE'} · {info.label}</div>
+            <div className="eyebrow">{mode === 'add' ? 'Add' : 'Configure'} · {info.label}</div>
             <h2>{mode === 'add' ? `New ${info.label.toLowerCase()}` : node?.title ?? info.label}</h2>
             <div className="dim small">{info.hint}</div>
           </div>

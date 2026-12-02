@@ -12,7 +12,7 @@ export function Staged({ snap, repo }: { snap: Snapshot; repo: RepoState | null 
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">GITOPS · {snap.cluster.repo.url.replace(/^https:\/\//, '')} → {snap.cluster.repo.branch}</div>
+          <div className="eyebrow">GitOps · {snap.cluster.repo.url.replace(/^https:\/\//, '')} → {snap.cluster.repo.branch}</div>
           <h1>Staged changes</h1>
           <p className="lede">Pull requests the console opened. Nothing reaches the cluster until one is merged: then Argo CD syncs it.</p>
         </div>

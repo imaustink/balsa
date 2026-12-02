@@ -36,6 +36,11 @@ cordoned, drained, rebooted and upgraded from the console.
   or as a trace (each app from its way in, through the app, to the nodes
   its pods run on). Hover lights an app everywhere; the choice is
   remembered.
+- **console: a quieter look.** Graphite panels with hairlines instead of
+  glowing glass; sentence-case labels instead of tracked capitals; one type
+  scale; an off-white primary button. Cyan marks the selection, and colour
+  otherwise means health, staged changes, or an app. The grid and the
+  rack's faceplates keep theirs. Only things that are happening blink.
 
 - **console: pods with their sidecars and volumes.** A pod with more than
   one container, or with volumes, stands on a tile of its own: its main

@@ -13,19 +13,18 @@ import { StageModal } from './StageModal'
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('hud', () => {
-  it('Panel: title, right side, tone and corners', () => {
+  it('Panel: title, right side and tone', () => {
     const { container } = render(<Panel title="T" right={<b>R</b>} tone="bad" className="x">body</Panel>)
     expect(screen.getByText('T')).toBeInTheDocument()
     expect(screen.getByText('R')).toBeInTheDocument()
     expect(container.firstChild).toHaveClass('panel', 'tone-bad', 'x')
-    expect(container.querySelectorAll('.corner')).toHaveLength(4)
     const bare = render(<Panel>only</Panel>).container
     expect(bare.querySelector('.panel-head')).toBeNull()
   })
-  it.each([[0.5, '50', 182], [0.7, '70', 40], [0.9, '90', 352], [1.4, '100', 352], [-1, '0', 182]])('Gauge %s: %s%%, hue %s', (v, pct, hue) => {
+  it.each([[0.5, '50', 'accent'], [0.7, '70', 'warn'], [0.9, '90', 'bad'], [1.4, '100', 'bad'], [-1, '0', 'accent']])('Gauge %s: %s%%, %s', (v, pct, tone) => {
     const { container } = render(<Gauge value={v} label="CPU" sub="1 / 2" />)
     expect(container.querySelector('.gauge-val')?.textContent).toBe(`${pct}%`)
-    expect(container.querySelector('.gauge-arc')?.getAttribute('stroke')).toBe(`hsl(${hue} 100% 60%)`)
+    expect(container.querySelector('.gauge-arc')?.getAttribute('stroke')).toBe(`var(--${tone})`)
     expect(screen.getByText('1 / 2')).toBeInTheDocument()
   })
   it('Gauge: unknown is a dash', () => {
@@ -157,7 +156,7 @@ describe('StageModal', () => {
     const api = fakeAPI()
     const onDone = vi.fn(), onClose = vi.fn()
     render(<StageModal title="Scale web" body="Two." changes={changes} demo onClose={onClose} onDone={onDone} />)
-    expect(screen.getByText('STAGE CHANGE · 1 file')).toBeInTheDocument()
+    expect(screen.getByText('Stage a change · 1 file')).toBeInTheDocument()
     expect(screen.getByText('apps/web.yaml')).toBeInTheDocument()
     fireEvent.change(screen.getByDisplayValue('Scale web'), { target: { value: 'Scale web to 2' } })
     fireEvent.change(screen.getByDisplayValue('Two.'), { target: { value: 'Two. Please.' } })
@@ -176,7 +175,7 @@ describe('StageModal', () => {
     const api = fakeAPI()
     api.set({ proposeError: { status: 403, body: { error: 'read-only: nope' } } })
     render(<StageModal danger title="Remove web" body="" changes={[{ path: 'apps/web.yaml', delete: true, before: 'x' }, { path: 'router/portforward-a.yaml', delete: true }]} demo={false} onClose={vi.fn()} onDone={vi.fn()} />)
-    expect(screen.getByText('REMOVE · 2 files')).toBeInTheDocument()
+    expect(screen.getByText('Remove · 2 files')).toBeInTheDocument()
     expect(screen.getByText('apps/web.yaml (deleted)')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Stage removal/ }))
     await act(() => vi.advanceTimersByTimeAsync(1200))
@@ -211,7 +210,7 @@ describe('Inspector', () => {
   it('a tenant app with a load balancer and a router forward kept in git', async () => {
     const user = userEvent.setup()
     const p = show(unit('minecraft'))
-    expect(screen.getByText(/TENANT APP · ns\/minecraft/)).toBeInTheDocument()
+    expect(screen.getByText(/Tenant app · ns\/minecraft/)).toBeInTheDocument()
     expect(screen.getAllByText('192.0.2.210').length).toBeGreaterThan(0)
     expect(screen.getByText(/on gateway, kept in git/)).toBeInTheDocument()
     expect(screen.getByText('WAN :25565/tcp')).toBeInTheDocument()
@@ -241,7 +240,7 @@ describe('Inspector', () => {
   it('a platform component: where to configure it; no actions', () => {
     const u = units.find(x => x.kind === 'platform' && x.component === 'monitoring')!
     show(u)
-    expect(screen.getByText(/PLATFORM · monitoring/)).toBeInTheDocument()
+    expect(screen.getByText(/Platform · monitoring/)).toBeInTheDocument()
     expect(screen.getByText('components.monitoring')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Reconfigure/ })).toBeNull()
     expect(screen.getByText('Storage')).toBeInTheDocument()
@@ -266,7 +265,7 @@ describe('Inspector', () => {
     expect(screen.getByText(/comes from another tenant repo/)).toBeInTheDocument()
     const sys: Unit = { ...unit('whoami'), kind: 'system', file: undefined, pods: [], apps: [], services: [], ingresses: [], volumes: [] }
     render(<Inspector unit={sys} snap={snap} onClose={vi.fn()} onEdit={vi.fn()} onDecommission={vi.fn()} />)
-    expect(screen.getByText(/SYSTEM · ns/)).toBeInTheDocument()
+    expect(screen.getByText(/System · ns/)).toBeInTheDocument()
     expect(screen.getByText('No pods.')).toBeInTheDocument()
   })
   it('pods with several containers list them', () => {

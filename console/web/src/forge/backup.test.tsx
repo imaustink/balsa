@@ -107,7 +107,7 @@ describe('Prompt: Backup', () => {
   }
   it('the database’s: a preset, or a schedule of its own; how long it keeps them; where they go', async () => {
     const { user, saved } = show('backup:postgres', withDB())
-    expect(screen.getByText('CONFIGURE · Backup')).toBeInTheDocument()
+    expect(screen.getByText('Configure · Backup')).toBeInTheDocument()
     expect(screen.getByText(/To Cloudflare R2, s3:\/\/example-backups, under/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'every 6 hours' }))
     expect(screen.getByDisplayValue('0 0 */6 * * *')).toBeInTheDocument()

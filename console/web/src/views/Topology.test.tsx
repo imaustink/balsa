@@ -50,7 +50,7 @@ describe('Topology: the rack', () => {
   it('finds an app by name, host or address', async () => {
     const { user, units } = show('node')
     const t = units.find(u => u.ingresses.some(i => i.hosts?.length))!
-    await user.type(screen.getByPlaceholderText(/find an app/), t.ingresses.find(i => i.hosts?.length)!.hosts![0])
+    await user.type(screen.getByPlaceholderText(/Search apps/), t.ingresses.find(i => i.hosts?.length)!.hosts![0])
     const on = [...document.querySelectorAll('.mod:not(.dim)')]
     expect(on.length).toBeGreaterThan(0)
     expect(on.every(m => m.getAttribute('title')!.startsWith(t.id + '/'))).toBe(true)
@@ -89,10 +89,10 @@ describe('Grid: map, rack, trace', () => {
     const user = userEvent.setup()
     const { unmount } = render(<Grid {...p} />)
     expect(document.querySelector('.scene')).not.toBeNull()
-    await user.click(screen.getByRole('tab', { name: 'rack' }))
+    await user.click(screen.getByRole('tab', { name: 'Rack' }))
     expect(document.querySelector('.scene')).toBeNull()
     expect(document.querySelector('.rack')).not.toBeNull()
-    await user.click(screen.getByRole('tab', { name: 'trace' }))
+    await user.click(screen.getByRole('tab', { name: 'Trace' }))
     expect(document.querySelector('.flows')).not.toBeNull()
     unmount()
     render(<Grid {...p} />)

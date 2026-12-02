@@ -14,20 +14,20 @@ export function Apps({ snap, units, onSelect, onNew }: { snap: Snapshot; units: 
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">INVENTORY · {units.length} namespaces · {(snap.apps ?? []).length} applications</div>
+          <div className="eyebrow">Inventory · {units.length} namespaces · {(snap.apps ?? []).length} applications</div>
           <h1>Apps</h1>
         </div>
         <div className="page-tools">
           <div className="search"><IconSearch width={16} /><input placeholder="Filter by name or host" value={q} onChange={e => setQ(e.target.value)} /></div>
           <div className="seg small">
-            {(['all', 'tenant', 'platform'] as const).map(k => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'tenant' ? 'tenants' : k}</button>)}
+            {(['all', 'tenant', 'platform'] as const).map(k => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'tenant' ? 'Tenants' : k === 'all' ? 'All' : 'Platform'}</button>)}
           </div>
           <button className="primary" onClick={onNew} disabled={!snap.cluster.repo.writable}><IconPlus width={15} /> New app</button>
         </div>
       </div>
       <div className="app-table">
         <div className="at-head">
-          <span /><span>name</span><span>sync · health</span><span>endpoints</span><span>pods</span><span className="r">cpu</span><span className="r">mem</span>
+          <span /><span>Name</span><span>Sync · health</span><span>Endpoints</span><span>Pods</span><span className="r">CPU</span><span className="r">Mem</span>
         </div>
         {shown.map((u, i) => {
           const a = u.apps.find(x => x.kind !== 'root') ?? u.apps[0]

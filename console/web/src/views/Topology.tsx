@@ -43,7 +43,7 @@ export function Topology({ snap, units, focus, filter, by, onSelect, onOpenNode,
   return (
     <div className="topo" onClick={() => onSelect(null)}>
       <div className="topo-tools" onClick={e => e.stopPropagation()}>
-        <input type="search" className="apps-search" placeholder={by === 'node' ? 'find an app, a host, an address' : 'filter apps, hosts, addresses'}
+        <input type="search" className="apps-search" placeholder="Search apps, hosts, addresses"
           value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} />
       </div>
       {by === 'node'
@@ -89,7 +89,7 @@ function Rack({ snap, byPod, lit, match, needle, onHot, onSelect, onOpenNode, pi
               <i className={`led t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties} />
               <span className="ru-name">{n.name}</span>
               <span className="ru-meta">{up.os} · {n.arch}{n.roles?.includes('control-plane') ? ' · control plane' : ''}</span>
-              <span className="ru-meta dim">{n.ip} · {up.label}{state !== 'up' ? ` · ${state === 'down' ? 'NOT READY' : 'CORDONED'}` : ''}</span>
+              <span className="ru-meta dim">{n.ip} · {up.label}{state !== 'up' ? ` · ${state === 'down' ? 'not ready' : 'cordoned'}` : ''}</span>
             </button>
             <div className="bay">
               {work.map(p => <Module key={p.namespace + p.name} p={p} u={byPod.get(p.namespace + '/' + p.name)} maxMem={maxMem}
@@ -103,8 +103,8 @@ function Rack({ snap, byPod, lit, match, needle, onHot, onSelect, onOpenNode, pi
               )}
             </div>
             <div className="ru-load">
-              <Load label="cpu" used={n.cpu.used} cap={n.cpu.capacity} text={fmtCPU(n.cpu.capacity)} />
-              <Load label="mem" used={n.memory.used} cap={n.memory.capacity} text={fmtBytes(n.memory.capacity)} />
+              <Load label="CPU" used={n.cpu.used} cap={n.cpu.capacity} text={fmtCPU(n.cpu.capacity)} />
+              <Load label="Mem" used={n.memory.used} cap={n.memory.capacity} text={fmtBytes(n.memory.capacity)} />
             </div>
           </div>
         )
@@ -130,8 +130,10 @@ function Module({ p, u, maxMem, lit, match, needle, vols, onHot, onSelect }: {
   p: Pod; u?: Unit; maxMem: number; lit: string | null; match: (u: Unit) => boolean; needle: string; vols: string[]
   onHot: (id: string | null) => void; onSelect: (id: string | null) => void
 }) {
-  // Room for a short name at least; memory adds the rest.
-  const w = 46 + Math.sqrt(Math.max(0, p.memory) / maxMem) * 74
+  // As wide as its memory, but never narrower than its name: a label you
+  // can't read tells you nothing. (11px mono is about 6.6px a character.)
+  const name = u?.label ?? p.app
+  const w = Math.min(180, Math.max(name.length * 6.6 + 20, 32 + Math.sqrt(Math.max(0, p.memory) / maxMem) * 88))
   const off = u ? !match(u) : !!needle
   const dim = off || (lit !== null && u?.id !== lit)
   const cs = p.containers ?? []
@@ -141,7 +143,7 @@ function Module({ p, u, maxMem, lit, match, needle, vols, onHot, onSelect }: {
       onPointerEnter={() => onHot(u?.id ?? null)} onPointerLeave={() => onHot(null)}
       onClick={e => { e.stopPropagation(); if (u) onSelect(u.id) }}
       title={`${p.namespace}/${p.name}\n${p.status}${p.reason ? ` (${p.reason})` : ''} · ${p.ready} ready${p.restarts ? ` · ${p.restarts} restarts` : ''}\n${p.memory >= 0 ? fmtBytes(p.memory) : '?'} · ${p.cpu >= 0 ? fmtCPU(p.cpu) : '?'}${cs.length > 1 ? `\ncontainers: ${cs.map(c => c.name).join(', ')}` : ''}${vols.length ? `\nvolumes: ${(p.volumes ?? []).join(', ')}` : ''}`}>
-      <span className="mod-name">{u?.label ?? p.app}</span>
+      <span className="mod-name">{name}</span>
       {cs.length > 1 && <span className="notches">{cs.map(c => <i key={c.name} className={c.ready ? '' : 'off'} />)}</span>}
       {vols.length > 0 && <span className="drums">{vols.map((_, i) => <i key={i} />)}</span>}
     </button>
@@ -158,7 +160,7 @@ function Flows({ snap, units, lit, onHot, onSelect, onOpenNode }: {
   const nodes = snap.nodes ?? []
   return (
     <div className="flows">
-      <div className="flow head"><span>way in</span><span>app</span><span>pods, by node</span></div>
+      <div className="flow head"><span>Way in</span><span>App</span><span>Pods, by node</span></div>
       {order.map(u => {
         // A host once, however many Ingresses name it (TLS if any does).
         const hostMap = new Map<string, { h: string; lan: boolean; tls: boolean }>()

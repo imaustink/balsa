@@ -124,20 +124,20 @@ export default function App() {
           </a>
         ))}
         <span className="grow" />
-        {snap?.cluster.demo && <span className="demo-tag" title="A pretend cluster and repo">DEMO</span>}
+        {snap?.cluster.demo && <span className="demo-tag" title="A pretend cluster and repo">Demo</span>}
       </nav>
 
       <header className="top">
         <div className="crumbs">
-          <span className="brand">BALSA<em>//</em>CONSOLE</span>
+          <span className="brand">balsa<em>console</em></span>
           <span className="sep">/</span>
-          <span className="where">{{ grid: 'grid', apps: 'apps', forge: editing ? `forge / ${editing.name}` : 'forge', dns: 'dns', firewall: 'firewall', staged: 'staged' }[route.view]}</span>
+          <span className="where">{{ grid: 'Grid', apps: 'Apps', forge: editing ? `Forge / ${editing.name}` : 'Forge', dns: 'DNS', firewall: 'Firewall', staged: 'Staged' }[route.view]}</span>
         </div>
         <span className="grow" />
         {snap?.warnings?.length ? <span className="warn-chip" title={snap.warnings.join('\n')}><IconWarn width={14} /> {snap.warnings.length}</span> : null}
         {repo?.error && <span className="warn-chip" title={repo.error}><IconWarn width={14} /> repo</span>}
         {!snap?.cluster.repo.writable && snap && <span className="ro-chip" title={snap.cluster.repo.readOnly ?? "the console can't stage changes"}>READ-ONLY</span>}
-        <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'SIGNAL LOST' : 'LIVE'}</span>
+        <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'Connection lost' : 'Live'}</span>
         <button className="kbar" onClick={() => setPalette(true)}><IconSearch width={15} /> Search <kbd>⌘K</kbd></button>
         <button className="primary" onClick={() => go('#/forge')} disabled={!snap?.cluster.repo.writable}><IconPlus width={15} /> <span className="label">New app</span></button>
         {snap?.cluster.user && (snap.cluster.signOut

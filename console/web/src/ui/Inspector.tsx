@@ -31,17 +31,17 @@ export function Inspector({ unit: u, snap, onClose, onEdit, onDecommission }: Pr
       <div className="insp-glow" />
       <header className="insp-head">
         <div>
-          <div className="eyebrow">{u.kind === 'tenant' ? 'TENANT APP' : u.kind === 'system' ? 'SYSTEM' : `PLATFORM · ${u.component ?? ''}`} · ns/{u.id}</div>
+          <div className="eyebrow">{u.kind === 'tenant' ? 'Tenant app' : u.kind === 'system' ? 'System' : `Platform · ${u.component ?? ''}`} · ns/{u.id}</div>
           <h2><Dot health={u.health} /> {u.label}</h2>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button>
       </header>
 
       <div className="insp-stats">
-        <div><span>pods</span><b>{u.pods.filter(p => p.status === 'running').length}/{u.pods.length}</b></div>
-        <div><span>cpu</span><b>{fmtCPU(u.cpu)}</b></div>
-        <div><span>memory</span><b>{fmtBytes(u.memory)}</b></div>
-        <div><span>health</span><b style={{ color: healthColor(u.health) }}>{u.health}</b></div>
+        <div><span>Pods</span><b>{u.pods.filter(p => p.status === 'running').length}/{u.pods.length}</b></div>
+        <div><span>CPU</span><b>{fmtCPU(u.cpu)}</b></div>
+        <div><span>Memory</span><b>{fmtBytes(u.memory)}</b></div>
+        <div><span>Health</span><b style={{ color: healthColor(u.health) }}>{u.health}</b></div>
       </div>
       <PodBar statuses={statuses} />
 

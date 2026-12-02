@@ -9,9 +9,9 @@ import { Topology } from './Topology'
 
 type Mode = 'map' | 'rack' | 'trace'
 const MODES: [Mode, string, string][] = [
-  ['map', 'map', 'the cluster, isometric'],
-  ['rack', 'rack', 'by node: each node a rack unit, its pods slotted in'],
-  ['trace', 'trace', 'by app: the way in, the app, its pods on their nodes'],
+  ['map', 'Map', 'The cluster, isometric'],
+  ['rack', 'Rack', 'By node: each node a rack unit, its pods slotted in'],
+  ['trace', 'Trace', 'By app: the way in, the app, its pods on their nodes'],
 ]
 const MODE_KEY = 'balsa.grid.mode'
 
@@ -70,9 +70,9 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
 
   const cluster = (
     <Panel className="hud-cluster" key="cluster">
-      <div className="eyebrow">CLUSTER</div>
+      <div className="eyebrow">Cluster</div>
       <div className="cluster-name">{snap.cluster.domain || 'balsa'}</div>
-      <div className="cluster-sub mono">{snap.cluster.version} · {nodes.length} nodes · {nodes.filter(n => n.ready).length} ready</div>
+      <div className="cluster-sub">{snap.cluster.version} · {readyLine(nodes.length, nodes.filter(n => n.ready).length)}</div>
       {cordoned.length > 0 && <div className="cluster-sub mono warn-text">{cordoned.length} cordoned: {cordoned.map(n => n.name).join(', ')}</div>}
       {updates.known > 0 && (
         <button className="cluster-sub mono updates-line" onClick={() => updates.first && onOpenNode?.(updates.first)}
@@ -83,10 +83,10 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
       )}
       <div className="gauges">
         <Gauge value={cap && cpuKnown ? used / cap : null} label="CPU" sub={`${cpuKnown ? (used / 1000).toFixed(1) : '?'} / ${Math.round(cap / 1000)} cores`} />
-        <Gauge value={mcap && memKnown ? mused / mcap : null} label="MEMORY" sub={`${memKnown ? fmtBytes(mused) : '?'} / ${fmtBytes(mcap)}`} />
+        <Gauge value={mcap && memKnown ? mused / mcap : null} label="Memory" sub={`${memKnown ? fmtBytes(mused) : '?'} / ${fmtBytes(mcap)}`} />
       </div>
-      <div className="spark-row"><span>cpu</span><Sparkline data={history} k="cpu" w={196} h={30} /></div>
-      <div className="spark-row"><span>mem</span><Sparkline data={history} k="mem" w={196} h={30} hue={300} /></div>
+      <div className="spark-row"><span>CPU</span><Sparkline data={history} k="cpu" w={196} h={30} /></div>
+      <div className="spark-row"><span>Mem</span><Sparkline data={history} k="mem" w={196} h={30} hue={300} /></div>
       <div className="counters">
         <div><b>{running}</b><span>/{pods.length} pods</span></div>
         <div><b>{healthy}</b><span>/{apps.length} apps synced</span></div>
@@ -98,22 +98,22 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
     <Panel className="hud-filter" key="filter">
       <div className="seg small">
         {(['all', 'tenant', 'platform'] as Filter[]).map(f => (
-          <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'tenant' ? 'tenants' : f}</button>
+          <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'tenant' ? 'Tenants' : f === 'all' ? 'All' : 'Platform'}</button>
         ))}
       </div>
       <div className="legend">
-        <span><i className="lg st-bg-running" />running</span>
-        <span><i className="lg st-bg-starting" />starting</span>
-        <span><i className="lg st-bg-crash" />failing</span>
-        <span><i className="lg holo" />staged</span>
-        <span><i className="lg cage" />memory limit</span>
-        <span><i className="lg cpu" />cpu of limit</span>
+        <span><i className="lg st-bg-running" />Running</span>
+        <span><i className="lg st-bg-starting" />Starting</span>
+        <span><i className="lg st-bg-crash" />Failing</span>
+        <span><i className="lg holo" />Staged</span>
+        <span><i className="lg cage" />Memory limit</span>
+        <span><i className="lg cpu" />CPU of limit</span>
       </div>
-      <div className="legend-hint">height · memory, on its tile · its other containers and volumes, dots · requests</div>
+      <div className="legend-hint">A pod's height is its memory. Its tile holds its other containers and volumes; moving dots are requests.</div>
     </Panel>
   )
   const attn = (attention.length > 0 || busy.length > 0) && (
-    <Panel key="attn" tone={attention.length ? 'bad' : undefined} title={attention.length ? <><IconWarn width={14} /> NEEDS ATTENTION</> : 'ROLLING OUT'}>
+    <Panel key="attn" tone={attention.length ? 'bad' : undefined} title={attention.length ? <><IconWarn width={14} /> Needs attention</> : 'Rolling out'}>
       {attention.map(i => (
         <button key={i.unit.id} className="attn" onClick={() => select(i.unit.id)} title={i.what}>
           <Dot health={i.level === 'bad' ? 'degraded' : 'progressing'} />
@@ -132,7 +132,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
     </Panel>
   )
   const stagedPanel = prs > 0 && (
-    <Panel key="staged" tone="holo" title="STAGED CHANGES">
+    <Panel key="staged" tone="holo" title="Staged changes">
       <button className="staged-chip" onClick={onOpenStaged}>
         <span className="holo-text big">{prs}</span>
         <span>pull request{prs > 1 ? 's' : ''} waiting to merge<br /><em>{staged.map(s => (s.deleting ? '−' : s.isNew ? '+' : '~') + s.name).join('  ')}</em></span>
@@ -141,7 +141,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   )
   const tenantPanel = <AppsPanel key="apps" units={units} focus={focus} filter={filter} onSelect={select} />
   const events = (
-    <Panel key="events" title="EVENTS" className="hud-events">
+    <Panel key="events" title="Events" className="hud-events">
       {/* scrolls on its own; the panels above it stay put */}
       <div className="events">
         {(snap.events ?? []).map((e, i) => (
@@ -228,16 +228,16 @@ export function AppsPanel({ units, focus, filter, onSelect }: { units: Unit[]; f
     <div className="seg small apps-tabs" role="tablist">
       {(['tenant', 'platform'] as Tab[]).map(t => (
         <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-          {t === 'tenant' ? 'tenants' : 'platform'} <span className="n">{lists[t].length}</span>
+          {t === 'tenant' ? 'Tenants' : 'Platform'} <span className="n">{lists[t].length}</span>
           {tab !== t && lists[t].some(sick) && <i className="tab-alert" title="something here needs attention" />}
         </button>
       ))}
     </div>
   )
   return (
-    <Panel title="APPS" right={tabs} className="hud-tenants">
+    <Panel title="Apps" right={tabs} className="hud-tenants">
       {all.length > LONG && (
-        <input className="apps-search" type="search" placeholder={`filter ${all.length} ${tab === 'tenant' ? 'tenants' : 'platform apps'}`}
+        <input className="apps-search" type="search" placeholder={`Filter ${all.length} ${tab === 'tenant' ? 'tenants' : 'platform apps'}`}
           value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} />
       )}
       <div className={`apps-list ${all.length > LONG ? 'long' : ''}`}>
@@ -254,6 +254,11 @@ export function AppsPanel({ units, focus, filter, onSelect }: { units: Unit[]; f
       </div>
     </Panel>
   )
+}
+
+/** "10 nodes, all ready" or "8 of 10 nodes ready". */
+function readyLine(total: number, ready: number) {
+  return ready === total ? `${total} node${total === 1 ? '' : 's'}, all ready` : `${ready} of ${total} nodes ready`
 }
 
 function fmtRPS(r: number) {
