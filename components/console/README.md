@@ -49,6 +49,12 @@ that stays GitOps. Optional (`enabled: false` by default).
   [the firewall](#the-firewall).
 - **Staged**: the pull requests it opened.
 
+It reads the cluster every 4 seconds while someone has it open, and not at
+all once nobody has asked for 2 minutes (`--idle`): each read lists every
+pod, service, event and Argo CD Application, which on small nodes costs the
+console and the API servers a steady few hundred millicores. The first page
+load after a quiet spell reads before it answers, so it's never stale.
+
 It never changes the cluster itself: its RBAC is read-only and excludes
 Secrets. Every change is a pull request against your tenant repo's `apps/`
 folder (one file per app, [adding an app](../../docs/adding-an-app.md)).

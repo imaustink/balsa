@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -43,6 +44,15 @@ type server struct {
 	mu   sync.RWMutex
 	snap *Snapshot
 	err  error
+
+	// Reading the cluster lists every pod, service, event and Argo CD
+	// Application, so it only runs while someone is looking: after idle with
+	// no request for a snapshot, the loop stops reading, and the next request
+	// reads before it answers. 0: read on every tick.
+	idle     time.Duration
+	seen     atomic.Int64 // last /api/snapshot request, unix nanoseconds
+	readMu   sync.Mutex   // one read at a time
+	interval time.Duration
 }
 
 func env(k, def string) string {
@@ -104,7 +114,8 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		demo       = flags.Bool("demo", env("BALSA_DEMO", "") == "true", "serve a pretend cluster and repo")
 		kubeconfig = flags.String("kubeconfig", "", "kubeconfig when running outside the cluster")
 		static     = flags.String("static", "", "serve the frontend from this directory instead of the embedded build")
-		interval   = flags.Duration("interval", 4*time.Second, "how often to read the cluster")
+		interval   = flags.Duration("interval", 4*time.Second, "how often to read the cluster while someone is looking")
+		idle       = flags.Duration("idle", 2*time.Minute, "stop reading the cluster after this long without a page asking (0: never stop)")
 	)
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -112,8 +123,10 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 	log := slog.Default()
 
 	s := &server{
-		domain: env("BALSA_DOMAIN", ""),
-		argo:   env("BALSA_ARGOCD_URL", ""),
+		idle:     *idle,
+		interval: *interval,
+		domain:   env("BALSA_DOMAIN", ""),
+		argo:     env("BALSA_ARGOCD_URL", ""),
 		repo: Repo{
 			URL:      env("BALSA_REPO_URL", ""),
 			Branch:   env("BALSA_REPO_BRANCH", "main"),
@@ -243,26 +256,59 @@ func (s *server) routes(web fs.FS) http.Handler {
 	return secure(s.auth.wrap(mux))
 }
 
+// loop reads the cluster once at start, then every tick while someone is
+// looking (see idle).
 func (s *server) loop(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		snap, err := s.src.Snapshot(ctx)
-		if err != nil {
-			slog.Warn("snapshot", "err", err)
+		if s.watched() {
+			s.read(ctx, 0)
 		}
-		s.mu.Lock()
-		if err == nil {
-			s.snap = snap
-		}
-		s.err = err
-		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
+}
+
+// watched: a page asked for a snapshot within the last idle, or there's no
+// snapshot yet, or idle is off.
+func (s *server) watched() bool {
+	if s.idle <= 0 {
+		return true
+	}
+	s.mu.RLock()
+	none := s.snap == nil && s.err == nil
+	s.mu.RUnlock()
+	return none || time.Since(time.Unix(0, s.seen.Load())) < s.idle
+}
+
+// read reads the cluster unless the snapshot is younger than maxAge (0: read
+// regardless). One read at a time: a request that waits on the loop's read
+// gets that read's result instead of starting another.
+func (s *server) read(ctx context.Context, maxAge time.Duration) {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	if maxAge > 0 {
+		s.mu.RLock()
+		fresh := s.snap != nil && s.err == nil && time.Since(s.snap.Time) < maxAge
+		s.mu.RUnlock()
+		if fresh {
+			return
+		}
+	}
+	snap, err := s.src.Snapshot(ctx)
+	if err != nil {
+		slog.Warn("snapshot", "err", err)
+	}
+	s.mu.Lock()
+	if err == nil {
+		s.snap = snap
+	}
+	s.err = err
+	s.mu.Unlock()
 }
 
 // repoFor: the config repo as this person sees it: read-only if the
@@ -281,6 +327,13 @@ func (s *server) repoFor(id identity) Repo {
 }
 
 func (s *server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
+	s.seen.Store(time.Now().UnixNano())
+	if s.idle > 0 {
+		// After an idle stretch the snapshot is old: read before answering,
+		// so the page never shows minutes-old state. Not cancelled with the
+		// request: the result is shared (Snapshot has its own timeout).
+		s.read(context.WithoutCancel(r.Context()), 2*s.interval)
+	}
 	s.mu.RLock()
 	snap, err := s.snap, s.err
 	s.mu.RUnlock()
