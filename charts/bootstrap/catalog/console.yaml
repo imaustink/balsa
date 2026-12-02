@@ -25,6 +25,9 @@ apps:
              and a rolling OS upgrade (a new nodesOs.run) through a pull
              request on k3s-config's values file, when that's in the same
              repo. */}}
+      {{- /* With external-dns: the public DNS records it keeps
+             (DNSEndpoints), drawn above the router. */}}
+      {{- $externalDNS := include "balsa.enabled" (dict "root" . "name" "external-dns" "entry" (index $cat "external-dns" | default dict)) }}
       {{- $suc := include "balsa.enabled" (dict "root" . "name" "system-upgrade-controller" "entry" (index $cat "system-upgrade-controller" | default dict)) }}
       {{- $sucUser := dig "system-upgrade-controller" "apps" "k3s-config" dict (.Values.components | default dict) }}
       {{- $sucFile := first ($sucUser.valueFiles | default list) | default (printf "%s/k3s-config/values.yaml" (trimSuffix "/" .Values.config.path)) }}
@@ -45,6 +48,10 @@ apps:
              unifi-operator's Device, say): read, and annotated to ask for
              a restart, an upgrade or a PoE cycle. */}}
       {{- $devices := dig "network" "devices" "" $console }}
+      {{- /* A folder in the config repo holding those device objects
+             (components.console.network.devicesPath): the console stages
+             firmware updates there by pull request, spec.firmware only. */}}
+      {{- $devicesPath := dig "network" "devicesPath" "" $console }}
       {{- $deviceGVR := splitList "/" $devices }}
       {{- $image := "ghcr.io/imaustink/balsa-console:0.8.0" }}
       name: balsa-console
@@ -96,6 +103,9 @@ apps:
         {{- end }}
         {{- if $devices }}
         BALSA_NETWORK_DEVICES: {{ $devices | quote }}
+        {{- with $devicesPath }}
+        BALSA_NETWORK_DEVICES_PATH: {{ . | quote }}
+        {{- end }}
         {{- end }}
         {{- if $powerActions }}
         {{- /* Wake-on-LAN runs this image (`/console wol <mac>`). */}}
@@ -175,6 +185,12 @@ apps:
             - apiGroups: [upgrade.cattle.io]
               resources: [plans]
               verbs: [get, list, watch]
+            {{- if $externalDNS }}
+            # Public DNS records: external-dns's DNSEndpoints.
+            - apiGroups: [externaldns.k8s.io]
+              resources: [dnsendpoints]
+              verbs: [get, list, watch]
+            {{- end }}
             {{- if $devices }}
             {{- if ne (len $deviceGVR) 3 }}
             {{- fail "components.console.network.devices: want group/version/resource" }}

@@ -80,6 +80,35 @@ describe('Topology: the trace', () => {
   })
 })
 
+describe('Topology: public DNS in the trace', () => {
+  it("a site's record is the first hop of its way in", () => {
+    show('app')
+    const hop = (host: string) => [...document.querySelectorAll('.way-hop')].find(h => h.querySelector('.way.site')!.textContent!.includes(host))!
+    // a CNAME: the record it goes through
+    const argo = hop('argocd.example.com').querySelector('.way.rec')!
+    expect(argo.textContent).toBe('dnslab')
+    expect(argo.getAttribute('title')).toContain('argocd.example.com CNAME lab.example.com')
+    expect(argo.getAttribute('title')).toContain('then the router')
+    // an A record to Traefik's LAN address: LAN only
+    const vault = hop('vault.example.com').querySelector('.way.rec')!
+    expect(vault.textContent).toBe('dnsA')
+    expect(vault).toHaveClass('lan')
+    expect(vault.getAttribute('title')).toContain('then 192.0.2.200')
+    // every record that names a site
+    expect(document.querySelectorAll('.way.rec')).toHaveLength(10)
+  })
+  it('a record not synced is amber; no records, no hops', () => {
+    const snap = demoSnap()
+    snap.records!.find(r => r.name === 'lab.example.com')!.synced = false
+    const units = buildUnits(snap, demoRepo().apps)
+    const { unmount } = render(<Topology snap={snap} units={units} focus={null} filter="all" by="app" onSelect={vi.fn()} />)
+    expect(document.querySelectorAll('.way.rec.warn')).toHaveLength(5) // everything through lab
+    unmount()
+    render(<Topology snap={demoSnap({ records: undefined })} units={units} focus={null} filter="all" by="app" onSelect={vi.fn()} />)
+    expect(document.querySelectorAll('.way-hop, .way.rec')).toHaveLength(0)
+  })
+})
+
 describe('Grid: map, rack, trace', () => {
   it('switches views and remembers the choice', async () => {
     fakeAPI()

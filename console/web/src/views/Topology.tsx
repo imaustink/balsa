@@ -4,6 +4,8 @@ import { fmtBytes, fmtCPU, type Unit } from '../lib/model'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 import type { Filter } from '../iso/ClusterScene'
 import { siteChecks } from '../lib/network'
+import { chainDown, classifyRecords, goesLabel, type Rec } from '../lib/records'
+import { recName } from '../iso/PublicDNS'
 import { Dot, SiteLight } from '../ui/hud'
 
 export type ListBy = 'node' | 'app'
@@ -160,6 +162,9 @@ function Flows({ snap, units, lit, onHot, onSelect, onOpenNode }: {
   const order = [...units].sort((a, b) => Number(a.kind !== 'tenant') - Number(b.kind !== 'tenant') || b.rps - a.rps || a.label.localeCompare(b.label))
   const nodes = snap.nodes ?? []
   const checks = siteChecks(snap)
+  const recs = useMemo(() => classifyRecords(snap.records ?? [], {
+    wanIP: snap.network?.wan?.ip, lbs: (snap.services ?? []).filter(s => s.type === 'LoadBalancer'), lanCIDRs: snap.cluster.lanCIDRs,
+  }), [snap.records, snap.network?.wan?.ip, snap.services, snap.cluster.lanCIDRs])
   return (
     <div className="flows">
       <div className="flow head"><span>Way in</span><span>App</span><span>Pods, by node</span></div>
@@ -179,11 +184,23 @@ function Flows({ snap, units, lit, onHot, onSelect, onOpenNode }: {
           <div key={u.id} className={`flow${dim ? ' dim' : ''}${lit === u.id ? ' lit' : ''}`} style={{ '--hue': u.hue } as React.CSSProperties}
             onPointerEnter={() => onHot(u.id)} onPointerLeave={() => onHot(null)}>
             <div className="ways">
-              {hosts.map(x => (
-                <span key={x.h} className={`way site ${x.lan ? 'lan' : 'wan'}`} title={`${x.tls ? 'https' : 'http'}://${x.h} · ${x.lan ? 'LAN only' : 'from the internet'}`}>
-                  <em>{x.lan ? 'lan' : 'www'}</em>{x.tls && <i className="lock" />}{x.h}<SiteLight check={checks.get(x.h)} />
-                </span>
-              ))}
+              {hosts.map(x => {
+                const site = (
+                  <span key={x.h} className={`way site ${x.lan ? 'lan' : 'wan'}`} title={`${x.tls ? 'https' : 'http'}://${x.h} · ${x.lan ? 'LAN only' : 'from the internet'}`}>
+                    <em>{x.lan ? 'lan' : 'www'}</em>{x.tls && <i className="lock" />}{x.h}<SiteLight check={checks.get(x.h)} />
+                  </span>
+                )
+                // Its public DNS record first, if the cluster keeps one.
+                const chain = chainDown(recs, x.h)
+                if (!chain.length) return site
+                return (
+                  <span key={x.h} className="way-hop">
+                    <RecordWay chain={chain} recs={recs} domain={snap.cluster.domain} />
+                    <i className="hop" aria-hidden>→</i>
+                    {site}
+                  </span>
+                )
+              })}
               {lbs.map(s => (
                 <span key={s.name} className="way lb" title={`${s.namespace}/${s.name}: LoadBalancer`}>
                   <em>ip</em>{s.addresses![0]}{s.ports?.length ? <b>:{s.ports.slice(0, 2).map(p => p.port).join(',')}{s.ports.length > 2 ? '…' : ''}</b> : null}
@@ -213,5 +230,20 @@ function Flows({ snap, units, lit, onHot, onSelect, onOpenNode }: {
       })}
       {order.length === 0 && <div className="dim small flow-none">Nothing matches.</div>}
     </div>
+  )
+}
+
+/** A site's public DNS record, as the first hop of its way in: the record
+ *  a CNAME goes through, or its type; the whole chain in its title. */
+function RecordWay({ chain, recs, domain }: { chain: Rec[]; recs: Rec[]; domain?: string }) {
+  const first = chain[0]
+  const via = [...new Set(chain.slice(1).filter(x => x.r.name !== first.r.name).map(x => recName(x.r.name, domain)))]
+  const unsynced = chain.some(x => !x.r.synced)
+  const title = 'public DNS:\n' + chain.map(x => `${x.r.name} ${x.r.type} ${(x.r.targets ?? []).join(' ')}${x.r.synced ? '' : ' (not synced yet)'}`).join('\n') +
+    `\nthen ${goesLabel(recs, first)} · kept in ${first.r.endpoint}`
+  return (
+    <span className={`way rec${unsynced ? ' warn' : ''}${first.goes.kind === 'gate' ? ' lan' : ''}`} title={title} data-record={first.r.name}>
+      <em>dns</em>{via.length ? via.join(' → ') : first.r.type}
+    </span>
   )
 }

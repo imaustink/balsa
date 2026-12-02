@@ -20,8 +20,15 @@ that stays GitOps. Optional (`enabled: false` by default).
   pulse per request when they're few, a stream of dots that speeds up with
   the traffic when they're many. The router sits at the back,
   with its port forwards if an operator keeps them in the cluster (see
-  [the router](#the-router)). Failing pods flash red; open pull requests
-  float beside the cluster as holograms.
+  [the router](#the-router)). Each site's beam reaches its app's Service,
+  then the pods behind it, the way a request goes. Above the router, the
+  public DNS records the cluster keeps (external-dns's `DNSEndpoint`s, with
+  the [external-dns](../external-dns/) component): which CNAME points to
+  which A record, and whether that's the home's address or the ingress's
+  LAN address; hover one for its whole way in. If the router's firewall is
+  in the cluster (see [the firewall](#the-firewall)), a dashed boundary
+  marks the network (VLAN) the nodes are on, and its zone. Failing pods
+  flash red; open pull requests float beside the cluster as holograms.
 - **Apps**: every namespace, with its Argo CD sync and health, endpoints,
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
@@ -198,6 +205,7 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_ACTIONS` | `components.console.actions` | what it may do to the cluster straight away: `nodes`, `power`, `network`. Empty: nothing |
 | `BALSA_HOST_NAMESPACE`, `BALSA_HOST_IMAGE` | `kube-system`, `ubuntu:24.04` | where a reboot, shutdown or Wake-on-LAN Job runs, and the reboot's image (needs `nsenter`) |
 | `BALSA_NETWORK_DEVICES` | `components.console.network.devices` | the LAN's devices, as `group/version/resource` (see [the network](#the-network)) |
+| `BALSA_NETWORK_DEVICES_PATH` | `components.console.network.devicesPath` | a folder in the config repo holding those device objects, for firmware updates by pull request (see [firmware updates through git](#firmware-updates-through-git)) |
 | `BALSA_POWER` | `components.console.power`, as JSON | how nodes are powered, when the network can't tell (see [power](#power)) |
 | `BALSA_SELF_IMAGE` | the console's image, with `power` actions | the image a Wake-on-LAN Job runs. Empty: no Wake-on-LAN |
 | `BALSA_SITE_CHECKS`, `BALSA_SITE_CHECK_INTERVAL` | `on`, `60s` | fetch each site (`off` not to), and how often (see [site checks](#site-checks)) |
@@ -357,6 +365,51 @@ console sets an annotation on the device object (`<group>/restart`,
 its value), and the operator carries it out once and reports how it went in
 `status.actions`, which the console shows. The catalog adds `patch` on the
 devices to the console's ClusterRole for that.
+
+### Firmware updates through git
+
+The annotation is a one-off: nothing in git says which firmware a device
+should run. The GitOps way is a field the operator reconciles
+(unifi-operator 0.9.0's `spec.firmware.version`, a version or `latest`), set
+in the config repo like any other change. Tell the console which folder the
+device objects are synced from:
+
+```yaml
+components:
+  console:
+    network:
+      devices: unifi.imaustink.github.io/v1alpha1/devices
+      devicesPath: unifi/devices     # BALSA_NETWORK_DEVICES_PATH
+```
+
+It reads the YAML files directly in that folder (any number of objects to a
+file: unifi-export's multi-document `050-devices.yaml` works as it is), and
+on the Network page a device with a firmware upgrade waiting gets an
+**Update** button; **Update all** covers every such device at once.
+
+- **What a pull request changes.** One line pair per device:
+  `spec.firmware.version: "<the offered version>"` on its `Device` document
+  (matched by `metadata.name`, and `metadata.namespace` when the document
+  has one). Comments, order, the other documents and the rest of the file
+  stay as they were. Several devices in one file make one change to it.
+- **What happens then.** Once it's merged and Argo CD syncs it, the
+  operator installs that version, once, and only if the controller offers
+  it (it never downgrades). The device shows the pull request as staged
+  while it's open, then `Firmware in git: <version>` with the operator's
+  `Firmware` condition (upgrading, up to date, or why not: a version the
+  controller doesn't offer, an upgrade that failed).
+- **What the console may write there.** The server checks every proposal
+  that touches the folder against the file as it is: the same documents,
+  in the same order, equal but for `spec.firmware` on `Device` documents,
+  and that a `{version}` (a version or `latest`). Anything else is refused,
+  as are new and deleted files there. The console never holds a UniFi
+  credential.
+- **The fallback.** A device whose object isn't in the folder (or with no
+  folder set) keeps the direct annotation, **Upgrade now**, with `network`
+  in `components.console.actions`. A device that is in git doesn't offer
+  it: git is where its firmware is decided.
+
+Unset, nothing changes: no folder is read and no Update button shows.
 
 ## Site checks
 

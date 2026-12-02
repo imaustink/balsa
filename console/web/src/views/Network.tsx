@@ -1,21 +1,28 @@
 import { useState } from 'react'
-import { deviceAction, type DeviceActionName, type NetClient, type NetDevice, type NetPort, type Snapshot } from '../lib/api'
+import { deviceAction, type DeviceActionName, type NetClient, type NetDevice, type NetPort, type RepoState, type Snapshot } from '../lib/api'
+import { findDevice, firmwareBody, firmwareChanges, firmwareTitle, stagedFirmware, stagedFor } from '../lib/firmware'
 import { ago, fmtBytes } from '../lib/model'
 import {
   canNetwork, deviceKind, deviceTone, fmtRate, fmtSpeed, fmtUptime, pending, requestLabel, waiting,
 } from '../lib/network'
 import { Panel, Pill } from '../ui/hud'
 import { IconNetwork, IconWarn } from '../ui/icons'
+import { StageModal } from '../ui/StageModal'
 
 interface Ask { device: NetDevice; action: DeviceActionName; port?: NetPort }
 
 /** The LAN: the internet link, and each switch, access point and gateway
  *  with its ports and clients, as the network's operator last saw them.
- *  Restart, firmware upgrade and PoE cycling are requests to the operator. */
-export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string; onOpen: (id: string | null) => void }) {
+ *  Restart, firmware upgrade and PoE cycling are requests to the operator.
+ *  Firmware updates go through git when the device's object is in the repo
+ *  (Repo.devicesPath): a pull request setting spec.firmware.version. */
+export function Network({ snap, repo, open, onOpen, onStaged }: {
+  snap: Snapshot; repo?: RepoState | null; open?: string; onOpen: (id: string | null) => void; onStaged?: () => void
+}) {
   const lan = snap.network
   const acts = canNetwork(snap)
   const [ask, setAsk] = useState<Ask | null>(null)
+  const [updating, setUpdating] = useState<NetDevice[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ key: string; ok: boolean; text: string } | null>(null)
 
@@ -30,6 +37,17 @@ export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string;
       </div>
     )
   }
+
+  // Firmware through git: which devices' objects are in the repo, and which
+  // have an update waiting to merge.
+  const files = repo?.devices ?? []
+  const canStage = !!(snap.cluster.repo.writable && snap.cluster.repo.devicesPath)
+  const staged = stagedFirmware(repo?.proposals ?? [], snap.cluster.repo, files)
+  const offered = (d: NetDevice) => !!(d.upgradable && d.upgradeTo)
+  const inRepo = (d: NetDevice) => !!snap.cluster.repo.devicesPath && !!findDevice(files, d)
+  const updatable = (d: NetDevice) => canStage && offered(d) && inRepo(d) && !stagedFor(staged, d) && d.firmware?.version !== d.upgradeTo
+  const updates = lan.devices.filter(updatable)
+  const stage = updating ? firmwareChanges(files, updating) : null
 
   const nodes = new Set((snap.nodes ?? []).map(n => n.name))
   const key = (d: NetDevice) => `${d.namespace ?? ''}/${d.id}`
@@ -58,6 +76,11 @@ export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string;
           <div className="eyebrow">Network · {lan.devices.length} device{lan.devices.length === 1 ? '' : 's'} · {lan.wired} wired, {lan.wireless} wireless clients</div>
           <h1>Network</h1>
         </div>
+        {updates.length > 1 && (
+          <button className="primary" onClick={() => setUpdating(updates)} title={updates.map(d => `${d.name} → ${d.upgradeTo}`).join('\n')}>
+            Update all <span className="dim">{updates.length}</span>
+          </button>
+        )}
       </div>
 
       {wan && (
@@ -97,6 +120,10 @@ export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string;
                 <span className="mono dim r">{d.state && d.state !== 'Connected' ? d.state.toLowerCase() : fmtUptime(d.uptime)}</span>
               </button>
               {!d.ready && d.message && <div className="err-line"><IconWarn width={15} /> {d.message}</div>}
+              <FirmwareLine d={d} staged={stagedFor(staged, d)?.proposal} stagedVersion={stagedFor(staged, d)?.version}
+                update={updatable(d) ? () => setUpdating([d]) : undefined}
+                now={offered(d) && !inRepo(d) && acts ? () => { setAsk({ device: d, action: 'upgrade' }); setResult(null) } : undefined}
+                busy={busy || !!upgrading} />
               {d.requests?.map(r => (
                 <div key={r.name} className={`net-req ${pending(r) ? 't-busy' : r.result === 'Failed' ? 't-bad' : 't-ok'}`}>
                   <i className="net-led" />
@@ -114,10 +141,6 @@ export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string;
                     <div className="node-actions">
                       <button disabled={busy || !!restarting} className={`act bad${ask && key(ask.device) === k && ask.action === 'restart' ? ' on' : ''}`}
                         onClick={() => { setAsk({ device: d, action: 'restart' }); setResult(null) }}>Restart</button>
-                      {d.upgradable && (
-                        <button disabled={busy || !!upgrading} className={`act${ask && key(ask.device) === k && ask.action === 'upgrade' ? ' on' : ''}`}
-                          onClick={() => { setAsk({ device: d, action: 'upgrade' }); setResult(null) }}>Upgrade firmware</button>
-                      )}
                     </div>
                   )}
 
@@ -170,7 +193,7 @@ export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string;
                   <div className="modal-actions">
                     <button onClick={() => setAsk(null)} disabled={busy}>Cancel</button>
                     <button className={ask.action === 'upgrade' ? 'primary' : 'danger'} disabled={busy} onClick={() => run(ask)}>
-                      {busy ? <><span className="spinner" /> Working…</> : ask.action === 'restart' ? 'Restart' : ask.action === 'upgrade' ? 'Upgrade firmware' : 'Power cycle'}
+                      {busy ? <><span className="spinner" /> Working…</> : ask.action === 'restart' ? 'Restart' : ask.action === 'upgrade' ? 'Upgrade now' : 'Power cycle'}
                     </button>
                   </div>
                 </div>
@@ -182,6 +205,34 @@ export function Network({ snap, open, onOpen }: { snap: Snapshot; open?: string;
         {lan.devices.length === 0 && <div className="empty">No devices.</div>}
       </div>
       {acts && snap.cluster.demo && <p className="insp-note holo-text">Demo: nothing real happens; the page shows what would.</p>}
+      {updating && stage && (
+        <StageModal title={firmwareTitle(stage.devices)} body={firmwareBody(stage.devices)} demo={snap.cluster.demo}
+          changes={stage.changes} onClose={() => setUpdating(null)} onDone={() => onStaged?.()} />
+      )}
+    </div>
+  )
+}
+
+/** A device's firmware: what git asks for and how the operator says it
+ *  goes, an update waiting to merge, and the ways to install one offered. */
+function FirmwareLine({ d, staged, stagedVersion, update, now, busy }: {
+  d: NetDevice; staged?: { number: number; url: string }; stagedVersion?: string
+  update?: () => void; now?: () => void; busy: boolean
+}) {
+  const fw = d.firmware
+  if (!staged && !fw && !update && !now) return null
+  const tone = staged ? 'holo' : fw?.status === 'True' ? 'ok' : fw?.reason === 'Upgrading' ? 'busy' : fw ? 'warn' : 'busy'
+  return (
+    <div className={`net-fw-line t-${tone}`}>
+      <span className="grow">
+        {staged
+          ? <><Pill tone="holo">staged</Pill> Firmware {stagedVersion}: <a href={staged.url} target="_blank" rel="noreferrer">pull request #{staged.number}</a> is waiting to merge</>
+          : fw
+            ? <>Firmware in git: <b className="mono">{fw.version}</b>{fw.message && <span className="dim"> · {fw.message}</span>}</>
+            : <>Firmware <b className="mono">{d.upgradeTo}</b> is available</>}
+      </span>
+      {update && <button className="small-btn primary" onClick={update} title={`Open a pull request setting spec.firmware.version to ${d.upgradeTo}`}>Update</button>}
+      {now && <button className="small-btn" disabled={busy} onClick={now} title="Ask the operator to install it now (not through git)">Upgrade now</button>}
     </div>
   )
 }

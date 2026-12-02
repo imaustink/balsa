@@ -163,6 +163,8 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "")+env("BALSA_ROUTER_POLICIES", "") != ""],
 			DNSFile:      strings.Trim(env("BALSA_DNS_FILE", ""), "/"),
 			UpgradesFile: strings.Trim(env("BALSA_UPGRADES_FILE", ""), "/"),
+			// Only with the devices themselves to read.
+			DevicesPath: map[bool]string{true: strings.Trim(env("BALSA_NETWORK_DEVICES_PATH", ""), "/")}[env("BALSA_NETWORK_DEVICES", "") != ""],
 		},
 		kick: make(chan struct{}, 1),
 	}
@@ -219,7 +221,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			s.actions = []string{"nodes", "power", "network"}
 		}
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
-		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile, UpgradesFile: demoUpgradesFile}
+		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile, UpgradesFile: demoUpgradesFile, DevicesPath: demoDevicesPath}
 		s.dns = d
 		if env("BALSA_DEMO_READONLY", "") == "true" {
 			s.repo.Writable = false
@@ -279,7 +281,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			if err != nil {
 				return stepError{"config repo", err}
 			}
-			gh.forwardsPath, gh.dnsFile, gh.upgradesFile = s.repo.ForwardsPath, s.repo.DNSFile, s.repo.UpgradesFile
+			gh.forwardsPath, gh.dnsFile, gh.upgradesFile, gh.devicesPath = s.repo.ForwardsPath, s.repo.DNSFile, s.repo.UpgradesFile, s.repo.DevicesPath
 			s.git, s.repo.Writable = gh, gh.Writable()
 		}
 	}
@@ -464,7 +466,12 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
 		return
 	}
-	if err := validateChanges(&req, s.rules()); err != nil {
+	rules := s.rules()
+	if err := s.deviceFiles(r.Context(), &rules, req); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := validateChanges(&req, rules); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
@@ -499,6 +506,34 @@ func (s *server) rules() Rules {
 		r.RouterKinds = append(r.RouterKinds, RouterKind{Prefix: PolicyPrefix, APIVersion: fw.Template.APIVersion, Kind: fw.Template.Kind})
 	}
 	return r
+}
+
+// deviceFiles: when a proposal touches the devices folder, the files there
+// as they are, for checking that only spec.firmware changes.
+func (s *server) deviceFiles(ctx context.Context, r *Rules, req ProposeRequest) error {
+	r.DevicesPath = s.repo.DevicesPath
+	if r.DevicesPath == "" {
+		return nil
+	}
+	touches := false
+	for _, c := range req.Changes {
+		touches = touches || strings.HasPrefix(c.Path, r.DevicesPath+"/")
+	}
+	if !touches {
+		return nil
+	}
+	st, err := s.git.State(ctx)
+	if err != nil {
+		return err
+	}
+	if st.Error != "" {
+		return fmt.Errorf("can't read the device files: %s", st.Error)
+	}
+	r.DeviceFiles = map[string]string{}
+	for _, f := range st.Devices {
+		r.DeviceFiles[f.Path] = f.Content
+	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

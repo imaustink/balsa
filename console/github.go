@@ -35,6 +35,7 @@ type GitHub struct {
 	forwardsPath                       string      // port forward and firewall policy files; "": none
 	dnsFile                            string      // Blocky's values file; "": none
 	upgradesFile                       string      // k3s-config's values file; "": none
+	devicesPath                        string      // the network's device objects; "": none
 	auth                               tokenSource // nil: anonymous, read-only
 	http                               *http.Client
 
@@ -249,6 +250,13 @@ func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
 			}
 		}
 	}
+	if g.devicesPath != "" {
+		dev, err := g.listYAML(ctx, g.devicesPath, func(string) bool { return true })
+		if err != nil {
+			return nil, err
+		}
+		st.Devices = append([]AppFile{}, dev...)
+	}
 	// Single files the console edits: nil if not set up; no SHA if the file
 	// isn't written yet.
 	for _, one := range []struct {
@@ -335,7 +343,7 @@ func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
 			if err := g.do(ctx, "GET", g.repoPath("/pulls/%d/files?per_page=100", pr.Number), nil, &files); err == nil {
 				for _, f := range files {
 					fc := FileChange{Path: f.Filename, Delete: f.Status == "removed"}
-					if !fc.Delete && (strings.HasPrefix(f.Filename, g.appsPath+"/") || g.forwardsPath != "" && strings.HasPrefix(f.Filename, g.forwardsPath+"/") || g.dnsFile != "" && f.Filename == g.dnsFile || g.upgradesFile != "" && f.Filename == g.upgradesFile) {
+					if !fc.Delete && (strings.HasPrefix(f.Filename, g.appsPath+"/") || g.forwardsPath != "" && strings.HasPrefix(f.Filename, g.forwardsPath+"/") || g.dnsFile != "" && f.Filename == g.dnsFile || g.upgradesFile != "" && f.Filename == g.upgradesFile || g.devicesPath != "" && strings.HasPrefix(f.Filename, g.devicesPath+"/")) {
 						if c, err := g.file(ctx, f.Filename, pr.Head.SHA); err == nil {
 							fc.Content = c.Content
 						}

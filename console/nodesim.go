@@ -163,6 +163,18 @@ func (n *nodeSim) device(req DeviceAction, s *Snapshot, now time.Time) (string, 
 	return deviceMessage(d, req), nil
 }
 
+// firmware: the pretend operator upgrades a device for its spec.firmware,
+// once per version (dev is namespace/name).
+func (n *nodeSim) firmware(dev, version string, now time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	key := dev + "/firmware"
+	if a, ok := n.asked[key]; ok && a.upgradeTo == version {
+		return
+	}
+	n.asked[key] = simAsk{at: now, request: version, upgradeTo: version}
+}
+
 // applyNetwork: devices restart and upgrade, and requests are done, a
 // moment after they're asked for.
 func (n *nodeSim) applyNetwork(s *Snapshot, now time.Time) {
@@ -180,14 +192,17 @@ func (n *nodeSim) applyNetwork(s *Snapshot, now time.Time) {
 			na := NetAction{Name: name, Request: a.request}
 			if done := a.at.Add(n.settle); !now.Before(done) {
 				na.Result, na.Message, na.Time = "Succeeded", "done (pretend)", done.UTC()
+				if name == "firmware" {
+					na.Message = fmt.Sprintf("upgrade to %s requested (pretend)", a.upgradeTo)
+				}
 				switch {
 				case name == "restart" && now.Before(done.Add(n.reboot)):
 					d.State, d.Uptime = "Provisioning", 0
 				case name == "restart":
 					d.Uptime = int64(now.Sub(done.Add(n.reboot)).Seconds())
-				case name == "upgrade" && now.Before(done.Add(n.upgrade)):
+				case (name == "upgrade" || name == "firmware") && now.Before(done.Add(n.upgrade)):
 					d.State = "Upgrading"
-				case name == "upgrade":
+				case name == "upgrade" || name == "firmware":
 					d.Version, d.Upgradable, d.UpgradeTo = firstNonEmpty(a.upgradeTo, d.Version), false, ""
 				}
 			}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -97,5 +98,30 @@ func demoSites(s *Snapshot, now time.Time) []SiteCheck {
 		}
 		out = append(out, r)
 	}
+	return out
+}
+
+// demoRecords: the public DNS records the demo keeps in git: the home's
+// address, a CNAME to it for each public site, and an A record to the
+// ingress's LAN address for each LAN-only one.
+func demoRecords(s *Snapshot) []DNSRecord {
+	lab := "lab." + demoDomain
+	out := []DNSRecord{{Name: lab, Type: "A", Targets: []string{"198.51.100.23"}, TTL: 300, Endpoint: "external-dns/home-ip", Synced: true}}
+	seen := map[string]bool{}
+	for _, in := range s.Ingresses {
+		for _, h := range in.Hosts {
+			if seen[h] {
+				continue
+			}
+			seen[h] = true
+			if in.LAN {
+				out = append(out, DNSRecord{Name: h, Type: "A", Targets: []string{"192.0.2.200"}, TTL: 300, Endpoint: "external-dns/lan-only", Synced: true})
+			} else {
+				out = append(out, DNSRecord{Name: h, Type: "CNAME", Targets: []string{lab}, TTL: 300, Endpoint: "external-dns/public-apps", Synced: true})
+			}
+		}
+	}
+	out = append(out, DNSRecord{Name: "docs." + demoDomain, Type: "CNAME", Targets: []string{"example.github.io"}, TTL: 300, Endpoint: "external-dns/third-party", Synced: true})
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }

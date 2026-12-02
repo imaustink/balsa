@@ -904,6 +904,52 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 @media (prefers-reduced-motion: reduce) { .site.on .site-pad { animation: none; } }
 .zone-label.halo { paint-order: stroke; stroke: rgba(0, 0, 0, .7); stroke-width: 3px; text-anchor: middle; }
 
+/* Services: a chip between the sites and the pods */
+.svc { --hue: 188; cursor: pointer; transition: opacity .2s; }
+.svc-plate { fill: rgba(16, 17, 20, .92); stroke: hsl(var(--hue) 100% 66% / .6); stroke-width: 1; }
+.svc-hex { fill: none; stroke: hsl(var(--hue) 100% 74%); stroke-width: 1.1; }
+.svc-text { font: 500 8.5px var(--mono); fill: hsl(var(--hue) 70% 82%); text-anchor: middle; }
+.svc-stem { stroke: hsl(var(--hue) 100% 72% / .55); stroke-width: 1; stroke-dasharray: 2 2; }
+.svc-pad { fill: hsl(var(--hue) 100% 60% / .12); stroke: hsl(var(--hue) 100% 70% / .55); stroke-width: 1; }
+.svc.on .svc-plate, .svc:hover .svc-plate { stroke-width: 1.5; stroke: hsl(var(--hue) 100% 72%); }
+.svc.on .svc-pad { fill: hsl(var(--hue) 100% 60% / .3); }
+.svc.missing .svc-plate { stroke-dasharray: 2 2; stroke: hsl(var(--hue) 30% 60% / .6); }
+.svc.missing .svc-text { fill: var(--sub); }
+.svc.dim { opacity: .14; }
+
+/* Public DNS: records in columns behind the router */
+.rec { cursor: default; transition: opacity .2s; }
+.rec-plate { fill: rgba(16, 17, 20, .92); stroke: hsl(188 100% 66% / .6); stroke-width: 1; }
+.rec-badge { fill: hsl(188 100% 60% / .16); }
+.rec-type { font: 600 6.6px var(--mono); fill: hsl(188 100% 80%); text-anchor: middle; letter-spacing: .04em; }
+.rec-text { font: 500 9px var(--mono); fill: hsl(188 80% 86%); }
+.rec.gate .rec-plate { stroke-dasharray: 3 2; stroke: hsl(188 60% 62% / .7); }
+.rec.gate .rec-text { fill: hsl(188 40% 78%); }
+.rec.away .rec-plate, .rec.none .rec-plate { stroke: rgba(236, 238, 242, .22); stroke-dasharray: 2 2; }
+.rec.away .rec-badge, .rec.none .rec-badge { fill: rgba(236, 238, 242, .08); }
+.rec.away .rec-type, .rec.away .rec-text, .rec.none .rec-type, .rec.none .rec-text { fill: var(--dim); }
+.rec-away path { fill: none; stroke: var(--dim); stroke-width: 1; }
+.rec-away text { font: 7.5px var(--mono); fill: var(--dim); }
+.rec.unsynced .rec-plate { stroke: var(--warn); stroke-dasharray: none; }
+.rec.unsynced .rec-badge { fill: rgba(229, 163, 59, .2); }
+.rec.unsynced .rec-type, .rec.unsynced .rec-text { fill: var(--warn); }
+.rec.on .rec-plate, .rec:hover .rec-plate { stroke-width: 1.5; fill: rgba(16, 17, 20, .98); }
+.rec.on:not(.away):not(.unsynced) .rec-plate { stroke: hsl(188 100% 74%); }
+.rec.dim, .rec-wire.dim { opacity: .18; }
+.rec-wire { fill: none; stroke: hsl(188 80% 70% / .45); stroke-width: 1; }
+.rec-wire.on { stroke: hsl(188 100% 76%); stroke-width: 1.3; }
+.rec-stem { stroke: hsl(188 100% 72% / .5); stroke-width: 1; stroke-dasharray: 2 2; }
+.rec-pad { fill: hsl(188 100% 60% / .1); stroke: hsl(188 100% 70% / .45); stroke-width: 1; }
+.rec-pad.on { fill: hsl(188 100% 60% / .28); stroke: hsl(188 100% 74%); }
+.rec-col.to-away .rec-pad, .rec-col.to-away .rec-stem { stroke: rgba(236, 238, 242, .2); fill: none; }
+.wan-line.lit { stroke: hsl(190 100% 78%); stroke-width: 1.4; }
+.zone-label.lit { fill: hsl(190 100% 88%); }
+
+/* The network the nodes are on: a dashed edge on the floor */
+.net-edge { fill: none; stroke: hsl(190 70% 62% / .32); stroke-width: 1.2; stroke-dasharray: 7 6; }
+.net-edge.top { stroke: hsl(190 70% 62% / .12); stroke-width: 1; stroke-dasharray: 2 6; }
+.net-label { fill: hsl(190 70% 72%); }
+
 /* ---------- DNS and firewall pages ---------- */
 .count { font: 12px var(--mono); font-style: normal; color: var(--dim); margin-left: 4px; }
 .panel-head .dim { font: 400 12px var(--mono); }
@@ -1196,6 +1242,11 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .way.lan { border-style: dashed; }
 .way.lb em { color: var(--sub); } .way.lb b { font-weight: 400; color: var(--dim); }
 .way.none { color: var(--dim); border-color: transparent; background: none; }
+.way-hop { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.way-hop .hop { font-style: normal; font-size: 11px; color: var(--dim); }
+.way.rec { color: var(--sub); flex: none; }
+.way-hop .way.site { min-width: 0; }
+.way.rec.warn { color: var(--warn); border-color: rgba(229, 163, 59, .45); }
 .way .lock { width: 7px; height: 6px; border-radius: 1px; background: var(--ok); position: relative; margin-top: 2px; flex: none; }
 .way .lock::before { content: ''; position: absolute; left: 1px; top: -3.5px; width: 3px; height: 3px; border: 1px solid var(--ok); border-bottom: 0; border-radius: 3px 3px 0 0; }
 .flow-app { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; align-content: center; text-align: left; background: none; border: 0; padding-left: 22px; color: inherit; }
@@ -1286,3 +1337,11 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
   .net-led.t-busy, .t-busy > .net-led { animation: none; }
 }
 .ep-check { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--mono); color: var(--dim); margin-right: 4px; }
+
+/* Network: a device's firmware through git (Update, staged, the operator's word). */
+.net-fw-line { display: flex; gap: 10px; align-items: center; padding: 6px 16px; font-size: 13px; border-top: 1px solid var(--line); }
+.net-fw-line .grow { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.net-fw-line.t-ok b { color: var(--ok); }
+.net-fw-line.t-warn b { color: var(--warn); }
+.net-fw-line button.small-btn { height: 28px; }
+@media (max-width: 640px) { .net-fw-line { flex-wrap: wrap; } }

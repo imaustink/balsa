@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"path"
+	"reflect"
+	"regexp"
 	"strings"
 
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 )
 
@@ -34,6 +39,125 @@ type Rules struct {
 	DNSFile string
 	// k3s-config's values file, if the console rolls OS upgrades.
 	UpgradesFile string
+	// The network's device objects, if the console stages firmware
+	// updates: in the files directly in DevicesPath, only spec.firmware of
+	// Device documents may change. DeviceFiles is their content now, by
+	// path (a file that isn't there can't be written).
+	DevicesPath string
+	DeviceFiles map[string]string
+}
+
+// firmwareVersion is what spec.firmware.version may be set to: a version
+// (as the operator's CRD allows it), or latest.
+var firmwareVersion = regexp.MustCompile(`^(latest|[0-9A-Za-z][0-9A-Za-z.+-]*)$`)
+
+// yamlDocs decodes each document of a (possibly multi-document) YAML file.
+// A document of only comments is nil.
+func yamlDocs(content string) ([]map[string]any, error) {
+	r := utilyaml.NewYAMLReader(bufio.NewReader(strings.NewReader(content)))
+	var out []map[string]any
+	for {
+		b, err := r.Read()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		var doc map[string]any
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			return nil, err
+		}
+		out = append(out, doc)
+	}
+}
+
+// checkDevices: a file of device objects may only have spec.firmware of its
+// Device documents changed: the same documents, in the same order, equal
+// once spec.firmware is left out, and each spec.firmware a {version}.
+func checkDevices(c FileChange, old string, exists bool) error {
+	switch {
+	case c.Delete:
+		return fmt.Errorf("%s: device files can be changed, not deleted", c.Path)
+	case !exists:
+		return fmt.Errorf("%s: the console only changes device files that are already there", c.Path)
+	case len(c.Content) > 512<<10:
+		return fmt.Errorf("%s: too big", c.Path)
+	}
+	before, err := yamlDocs(old)
+	if err != nil {
+		return fmt.Errorf("%s: the file as it is isn't YAML: %v", c.Path, err)
+	}
+	after, err := yamlDocs(c.Content)
+	if err != nil {
+		return fmt.Errorf("%s: not YAML: %v", c.Path, err)
+	}
+	// Comment-only documents don't count.
+	drop := func(docs []map[string]any) []map[string]any {
+		out := docs[:0:0]
+		for _, d := range docs {
+			if d != nil {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	before, after = drop(before), drop(after)
+	if len(before) != len(after) {
+		return fmt.Errorf("%s: only spec.firmware of Device objects can change here; the file had %d objects, now %d", c.Path, len(before), len(after))
+	}
+	for i := range after {
+		b, a := withoutFirmware(before[i]), withoutFirmware(after[i])
+		if !reflect.DeepEqual(b, a) {
+			return fmt.Errorf("%s: only spec.firmware of Device objects can change here; object %d (%s) changes otherwise", c.Path, i+1, docName(after[i]))
+		}
+		if after[i]["kind"] != "Device" {
+			continue
+		}
+		spec, _ := after[i]["spec"].(map[string]any)
+		fw, has := spec["firmware"]
+		if !has || fw == nil {
+			continue
+		}
+		m, ok := fw.(map[string]any)
+		v, _ := m["version"].(string)
+		if !ok || len(m) != 1 || !firmwareVersion.MatchString(v) {
+			return fmt.Errorf("%s: spec.firmware of %s must be {version: <a version, or latest>}", c.Path, docName(after[i]))
+		}
+	}
+	return nil
+}
+
+// withoutFirmware: a copy of a Device document without spec.firmware
+// (other documents as they are).
+func withoutFirmware(doc map[string]any) map[string]any {
+	if doc["kind"] != "Device" {
+		return doc
+	}
+	spec, ok := doc["spec"].(map[string]any)
+	if !ok {
+		return doc
+	}
+	out := make(map[string]any, len(doc))
+	for k, v := range doc {
+		out[k] = v
+	}
+	s := make(map[string]any, len(spec))
+	for k, v := range spec {
+		if k != "firmware" {
+			s[k] = v
+		}
+	}
+	out["spec"] = s
+	return out
+}
+
+// docName: a document's kind and metadata.name, for messages.
+func docName(doc map[string]any) string {
+	md, _ := doc["metadata"].(map[string]any)
+	n, _ := md["name"].(string)
+	k, _ := doc["kind"].(string)
+	return firstNonEmpty(strings.TrimSpace(k+" "+n), "an object")
 }
 
 // checkUpgrades: k3s-config's values file stays a values file, and its
@@ -140,6 +264,16 @@ func validateChanges(req *ProposeRequest, r Rules) error {
 		seen[clean] = true
 		if r.DNSFile != "" && clean == c.Path && clean == r.DNSFile {
 			if err := checkDNS(c); err != nil {
+				return err
+			}
+			continue
+		}
+		if dp := strings.Trim(r.DevicesPath, "/"); dp != "" && clean == c.Path && path.Dir(clean) == dp && dp != appsPath {
+			if !strings.HasSuffix(clean, ".yaml") && !strings.HasSuffix(clean, ".yml") {
+				return fmt.Errorf("%s: in %s the console only changes YAML files", c.Path, dp)
+			}
+			old, exists := r.DeviceFiles[clean]
+			if err := checkDevices(c, old, exists); err != nil {
 				return err
 			}
 			continue

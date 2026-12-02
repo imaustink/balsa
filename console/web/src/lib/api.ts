@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
-export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string; upgradesFile?: string }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string; upgradesFile?: string; devicesPath?: string }
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
   argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
@@ -96,10 +96,19 @@ export interface NetDevice {
   state?: string; version?: string; upgradable?: boolean; upgradeTo?: string; ip?: string; uptime?: number
   ports?: NetPort[]; clients?: NetClient[]
   requests?: NetRequest[] // the last request of each kind; no result: the operator hasn't done it yet
+  // spec.firmware (a version, or "latest") and the operator's Firmware condition. Unset: unmanaged.
+  firmware?: NetFirmware
   observedAt?: string; ready: boolean; message?: string
 }
+export interface NetFirmware { version: string; status?: 'True' | 'False' | string; reason?: string; message?: string }
 export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number }
 export interface SiteCheck { host: string; url: string; up: boolean; code?: number; ms: number; error?: string; checked: string }
+// Mirrors console/records.go: a public DNS record external-dns keeps (a
+// DNSEndpoint in git). endpoint: the DNSEndpoint, namespace/name.
+export interface DNSRecord {
+  name: string; type: 'A' | 'AAAA' | 'CNAME' | 'TXT' | string; targets: string[] | null; ttl?: number
+  endpoint: string; synced: boolean // external-dns has seen its latest version
+}
 
 export interface Snapshot {
   time: string; cluster: Cluster
@@ -111,6 +120,7 @@ export interface Snapshot {
   providers?: Provider[]
   upgrades?: Upgrades
   sites?: SiteCheck[] // undefined: the checks are off
+  records?: DNSRecord[] // undefined: none, or no external-dns
   network?: LAN
 }
 export interface ProviderLink {
@@ -132,7 +142,7 @@ export interface Proposal {
   number: number; title: string; url: string; branch: string; author?: string
   created: string; changes: FileChange[]; checks?: string
 }
-export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; upgrades?: AppFile; error?: string }
+export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; upgrades?: AppFile; devices?: AppFile[]; error?: string }
 export interface Lookup { addrs?: string[]; cname?: string; nx?: boolean; error?: string }
 export interface Answer { name: string; lan: Lookup; public?: Lookup }
 export interface DNSAnswers { server: string; public?: string; answers: Answer[] }

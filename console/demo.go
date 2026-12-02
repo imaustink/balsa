@@ -32,6 +32,7 @@ type Demo struct {
 	// k3s-config's values file, and what node actions would have done.
 	upgradesFile AppFile
 	sim          *nodeSim
+	devices      AppFile // the network's device objects (demo_devices.go)
 }
 
 type demoApp struct {
@@ -196,6 +197,7 @@ func newDemo() *Demo {
 	d.setPolicy("guest-to-printer", demoGuestPolicy)
 	d.setDNS(demoDNSValues)
 	d.setUpgrades(demoUpgradesValues)
+	d.setDevices(demoDevicesYAML)
 	d.sim = newNodeSim()
 	for name, content := range demoAppFiles {
 		d.setApp(name, content, d.start.Add(-72*time.Hour))
@@ -251,6 +253,11 @@ func (d *Demo) tick(now time.Time) {
 				d.setDNS(c.Content)
 				continue
 			}
+			if c.Path == demoDevicesFile {
+				// The operator picks up spec.firmware (applyFirmware).
+				d.setDevices(c.Content)
+				continue
+			}
 			if c.Path == demoUpgradesFile {
 				// A new nodesOs.run: the OS Plan rolls across the nodes.
 				d.setUpgrades(c.Content)
@@ -300,6 +307,7 @@ func (d *Demo) State(ctx context.Context) (*RepoState, error) {
 		st.Policies = append(st.Policies, f)
 	}
 	sort.Slice(st.Policies, func(i, j int) bool { return st.Policies[i].Name < st.Policies[j].Name })
+	st.Devices = []AppFile{d.devices}
 	sort.Slice(st.Forwards, func(i, j int) bool { return st.Forwards[i].Name < st.Forwards[j].Name })
 	for _, a := range d.apps {
 		st.Apps = append(st.Apps, a.file)
@@ -626,8 +634,12 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	demoUpgrades(s)
 	s.Events = d.events(now)
 	s.Network = demoLAN(now)
+	s.Records = demoRecords(s)
 	s.Sites = demoSites(s, now)
+	fw := deviceFirmware(d.devices.Content)
+	applyFirmware(s.Network, fw, d.sim, now, false)
 	d.sim.apply(s, now)
+	applyFirmware(s.Network, fw, d.sim, now, true)
 	applyPower(s, demoPower, true)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil

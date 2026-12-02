@@ -88,8 +88,16 @@ func (f *Fixture) Snapshot(ctx context.Context) (*Snapshot, error) {
 	}
 	f.mu.Lock()
 	f.tick(time.Now())
+	var files []string
+	for _, d := range f.repo.Devices {
+		files = append(files, d.Content)
+	}
 	f.mu.Unlock()
-	f.sim.apply(&s, time.Now())
+	// Merged firmware updates: the pretend operator upgrades the devices.
+	fw, now := deviceFirmware(files...), time.Now()
+	applyFirmware(s.Network, fw, f.sim, now, false)
+	f.sim.apply(&s, now)
+	applyFirmware(s.Network, fw, f.sim, now, true)
 	return &s, nil
 }
 
@@ -122,6 +130,9 @@ func (f *Fixture) State(ctx context.Context) (*RepoState, error) {
 	st.Apps = append([]AppFile{}, f.repo.Apps...)
 	st.Forwards = append([]AppFile{}, f.repo.Forwards...)
 	st.Policies = append([]AppFile{}, f.repo.Policies...)
+	if f.repo.Devices != nil {
+		st.Devices = append([]AppFile{}, f.repo.Devices...)
+	}
 	st.Proposals = append([]Proposal{}, f.repo.Proposals...)
 	for i := len(f.proposals) - 1; i >= 0; i-- {
 		st.Proposals = append([]Proposal{f.proposals[i].Proposal}, st.Proposals...)
@@ -180,6 +191,9 @@ func (f *Fixture) apply(c FileChange) {
 	}
 	list := &f.repo.Apps
 	name := strings.TrimSuffix(filepath.Base(c.Path), ".yaml")
+	if dp := f.repoInfo.DevicesPath; dp != "" && strings.HasPrefix(c.Path, dp+"/") {
+		list = &f.repo.Devices
+	}
 	if fp := f.repoInfo.ForwardsPath; fp != "" && strings.HasPrefix(c.Path, fp+"/") {
 		switch {
 		case strings.HasPrefix(name, PolicyPrefix):

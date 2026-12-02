@@ -126,6 +126,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		pools   []Pool
 		router  *Router
 		network *LAN
+		records []DNSRecord
 		plans   []unstructured.Unstructured
 		nodeUse map[string][2]int64
 		podUse  map[string]map[string][2]int64
@@ -159,6 +160,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	run("metallb", false, func() (err error) { pools, err = k.pools(ctx); return })
 	run("metrics", false, func() (err error) { nodeUse, podUse, err = k.metrics(ctx); return })
 	run("router", false, func() (err error) { router, err = k.router(ctx); return })
+	run("records", false, func() (err error) { records, err = k.records(ctx); return })
 	run("network", false, func() (err error) { network, err = k.network(ctx); return })
 	run("upgrades", false, func() (err error) { plans, err = k.upgrades(ctx); return })
 	wg.Wait()
@@ -174,6 +176,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		Pools:     pools,
 		Router:    router,
 		Network:   network,
+		Records:   records,
 		Warnings:  warnings,
 	}
 	for _, n := range nodes.Items {

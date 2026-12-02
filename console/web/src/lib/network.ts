@@ -59,6 +59,7 @@ export function deviceKind(d: NetDevice) {
 export function requestLabel(name: string) {
   if (name === 'restart') return 'Restart'
   if (name === 'upgrade') return 'Firmware upgrade'
+  if (name === 'firmware') return 'Firmware update (git)'
   const m = name.match(/^power-cycle-port\.(\d+)$/)
   return m ? `Power cycle port ${m[1]}` : name
 }

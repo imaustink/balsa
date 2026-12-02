@@ -89,6 +89,28 @@ clients, the internet link) when an operator keeps it in the cluster.
   `components.console.actions`: restart a device, upgrade its firmware, power
   cycle a PoE port. Each is an annotation on the device object that the
   operator carries out once; the console gets `patch` on the devices.
+- **console: firmware updates through git.** With
+  `components.console.network.devicesPath` naming the config repo folder the
+  device objects are synced from (`BALSA_NETWORK_DEVICES_PATH`), a device
+  with a firmware upgrade waiting gets an **Update** button (and **Update
+  all**, for several): a pull request setting `spec.firmware.version` to the
+  offered version on its Device document, comments and everything else kept,
+  even in a multi-document file as unifi-export writes them. Once Argo CD
+  syncs it, the operator installs it; the page shows the pull request as
+  staged, then the operator's `Firmware` condition. The console never holds
+  a UniFi credential, and the server refuses any change in that folder other
+  than `spec.firmware` on Device documents. A device that isn't in the
+  folder keeps the direct annotation (**Upgrade now**, with `network`
+  actions). Needs unifi-operator 0.9.0 for `spec.firmware` (the live status
+  and actions need 0.8.0). Off unless set.
+- **console: the way in, on the grid.** Each site's beam goes through its
+  app's Service before the pods. Above the router, the public DNS records
+  the cluster keeps (external-dns's DNSEndpoints): CNAMEs to the A records
+  they point at, and on to the router (the home's address) or the ingress
+  gate (a LAN-only name). A dashed boundary marks the network (VLAN) the
+  nodes are on, and its firewall zone, when the router's firewall is in the
+  cluster. With external-dns on, the console's ClusterRole gains read on
+  `dnsendpoints.externaldns.k8s.io`.
 - **console: power a node from outside, off by default.** With `power` in
   `components.console.actions`, a node's panel offers power on (when it's
   down) and power cycle, by whatever the node has: its switch port's PoE

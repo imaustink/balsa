@@ -67,9 +67,21 @@ type NetDevice struct {
 	Ports      []NetPort   `json:"ports,omitempty"`
 	Clients    []NetClient `json:"clients,omitempty"` // wireless, on an access point
 	Actions    []NetAction `json:"requests,omitempty"`
-	ObservedAt *time.Time  `json:"observedAt,omitempty"`
-	Ready      bool        `json:"ready"`
-	Message    string      `json:"message,omitempty"`
+	// The firmware the device object asks for (spec.firmware), and how the
+	// operator says that goes (its Firmware condition). Nil: unmanaged.
+	Firmware   *NetFirmware `json:"firmware,omitempty"`
+	ObservedAt *time.Time   `json:"observedAt,omitempty"`
+	Ready      bool         `json:"ready"`
+	Message    string       `json:"message,omitempty"`
+}
+
+// NetFirmware is a device's spec.firmware and its Firmware condition.
+type NetFirmware struct {
+	Version string `json:"version"` // a version, or "latest"
+	// The condition: True (up to date), False, or empty (not reported yet).
+	Status  string `json:"status,omitempty"`
+	Reason  string `json:"reason,omitempty"` // UpToDate, Upgrading, NotOffered, ...
+	Message string `json:"message,omitempty"`
 }
 
 type NetPort struct {
@@ -181,6 +193,14 @@ func toNetDevice(u *unstructured.Unstructured) NetDevice {
 	}
 	if !d.Ready {
 		d.Message = condition(o, "Ready")
+	}
+	if v, ok, _ := unstructured.NestedString(o, "spec", "firmware", "version"); ok && v != "" {
+		d.Firmware = &NetFirmware{Version: v}
+		for _, c := range nestedList(o, "status", "conditions") {
+			if s(c, "type") == "Firmware" {
+				d.Firmware.Status, d.Firmware.Reason, d.Firmware.Message = s(c, "status"), s(c, "reason"), s(c, "message")
+			}
+		}
 	}
 	obs, _, _ := unstructured.NestedMap(o, "status", "observed")
 	if obs != nil {

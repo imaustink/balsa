@@ -67,8 +67,8 @@ in four shards.
 | | |
 |---|---|
 | `GET /api/snapshot` | nodes, Applications, pods, services, ingresses, volumes, MetalLB pools, events, usage |
-| `GET /api/repo` | the app files and the console's open pull requests |
-| `POST /api/proposals` | `{title, body, changes: [{path, content} or {path, delete: true}]}`: one commit on a new branch, and a pull request. Only `<appsPath>/<name>.yaml`, the router's `portforward-<name>.yaml` and `firewall-<name>.yaml` (one object each), and Blocky's values file (`rules.go`). Needs the `X-Balsa-Console: 1` header. |
+| `GET /api/repo` | the app files, the router's and devices' files the console edits, and the console's open pull requests |
+| `POST /api/proposals` | `{title, body, changes: [{path, content} or {path, delete: true}]}`: one commit on a new branch, and a pull request. Only `<appsPath>/<name>.yaml`, the router's `portforward-<name>.yaml` and `firewall-<name>.yaml` (one object each), Blocky's values file, and in the devices folder only `spec.firmware` of Device documents (`rules.go`). Needs the `X-Balsa-Console: 1` header. |
 | `GET /api/dns?name=a&name=b` | each name as the LAN's DNS (Blocky) and a public resolver answer it, up to 100 at once (`dns.go`) |
 | `POST /api/nodes/{node}/{action}` | `cordon`, `uncordon`, `drain`, `reboot`, `shutdown`, or `upgrade` (`{"plan": "nodes-os"}`): straight to the cluster, only with `BALSA_ACTIONS=nodes` and for people who may stage changes (`actions.go`). `power-on` and `power-cycle` need `power` (`power.go`). Needs the `X-Balsa-Console: 1` header. The demo and fixture modes pretend (`nodesim.go`). |
 | `POST /api/network/devices/{namespace}/{device}/{action}` | `restart`, `upgrade`, or `power-cycle-port` (`{"port": 5}`): an annotation on the device object, for its operator. Needs `network` in `BALSA_ACTIONS` (`network.go`). |

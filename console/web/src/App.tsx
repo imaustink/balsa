@@ -170,7 +170,7 @@ export default function App() {
         {snap && route.view === 'dns' && <DNS snap={snap} repo={repo} onStaged={refresh} />}
         {snap && route.view === 'firewall' && <Firewall snap={snap} repo={repo} onStaged={refresh} />}
         {snap && route.view === 'network' && (
-          <Network snap={snap} open={route.arg ? decodeURIComponent(route.arg) : undefined}
+          <Network snap={snap} repo={repo} onStaged={refresh} open={route.arg ? decodeURIComponent(route.arg) : undefined}
             onOpen={k => { window.history.replaceState(null, '', k ? `#/network/${encodeURIComponent(k)}` : '#/network'); setRoute(readRoute()) }} />
         )}
         {snap && route.view === 'staged' && <Staged snap={snap} repo={repo} />}

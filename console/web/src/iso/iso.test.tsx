@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUnits, stagedApps } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
@@ -411,6 +411,112 @@ describe('ClusterScene', () => {
     expect(document.querySelector('.tooltip')!.textContent).toContain('NEW · uptime')
     fireEvent.pointerLeave(document.querySelector('.holo-app')!)
     expect(document.querySelector('.tooltip')).toBeNull()
+  })
+
+  it('a Service per Ingress backend, between the sites and the pods; hovering one lights its sites and pods', () => {
+    const p = show()
+    const want = new Set(units.flatMap(u => u.ingresses.filter(i => i.hosts?.length).flatMap(i => (i.backends ?? []).map(b => u.id + '/' + b))))
+    const chips = [...document.querySelectorAll('.svc')]
+    expect(chips.map(c => c.getAttribute('data-svc')).sort()).toEqual([...want].sort())
+    const argo = document.querySelector('[data-svc="argocd/argocd-server"]')!
+    expect(argo.textContent).toBe('argocd-server :443')
+    // named, but not among the cluster's Services: dashed
+    expect(document.querySelector('[data-svc="monitoring/kps-prometheus"]')).toHaveClass('missing')
+    fireEvent.pointerEnter(argo, { clientX: 1, clientY: 1 })
+    expect(argo).toHaveClass('on')
+    expect(document.querySelectorAll('.svc.on')).toHaveLength(1)
+    expect([...document.querySelectorAll('.site.on .site-text')].map(e => e.textContent)).toEqual(['argocd'])
+    expect(document.querySelector('.tooltip')!.textContent).toContain('SERVICE · argocd-server')
+    expect(document.querySelector('.tooltip')!.textContent).toContain('fromargocd.example.com')
+    const lit = new Set([...document.querySelectorAll('.pod.lit')].map(e => e.getAttribute('data-pod')!.split('/')[0]))
+    expect([...lit]).toEqual(['argocd'])
+    fireEvent.click(argo)
+    expect(p.onSelect).toHaveBeenLastCalledWith('argocd')
+    fireEvent.pointerEnter(document.querySelector('[data-svc="monitoring/kps-prometheus"]')!, { clientX: 1, clientY: 1 })
+    expect(document.querySelector('.tooltip')!.textContent).toContain('not found')
+  })
+
+  it('two sites to one Service share its chip', () => {
+    const s = demoSnap()
+    const ing = s.ingresses!.find(i => i.namespace === 'whoami')!
+    s.ingresses!.push({ ...ing, name: 'whoami-2', hosts: ['hello.example.com'] })
+    render(<ClusterScene snap={s} units={buildUnits(s, repo.apps)} staged={[]} focus={null} filter="all" onSelect={vi.fn()} onSelectStaged={vi.fn()} />)
+    expect(document.querySelectorAll('[data-svc="whoami/whoami"]')).toHaveLength(1)
+    fireEvent.pointerEnter(document.querySelector('[data-svc="whoami/whoami"]')!, { clientX: 1, clientY: 1 })
+    expect([...document.querySelectorAll('.site.on .site-text')].map(e => e.textContent).sort()).toEqual(['hello', 'whoami'])
+  })
+
+  it('public DNS: every record, in columns behind the router; a CNAME elsewhere leaves the scene', () => {
+    show()
+    const recs = [...document.querySelectorAll('.rec')]
+    expect(recs.map(r => r.getAttribute('data-record')).sort()).toEqual(snap.records!.map(r => r.name).sort())
+    expect(text()).toContain('PUBLIC DNS')
+    expect(text()).toContain(`${snap.records!.length} records · external-dns`)
+    const rec = (name: string) => document.querySelector(`[data-record="${name}.example.com"]`)!
+    expect(rec('lab')).toHaveClass('wan')
+    expect(rec('argocd')).toHaveClass('cname')
+    expect(rec('vault')).toHaveClass('gate')
+    expect(rec('docs')).toHaveClass('away')
+    expect(rec('docs').textContent).toContain('example.github.io')
+    // the CNAMEs to lab stand in its column, wired to it
+    const col = rec('lab').closest('.rec-col')!
+    expect([...col.querySelectorAll('.rec')].map(r => r.getAttribute('data-record'))).toContain('argocd.example.com')
+    expect(col.querySelectorAll('.rec-wire:not(.head)')).toHaveLength(5)
+    expect(document.querySelectorAll('.rec-col.to-wan, .rec-col.to-gate')).toHaveLength(2)
+  })
+
+  it('hovering a record lights its way in: the records it goes through, the gate, the site, its Service and pods', () => {
+    show()
+    const rec = (name: string) => document.querySelector(`[data-record="${name}.example.com"]`)!
+    fireEvent.pointerEnter(rec('argocd'), { clientX: 1, clientY: 1 })
+    expect([...document.querySelectorAll('.rec.on')].map(r => r.getAttribute('data-record')).sort()).toEqual(['argocd.example.com', 'lab.example.com'])
+    expect(document.querySelectorAll('.rec.dim').length).toBe(snap.records!.length - 2)
+    expect([...document.querySelectorAll('.site.on .site-text')].map(e => e.textContent)).toEqual(['argocd'])
+    expect([...document.querySelectorAll('.svc.on')].map(e => e.getAttribute('data-svc'))).toEqual(['argocd/argocd-server'])
+    const lit = [...document.querySelectorAll('.gate-hit')].filter(g => g.querySelector('.gate.lit')).map(g => g.querySelector('.gate-ip')!.textContent)
+    expect(lit).toEqual(['192.0.2.4']) // in from the internet
+    expect(document.querySelector('.wan-line.lit')).not.toBeNull()
+    expect(document.querySelector('.tooltip')!.textContent).toContain('lab.example.com, then the router')
+    fireEvent.pointerLeave(rec('argocd'))
+    expect(document.querySelectorAll('.rec.on')).toHaveLength(0)
+    // a LAN-only name: to Traefik's LAN gate
+    fireEvent.pointerEnter(rec('vault'), { clientX: 1, clientY: 1 })
+    expect([...document.querySelectorAll('.gate-hit')].filter(g => g.querySelector('.gate.lit')).map(g => g.querySelector('.gate-ip')!.textContent)).toEqual(['192.0.2.200'])
+    expect(document.querySelector('.wan-line.lit')).toBeNull()
+    expect(document.querySelector('.tooltip')!.textContent).toContain('from the LAN only')
+    // the record everything public goes through: every site through it
+    fireEvent.pointerEnter(rec('lab'), { clientX: 1, clientY: 1 })
+    expect([...document.querySelectorAll('.site.on .site-text')].map(e => e.textContent).sort()).toEqual(['argocd', 'grafana', 'pocket-id', 'reader', 'whoami'])
+    // somewhere else: nothing in the cluster lit
+    fireEvent.pointerEnter(rec('docs'), { clientX: 1, clientY: 1 })
+    expect(document.querySelectorAll('.site.on')).toHaveLength(0)
+    expect(document.querySelector('.tooltip')!.textContent).toContain('outside the cluster')
+  })
+
+  it('hovering a site lights its records too; a record not synced is amber', () => {
+    const s = demoSnap()
+    s.records!.find(r => r.name === 'grafana.example.com')!.synced = false
+    render(<ClusterScene snap={s} units={buildUnits(s, repo.apps)} staged={[]} focus={null} filter="all" onSelect={vi.fn()} onSelectStaged={vi.fn()} />)
+    expect([...document.querySelectorAll('.rec.unsynced')].map(r => r.getAttribute('data-record'))).toEqual(['grafana.example.com'])
+    const site = [...document.querySelectorAll('.site')].find(e => e.querySelector('.site-text')!.textContent === 'grafana')!
+    fireEvent.pointerEnter(site, { clientX: 1, clientY: 1 })
+    expect([...document.querySelectorAll('.rec.on')].map(r => r.getAttribute('data-record')).sort()).toEqual(['grafana.example.com', 'lab.example.com'])
+    fireEvent.pointerEnter(document.querySelector('[data-record="grafana.example.com"]')!, { clientX: 1, clientY: 1 })
+    expect(document.querySelector('.tooltip')!.textContent).toContain('not synced yet')
+  })
+
+  it('the network the nodes are on: a boundary with its VLAN and zone; none without a firewall or records', () => {
+    show()
+    const b = document.querySelector('.net-boundary')!
+    expect(b.getAttribute('data-network')).toBe('Servers')
+    expect(b.textContent).toContain('Servers · VLAN 4 · Servers zone')
+    expect(b.textContent).toContain('192.0.2.0/24 · gateway 192.0.2.1: the router')
+    cleanup()
+    const s = demoSnap({ records: undefined })
+    s.router!.firewall = undefined
+    render(<ClusterScene snap={s} units={buildUnits(s, repo.apps)} staged={[]} focus={null} filter="all" onSelect={vi.fn()} onSelectStaged={vi.fn()} />)
+    expect(document.querySelector('.net-boundary')).toBeNull()
+    expect(document.querySelector('.public-dns')).toBeNull()
   })
 
   it('focus lights an app; the filter dims the others', () => {

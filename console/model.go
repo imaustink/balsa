@@ -31,6 +31,9 @@ type Snapshot struct {
 	// Each site (Ingress host), as the console last fetched it. Nil: the
 	// checks are off.
 	Sites []SiteCheck `json:"sites,omitempty"`
+	// Public DNS records the cluster keeps (external-dns's DNSEndpoints).
+	// Nil: none, or no external-dns.
+	Records []DNSRecord `json:"records,omitempty"`
 	// The LAN's switches, access points and gateway, and the internet
 	// link, when an operator keeps them in the cluster. Nil: unknown.
 	Network *LAN `json:"network,omitempty"`
@@ -76,6 +79,10 @@ type Repo struct {
 	// k3s-config's values file, whose nodesOs.run the console bumps to roll
 	// an OS upgrade across the nodes (BALSA_UPGRADES_FILE). Empty: it doesn't.
 	UpgradesFile string `json:"upgradesFile,omitempty"`
+	// A folder of the network's device objects (BALSA_NETWORK_DEVICES_PATH),
+	// where the console stages firmware updates: spec.firmware on Device
+	// documents, nothing else. Empty: it doesn't.
+	DevicesPath string `json:"devicesPath,omitempty"`
 }
 
 type Resource struct {
@@ -399,7 +406,10 @@ type RepoState struct {
 	DNS *AppFile `json:"dns,omitempty"`
 	// k3s-config's values file (Repo.UpgradesFile), the same way.
 	Upgrades *AppFile `json:"upgrades,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	// The YAML files in Repo.DevicesPath (device objects, any number per
+	// file). Nil: not set up.
+	Devices []AppFile `json:"devices,omitempty"`
+	Error   string    `json:"error,omitempty"`
 }
 
 type ProposeRequest struct {
