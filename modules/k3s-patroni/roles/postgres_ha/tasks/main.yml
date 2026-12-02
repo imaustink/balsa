@@ -306,38 +306,8 @@
   register: operator_role_result
   changed_when: "'changed' in operator_role_result.stdout"
 
-# CONNECTION LIMIT per login role (pg_role_connection_limits). Only the
-# primary can write; standbys skip it. SQL goes over stdin, where psql
-# substitutes :'variables'. runuser, not become_user: becoming an
-# unprivileged user needs ACL support for Ansible's temp files.
-- name: Role connection limits (on the primary)
-  when: pg_role_connection_limits | length > 0
-  block:
-    - name: Is this host the Postgres primary?
-      ansible.builtin.command: runuser -u postgres -- psql -XAtc "select pg_is_in_recovery()"
-      register: pg_in_recovery
-      changed_when: false
-      check_mode: false
-
-    - name: Connection limit of each listed role
-      when: pg_in_recovery.stdout == "f"
-      ansible.builtin.command:
-        argv: [runuser, -u, postgres, --, psql, -XAt, -v, ON_ERROR_STOP=1, -v, "role={{ item.key }}", -v, "lim={{ item.value | int }}"]
-        stdin: >-
-          select case
-            when not exists (select from pg_roles where rolname = :'role') then 'missing'
-            when (select rolconnlimit from pg_roles where rolname = :'role') = :lim then 'ok'
-            else 'change' end;
-      loop: "{{ pg_role_connection_limits | dict2items }}"
-      loop_control: { label: "{{ item.key }}" }
-      register: pg_connlimit_state
-      changed_when: false
-      check_mode: false
-
-    - name: Set the connection limits that differ
-      when: item.stdout | default('') == "change"
-      ansible.builtin.command:
-        argv: [runuser, -u, postgres, --, psql, -XAt, -v, ON_ERROR_STOP=1, -v, "role={{ item.item.key }}", -v, "lim={{ item.item.value | int }}"]
-        stdin: "alter role :\"role\" connection limit :lim;"
-      loop: "{{ pg_connlimit_state.results | default([]) }}"
-      loop_control: { label: "{{ item.item.key }}" }
+# CONNECTION LIMIT per login role (pg_role_connection_limits), on the
+# primary. Its own file so db-base.yml can apply it on a schedule while
+# this role stays in check mode.
+- name: Role connection limits
+  ansible.builtin.import_tasks: connection-limits.yml

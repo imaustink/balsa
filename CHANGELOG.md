@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23.1
+
+- **`pg_role_connection_limits` is kept on a schedule.** v0.23.0 set the
+  limits only from `postgres_ha`, which `host_pull` runs in `check` mode, so
+  a changed limit was reported and not fixed. `db-base.yml` (safe to
+  `apply`) now sets them too, through the role's new
+  `tasks/connection-limits.yml`. `datastore.yml` still sets them as before.
+
 ## v0.23.0
 
 The k3s-patroni module looks after the db hosts' OS too, and keeps
