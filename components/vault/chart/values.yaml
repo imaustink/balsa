@@ -20,9 +20,18 @@ podDisruptionBudget:
   enabled: true
   maxUnavailable: 1
 
+# Each Vault server: ~270Mi and ~90m with a small KV store.
 resources:
-  requests: { memory: 128Mi, cpu: 50m }
+  requests: { memory: 320Mi, cpu: 100m }
   limits: { memory: 512Mi, cpu: 500m }
+
+# The bank-vaults containers: the unsealer sidecar in each Vault pod and the
+# configurer. They use ~80Mi and ~1m; the operator's defaults (100m/64Mi
+# requests, 200m CPU limit) reserved too much CPU, too little memory, and
+# throttled the configurer.
+bankVaultsResources:
+  requests: { memory: 96Mi, cpu: 10m }
+  limits: { memory: 192Mi }
 
 # Auto-unseal: the unseal keys and root token are kept in this Secret in the
 # vault namespace. Anyone who can read Secrets there can unseal Vault and read

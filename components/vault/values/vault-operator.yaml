@@ -4,3 +4,9 @@ watchNamespace: vault
 bankVaults:
   image:
     tag: v1.33.2
+
+# The operator uses ~75Mi and under 10m. The chart's 100m CPU limit throttled
+# it (9% of periods); its 100m request reserved ten times what it uses.
+resources:
+  requests: { cpu: 10m, memory: 96Mi }
+  limits: { cpu: null, memory: 256Mi }   # null drops the chart's 100m

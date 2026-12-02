@@ -99,9 +99,12 @@ prometheus:
           resources:
             requests:
               storage: 10Gi
+    # Memory grows with the number of series, most of them from the API
+    # servers and kubelets. 1Gi/2Gi was OOM-killed on a 9-node cluster with
+    # five servers (~300k series, ~2Gi); raise it for bigger clusters.
     resources:
-      requests: { cpu: 200m, memory: 1Gi }
-      limits: { memory: 2Gi }
+      requests: { cpu: 200m, memory: 1536Mi }
+      limits: { memory: 3Gi }
 
 # --- Alertmanager ------------------------------------------------------------
 # https://alertmanager.<domain>: same access as Prometheus.
@@ -120,8 +123,8 @@ alertmanager:
           resources:
             requests:
               storage: 1Gi
-    resources:
-      requests: { cpu: 10m, memory: 32Mi }
+    resources:          # Alertmanager sits at ~48Mi
+      requests: { cpu: 10m, memory: 64Mi }
       limits: { memory: 128Mi }
   # Alerts go nowhere until a receiver is configured. With the ntfy component
   # enabled they go to its homelab-alerts topic (critical as high priority,
@@ -182,9 +185,10 @@ grafana:
     analytics:
       check_for_updates: false
       reporting_enabled: false
+  # ~490Mi with the provisioned dashboards (it peaked at the old 512Mi limit).
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 50m, memory: 576Mi }
+    limits: { memory: 768Mi }
   # Least privilege for an internet-facing pod. The chart's ClusterRole lets
   # Grafana's service account read every Secret in the cluster, because its
   # sidecars can load dashboards and datasources from Secrets too. Ours come
@@ -202,6 +206,9 @@ grafana:
       resource: configmap
     datasources:
       resource: configmap
+    resources:          # each, ~93Mi
+      requests: { cpu: 10m, memory: 112Mi }
+      limits: { memory: 192Mi }
   extraObjects:
     - apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRole
@@ -265,10 +272,15 @@ prometheus-node-exporter:
     requests: { cpu: 10m, memory: 24Mi }
     limits: { memory: 64Mi }
 kube-state-metrics:
-  resources:
-    requests: { cpu: 10m, memory: 64Mi }
+  resources:            # ~80Mi; grows with the number of objects
+    requests: { cpu: 10m, memory: 96Mi }
     limits: { memory: 256Mi }
 prometheusOperator:
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }
+  # The config-reloader sidecar in the Prometheus and Alertmanager pods.
+  prometheusConfigReloader:
+    resources:          # ~20Mi
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 64Mi }

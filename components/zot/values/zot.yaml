@@ -33,10 +33,11 @@ externalSecrets:
 
 mountConfig: true
 
+# ~270Mi (peak 360Mi); ~10m, with bursts during GC and scrub.
 resources:
   requests:
-    cpu: 50m
-    memory: 128Mi
+    cpu: 25m
+    memory: 320Mi
   limits:
     memory: 1Gi
 

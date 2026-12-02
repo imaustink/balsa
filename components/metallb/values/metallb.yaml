@@ -9,8 +9,20 @@
 speaker:
   frr:
     enabled: false
+  resources:            # ~86Mi and ~70m per node (native BGP)
+    requests: { cpu: 75m, memory: 112Mi }
+    limits: { memory: 192Mi }
 
 # Since 0.15 the chart installs FRR-K8s (a separate DaemonSet) as the BGP
 # backend by default. Off, for the same reason.
 frrk8s:
   enabled: false
+
+# Requests and memory limits: without requests these pods are BestEffort
+# (first evicted under memory pressure) and scheduled as if they used nothing.
+# From 7 days of use on a Raspberry Pi cluster. No CPU limits: on small nodes
+# they only throttle.
+controller:
+  resources:            # ~120Mi
+    requests: { cpu: 10m, memory: 144Mi }
+    limits: { memory: 256Mi }

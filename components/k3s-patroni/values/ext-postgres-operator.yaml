@@ -23,6 +23,7 @@ externalSecret:
 # Watch every namespace: apps declare their databases where they run.
 watchNamespace: ""
 
+# The operator sits at 65-75Mi.
 resources:
-  requests: { cpu: 10m, memory: 32Mi }
+  requests: { cpu: 10m, memory: 96Mi }
   limits: { memory: 128Mi }

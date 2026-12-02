@@ -28,6 +28,14 @@ helmChartConfig:
     service:
       spec:
         externalTrafficPolicy: Local
+    # Every site goes through it: requests so it isn't first in line for
+    # eviction. ~160Mi; CPU follows traffic.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 192Mi
+      limits:
+        memory: 384Mi
   # Pin Traefik's LoadBalancer IP (MetalLB), e.g. the address your router
   # forwards 80/443 to. Empty: whatever MetalLB hands out.
   loadBalancerIP: ""

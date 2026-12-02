@@ -28,10 +28,15 @@ persistence:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 
+# ntfy uses ~50Mi and a few millicores. Limits alone made the requests equal
+# them (500m reserved for 5m of use), and the CPU limit throttled 13% of
+# periods.
 resources:
+  requests:
+    memory: "80Mi"
+    cpu: "10m"
   limits:
     memory: "128Mi"
-    cpu: "500m"
 
 service:
   type: ClusterIP

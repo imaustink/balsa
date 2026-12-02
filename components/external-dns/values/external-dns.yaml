@@ -48,3 +48,11 @@ triggerLoopOnEvent: true
 # ---- Logging -----------------------------------------------------------
 logLevel: info
 logFormat: text
+
+# Requests and memory limits: without requests these pods are BestEffort
+# (first evicted under memory pressure) and scheduled as if they used nothing.
+# From 7 days of use on a Raspberry Pi cluster. No CPU limits: on small nodes
+# they only throttle.
+resources:              # ~110Mi
+  requests: { cpu: 10m, memory: 128Mi }
+  limits: { memory: 256Mi }
