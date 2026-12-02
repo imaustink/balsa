@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useDNS, type Answer, type RepoState, type Snapshot } from '../lib/api'
 import {
   applyDNSEdits, blockyAddress, byName, clusterHosts, coveringRecord, diffRecords, fmtLookup, ingressAddress, isPrivate,
@@ -131,7 +131,7 @@ export function DNS({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoState 
               const st = gone ? 'removing' : was === undefined && !current.records.some(x => x.name === r.name) ? 'new' : was !== undefined ? 'changed' : recordState(r, a)
               return (
                 <div key={r.name} className={`dt-row ${gone ? 'gone' : ''} ${st === 'new' || st === 'changed' ? 'edited' : ''}`}>
-                  <span className="mono name">{r.name}{splitMark(a)}</span>
+                  <span className="mono name">{dotBreaks(r.name)}{splitMark(a)}</span>
                   <span className="mono">{was !== undefined && <s className="dim">{was}</s>} {r.value}</span>
                   <span className="mono dim">{fmtLookup(a?.lan)}</span>
                   <span className="mono dim">{fmtLookup(a?.public)}</span>
@@ -166,7 +166,7 @@ export function DNS({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoState 
               const note = splitNote(h, a, ingress, rec)
               return (
                 <div key={h.host} className="dt-row">
-                  <span className="mono name">{h.host}<em>{h.lan ? 'LAN only' : 'public'}{rec ? (rec.name === h.host ? ' · local record' : ` · under ${rec.name}`) : ''}</em></span>
+                  <span className="mono name">{dotBreaks(h.host)}<em>{h.lan ? 'LAN only' : 'public'}{rec ? (rec.name === h.host ? ' · local record' : ` · under ${rec.name}`) : ''}</em></span>
                   <span className="mono">{fmtLookup(a?.lan)}{rec && edits.has(`r:${rec.name}`) && rec.addrs.join() !== (a?.lan.addrs ?? []).join() && <em className="holo-text"> → {rec.value}</em>}</span>
                   <span className={`mono ${a?.public?.addrs?.some(isPrivate) ? 'warn-text' : 'dim'}`}>{fmtLookup(a?.public)}</span>
                   <span className="dt-act">
@@ -320,4 +320,10 @@ function ForwardForm({ init, onCancel, onSave }: {
       </div>
     </div>
   )
+}
+
+/** A hostname that wraps after its dots, not in the middle of a label. */
+function dotBreaks(name: string) {
+  const parts = name.split('.')
+  return parts.map((p, i) => <Fragment key={i}>{p}{i < parts.length - 1 && <>.<wbr /></>}</Fragment>)
 }

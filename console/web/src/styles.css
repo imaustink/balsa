@@ -914,14 +914,17 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .dns-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .dns-records { grid-row: span 2; }
 .dns-form { margin: 12px 0 16px; padding: 12px; border: 1px solid rgba(169, 155, 245, .3); border-radius: 10px; background: var(--bg-deep); display: flex; flex-direction: column; gap: 10px; }
-.dns-table { display: flex; flex-direction: column; margin-top: 10px; }
-.dt-head, .dt-row { display: grid; grid-template-columns: minmax(190px, 1.5fr) minmax(110px, 1fr) minmax(100px, 1fr) minmax(100px, 1fr) auto; gap: 10px; align-items: center; }
-.split .dt-head, .split .dt-row { grid-template-columns: minmax(190px, 1.7fr) minmax(96px, .8fr) minmax(96px, .8fr) auto; }
-.cond .dt-row { grid-template-columns: minmax(150px, 1.2fr) minmax(120px, 1fr) auto; }
+/* One grid for the whole table, rows on its subgrid: every row's columns
+   line up, however wide its actions are. */
+.dns-table { display: grid; grid-template-columns: minmax(140px, 1.5fr) minmax(110px, 1fr) minmax(100px, 1fr) minmax(100px, 1fr) auto; column-gap: 10px; margin-top: 10px; }
+.dns-table.split { grid-template-columns: minmax(150px, 1.6fr) minmax(96px, .8fr) minmax(96px, .8fr) auto; }
+.dns-table.cond { grid-template-columns: minmax(140px, 1.2fr) minmax(120px, 1fr) auto; }
+.dns-table > * { grid-column: 1 / -1; }
+.dt-head, .dt-row { display: grid; grid-template-columns: subgrid; align-items: center; }
 .dt-head { font-size: 12px; color: var(--dim); padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .dt-row { padding: 7px 0; border-bottom: 1px solid var(--line); min-height: 38px; }
 .dt-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dt-row .name { color: var(--text); overflow-wrap: break-word; word-break: break-word; white-space: normal; }
+.dt-row .name { color: var(--text); overflow-wrap: anywhere; white-space: normal; }
 .dt-row .name em { display: block; font-style: normal; font-size: 12px; color: var(--dim); }
 .dt-row .name em.holo-text { display: inline-block; margin-left: 6px; white-space: nowrap; }
 .dt-row.edited { background: rgba(169, 155, 245, .05); box-shadow: inset 2px 0 0 var(--holo); padding-left: 8px; }
@@ -929,6 +932,8 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .dt-row.gone .name { text-decoration: line-through; }
 .dt-row s { margin-right: 4px; }
 .dt-act { display: flex; gap: 4px; align-items: center; justify-content: flex-end; white-space: nowrap; }
+/* Never cut off: the badge and the link wrap, right-aligned, instead. */
+.dt-row > .dt-act { overflow: visible; flex-wrap: wrap; row-gap: 4px; }
 .dt-act .icon-btn { width: 28px; height: 28px; }
 
 .zones { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -974,10 +979,10 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 }
 @media (max-width: 760px) {
   .dt-head { display: none; }
-  .dt-row, .split .dt-row, .cond .dt-row { grid-template-columns: 1fr auto; row-gap: 2px; }
+  .dns-table { display: flex; flex-direction: column; }
+  .dt-row, .split .dt-row, .cond .dt-row { grid-template-columns: 1fr; row-gap: 4px; }
   .dt-row > span:nth-child(3):not(.dt-act), .dt-row > span:nth-child(4):not(.dt-act) { display: none; }
-  .dt-row > span:nth-child(2) { grid-column: 1; }
-  .dt-row > .dt-act { grid-column: 2; grid-row: 1 / span 2; }
+  .dt-row > .dt-act { justify-content: flex-start; flex-wrap: wrap; }
   .fw-form-grid { grid-template-columns: 1fr; }
 }
 
