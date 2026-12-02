@@ -26,7 +26,7 @@ describe('NodePanel: power', () => {
     show(snap(), 'pi-01')
     expect(screen.getByRole('heading', { name: 'Power from outside the node' })).toBeInTheDocument()
     expect(screen.getByText(/^Rack switch port 1, [\d.]+ W$/)).toBeInTheDocument()
-    expect(screen.getByText(/^dc:a6:32:/)).toBeInTheDocument()
+    expect(screen.getByText(/^00:00:5e:00:53:/)).toBeInTheDocument()
   })
 
   it('power cycles a PoE node after asking, saying it isn’t drained', async () => {

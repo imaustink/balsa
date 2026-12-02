@@ -535,7 +535,7 @@ components:
     power:
       nodes:
         nuc-1:
-          mac: aa:bb:cc:dd:ee:ff          # if the network doesn't show it
+          mac: 00:00:5e:00:53:ff          # if the network doesn't show it
           cycle:                          # a Shelly plug: off, back on after 5s
             url: http://plug-nuc-1.lan/rpc/Switch.Set?id=0&on=false&toggle_after=5
             method: GET

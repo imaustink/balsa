@@ -25,7 +25,7 @@ var gvrDevice = schema.GroupVersionResource{Group: "unifi.example.com", Version:
 
 func testSwitch(annotations map[string]any, requests ...any) *unstructured.Unstructured {
 	u := obj("unifi.example.com/v1alpha1", "Device", "unifi", "rack", map[string]any{
-		"spec": map[string]any{"mac": "f4:e2:c6:00:00:02", "name": "Rack switch"},
+		"spec": map[string]any{"mac": "00:00:5e:00:53:02", "name": "Rack switch"},
 		"status": map[string]any{
 			"conditions": []any{map[string]any{"type": "Ready", "status": "True"}},
 			"actions":    requests,
@@ -35,10 +35,10 @@ func testSwitch(annotations map[string]any, requests ...any) *unstructured.Unstr
 				"observedAt": "2026-12-02T10:00:00Z",
 				"ports": []any{
 					map[string]any{"idx": int64(2), "name": "nuc", "up": true, "speed": int64(1000),
-						"clients": []any{map[string]any{"mac": "aa:aa:aa:aa:aa:02", "ip": "192.0.2.12", "name": "nuc"}}},
+						"clients": []any{map[string]any{"mac": "00:00:5e:00:53:a2", "ip": "192.0.2.12", "name": "nuc"}}},
 					map[string]any{"idx": int64(1), "name": "pi", "up": true, "speed": int64(1000),
 						"poe":     map[string]any{"capable": true, "mode": "auto", "powerW": "5.10"},
-						"clients": []any{map[string]any{"mac": "aa:aa:aa:aa:aa:01", "ip": "192.0.2.11", "name": "pi"}}},
+						"clients": []any{map[string]any{"mac": "00:00:5e:00:53:a1", "ip": "192.0.2.11", "name": "pi"}}},
 					map[string]any{"idx": int64(3), "name": "off", "poe": map[string]any{"capable": true, "mode": "off"}},
 					map[string]any{"idx": int64(4), "name": "no poe", "poe": map[string]any{"capable": false}},
 				},
@@ -53,10 +53,10 @@ func testSwitch(annotations map[string]any, requests ...any) *unstructured.Unstr
 
 func testAP() *unstructured.Unstructured {
 	return obj("unifi.example.com/v1alpha1", "Device", "unifi", "ap", map[string]any{
-		"spec": map[string]any{"mac": "f4:e2:c6:00:00:03"},
+		"spec": map[string]any{"mac": "00:00:5e:00:53:03"},
 		"status": map[string]any{"observed": map[string]any{
 			"state": "Connected", "type": "uap",
-			"clients": []any{map[string]any{"mac": "bb:bb:bb:bb:bb:01", "ip": "192.0.2.13", "essid": "home", "signal": int64(-52), "rxBytes": int64(10), "txBytes": int64(20)}},
+			"clients": []any{map[string]any{"mac": "00:00:5e:00:53:b1", "ip": "192.0.2.13", "essid": "home", "signal": int64(-52), "rxBytes": int64(10), "txBytes": int64(20)}},
 		}},
 	})
 }
@@ -127,11 +127,11 @@ func TestApplyPower(t *testing.T) {
 	lan, _ := k.network(context.Background())
 	s := &Snapshot{Network: lan, Nodes: []Node{
 		{Name: "pi", IP: "192.0.2.11"}, {Name: "nuc", IP: "192.0.2.12"}, {Name: "wifi", IP: "192.0.2.13"},
-		{Name: "far", IP: "10.0.0.9"}, {Name: "plug", IP: "10.0.0.10"}, {Name: "skip", IP: "10.0.0.99"},
+		{Name: "far", IP: "198.51.100.9"}, {Name: "plug", IP: "198.51.100.10"}, {Name: "skip", IP: "198.51.100.99"},
 	}}
 	cfg, err := parsePowerConfig(`{"nodes": {
 		"plug": {"on": {"url": "http://plug/on"}, "off": {"url": "http://plug/off"}},
-		"far":  {"poe": {"device": "rack", "port": 3}, "mac": "AA-BB-CC-DD-EE-FF"},
+		"far":  {"poe": {"device": "rack", "port": 3}, "mac": "00-00-5E-00-53-FF"},
 		"skip": {"none": true}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -149,10 +149,10 @@ func TestApplyPower(t *testing.T) {
 		return fmt.Sprintf("poe=%s mac=%s outlet=%v can=%v", poe, pw.MAC, pw.Outlet, pw.Can)
 	}
 	for i, want := range []string{
-		"poe=unifi/rack:1 mac=aa:aa:aa:aa:aa:01 outlet=[] can=[power-cycle power-on]",
-		"poe= mac=aa:aa:aa:aa:aa:02 outlet=[] can=[power-on]",
-		"poe= mac=bb:bb:bb:bb:bb:01 outlet=[] can=[power-on]",
-		"poe=unifi/rack:3 mac=aa:bb:cc:dd:ee:ff outlet=[] can=[power-cycle power-on]",
+		"poe=unifi/rack:1 mac=00:00:5e:00:53:a1 outlet=[] can=[power-cycle power-on]",
+		"poe= mac=00:00:5e:00:53:a2 outlet=[] can=[power-on]",
+		"poe= mac=00:00:5e:00:53:b1 outlet=[] can=[power-on]",
+		"poe=unifi/rack:3 mac=00:00:5e:00:53:ff outlet=[] can=[power-cycle power-on]",
 		"poe= mac= outlet=[off on] can=[power-cycle power-on]",
 		"nil",
 	} {
@@ -166,12 +166,12 @@ func TestApplyPower(t *testing.T) {
 	// No image to send Wake-on-LAN from, or turned off: no power-on by it.
 	s.Nodes[1].Power = nil
 	applyPower(s, &PowerConfig{}, false)
-	if got := p(1); got != "poe= mac=aa:aa:aa:aa:aa:02 outlet=[] can=[]" {
+	if got := p(1); got != "poe= mac=00:00:5e:00:53:a2 outlet=[] can=[]" {
 		t.Errorf("no wol: %s", got)
 	}
 	off := false
 	applyPower(s, &PowerConfig{WoL: &off}, true)
-	if got := p(1); got != "poe= mac=aa:aa:aa:aa:aa:02 outlet=[] can=[]" {
+	if got := p(1); got != "poe= mac=00:00:5e:00:53:a2 outlet=[] can=[]" {
 		t.Errorf("wol off: %s", got)
 	}
 	// Without a network, only what's configured.
@@ -262,7 +262,7 @@ func TestPowerActions(t *testing.T) {
 	t.Setenv("PLUG_TOKEN", "s3cret")
 	nodes := []runtime.Object{
 		readyNode("pi", "192.0.2.11", true), readyNode("nuc", "192.0.2.12", false),
-		readyNode("plug", "10.0.0.10", true), readyNode("bare", "10.0.0.11", false), readyNode("helper", "10.0.0.12", true),
+		readyNode("plug", "198.51.100.10", true), readyNode("bare", "198.51.100.11", false), readyNode("helper", "198.51.100.12", true),
 	}
 	k, cs, dyn := netKube(nodes, testSwitch(nil))
 	var err error
@@ -291,7 +291,7 @@ func TestPowerActions(t *testing.T) {
 	}
 
 	// Wake-on-LAN: a Job on another node that's up.
-	if msg, err := act("nuc", "power-on"); err != nil || !strings.Contains(msg, "aa:aa:aa:aa:aa:02") {
+	if msg, err := act("nuc", "power-on"); err != nil || !strings.Contains(msg, "00:00:5e:00:53:a2") {
 		t.Fatalf("wol: %q %v", msg, err)
 	}
 	jobs, _ := cs.BatchV1().Jobs("kube-system").List(ctx, metav1.ListOptions{})
@@ -300,7 +300,7 @@ func TestPowerActions(t *testing.T) {
 	}
 	j := jobs.Items[0].Spec.Template.Spec
 	if j.NodeName == "nuc" || j.NodeName == "bare" || !j.HostNetwork || j.Containers[0].Image != "ghcr.io/example/console:1" ||
-		strings.Join(j.Containers[0].Command, " ") != "/console wol aa:aa:aa:aa:aa:02" || *j.SecurityContext.RunAsNonRoot != true {
+		strings.Join(j.Containers[0].Command, " ") != "/console wol 00:00:5e:00:53:a2" || *j.SecurityContext.RunAsNonRoot != true {
 		t.Errorf("wol job: %+v", j)
 	}
 	if _, err := act("nuc", "power-cycle"); err == nil || !strings.Contains(err.Error(), "can't power cycle") {
@@ -314,7 +314,7 @@ func TestPowerActions(t *testing.T) {
 	if strings.Join(calls, "|") != "POST /cycle Bearer s3cret" {
 		t.Errorf("outlet calls: %v", calls)
 	}
-	cs.CoreV1().Nodes().UpdateStatus(ctx, readyNode("plug", "10.0.0.10", false), metav1.UpdateOptions{})
+	cs.CoreV1().Nodes().UpdateStatus(ctx, readyNode("plug", "198.51.100.10", false), metav1.UpdateOptions{})
 	if _, err := act("plug", "power-on"); err == nil || !strings.Contains(err.Error(), "500") {
 		t.Errorf("a broken outlet: %v", err)
 	}
@@ -341,7 +341,7 @@ func TestPowerOffOn(t *testing.T) {
 	var calls []string
 	plug := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls = append(calls, r.URL.Path) }))
 	defer plug.Close()
-	k, _, _ := netKube([]runtime.Object{readyNode("p", "10.0.0.1", true)})
+	k, _, _ := netKube([]runtime.Object{readyNode("p", "198.51.100.1", true)})
 	k.power, _ = parsePowerConfig(fmt.Sprintf(`{"nodes": {"p": {"on": {"url": "%s/on"}, "off": {"url": "%s/off"}}}}`, plug.URL, plug.URL))
 	if msg, err := k.NodeAction(context.Background(), NodeAction{Node: "p", Action: "power-cycle"}); err != nil || !strings.Contains(msg, "off and on") {
 		t.Fatalf("%q %v", msg, err)
@@ -352,16 +352,16 @@ func TestPowerOffOn(t *testing.T) {
 }
 
 func TestWoLJobNameAndPacket(t *testing.T) {
-	j := wolJob("kube-system", "img", "a", strings.Repeat("n", 60), "aa:bb:cc:dd:ee:ff", time.Unix(1700000000, 0))
+	j := wolJob("kube-system", "img", "a", strings.Repeat("n", 60), "00:00:5e:00:53:ff", time.Unix(1700000000, 0))
 	if len(j.Name) > 63 || j.Name != "balsa-wol-1700000000" {
 		t.Errorf("name: %s", j.Name)
 	}
 	var _ *batchv1.Job = j
-	p, err := magicPacket("aa:bb:cc:dd:ee:ff")
-	if err != nil || len(p) != 102 || !bytes.Equal(p[:6], bytes.Repeat([]byte{0xff}, 6)) || !bytes.Equal(p[96:], []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}) {
+	p, err := magicPacket("00:00:5e:00:53:ff")
+	if err != nil || len(p) != 102 || !bytes.Equal(p[:6], bytes.Repeat([]byte{0xff}, 6)) || !bytes.Equal(p[96:], []byte{0x00, 0x00, 0x5e, 0x00, 0x53, 0xff}) {
 		t.Errorf("packet: %x %v", p, err)
 	}
-	if _, err := magicPacket("aa:bb:cc:dd:ee:ff:00:11"); err == nil {
+	if _, err := magicPacket("00:00:5e:00:53:ff:00:11"); err == nil { // check-public: ok (an EUI-64)
 		t.Error("an EUI-64: no error")
 	}
 	if err := wakeOnLAN(nil); err == nil {

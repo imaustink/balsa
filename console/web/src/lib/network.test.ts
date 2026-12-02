@@ -4,7 +4,7 @@ import {
   deviceKind, deviceTone, fmtBps, fmtRate, fmtSpeed, fmtUptime, powerCycleBy, powerOnBy, powerWays, requestLabel, siteLine, siteTone, waiting,
 } from './network'
 
-const dev = (o: Partial<NetDevice> = {}): NetDevice => ({ id: 'd', name: 'd', mac: 'aa:bb:cc:dd:ee:ff', ready: true, ...o })
+const dev = (o: Partial<NetDevice> = {}): NetDevice => ({ id: 'd', name: 'd', mac: '00:00:5e:00:53:ff', ready: true, ...o })
 const node = (power: Node['power']): Node => ({
   name: 'n', roles: null, ready: true, unschedulable: false, arch: 'arm64', os: '', kernel: '', kubelet: '', ip: '',
   cpu: { capacity: 1, used: 0 }, memory: { capacity: 1, used: 0 }, podCapacity: 1, created: '', power,
@@ -55,10 +55,10 @@ describe('network', () => {
   })
 
   it('how a node is powered', () => {
-    const poe = node({ poe: { device: 'unifi/sw', name: 'Rack switch', port: 3, powerW: '5.1' }, mac: 'dc:a6:32:00:00:01', can: ['power-cycle', 'power-on'], onBy: 'wol', cycleBy: 'poe' })
-    expect(powerWays(poe)).toEqual([['PoE', 'Rack switch port 3, 5.1 W'], ['MAC', 'dc:a6:32:00:00:01']])
+    const poe = node({ poe: { device: 'unifi/sw', name: 'Rack switch', port: 3, powerW: '5.1' }, mac: '00:00:5e:00:53:01', can: ['power-cycle', 'power-on'], onBy: 'wol', cycleBy: 'poe' })
+    expect(powerWays(poe)).toEqual([['PoE', 'Rack switch port 3, 5.1 W'], ['MAC', '00:00:5e:00:53:01']])
     expect(powerCycleBy(poe)).toBe('cycles PoE on Rack switch port 3')
-    expect(powerOnBy(poe)).toMatch(/Wake-on-LAN to dc:a6:32:00:00:01/)
+    expect(powerOnBy(poe)).toMatch(/Wake-on-LAN to 00:00:5e:00:53:01/)
     const plug = node({ outlet: ['off', 'on'], onBy: 'outlet', cycleBy: 'outlet-off-on' })
     expect(powerCycleBy(plug)).toBe('switches its outlet off and on')
     expect(powerOnBy(plug)).toBe('switches its outlet on')

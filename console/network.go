@@ -319,7 +319,7 @@ type NodePoE struct {
 // port, or with a MAC address, needs nothing here.
 //
 //	{"nodes": {"pi-3": {"poe": {"device": "unifi/usw-lite-8", "port": 5}},
-//	           "nuc-1": {"mac": "aa:bb:cc:dd:ee:ff",
+//	           "nuc-1": {"mac": "00:00:5e:00:53:ff",
 //	                     "cycle": {"url": "http://plug-nuc-1.lan/rpc/Switch.Set?id=0&on=false&toggle_after=5", "method": "GET"}}},
 //	 "wol": true}
 //

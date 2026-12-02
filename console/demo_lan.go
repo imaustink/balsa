@@ -17,7 +17,7 @@ func demoLAN(now time.Time) *LAN {
 	up := func(days float64) int64 { return int64(days * 86400) }
 	at := now.UTC().Add(-20 * time.Second)
 	sw := NetDevice{
-		ID: "switch-rack", Namespace: "unifi", Name: "Rack switch", MAC: "f4:e2:c6:00:00:02",
+		ID: "switch-rack", Namespace: "unifi", Name: "Rack switch", MAC: "00:00:5e:00:53:02",
 		Model: "USW Pro 8 PoE", Type: "usw", State: "Connected", Version: "7.1.26.15869", IP: "192.0.2.2",
 		Upgradable: true, UpgradeTo: "7.2.123.16565", Uptime: up(41.2), Ready: true, ObservedAt: &at,
 	}
@@ -36,22 +36,22 @@ func demoLAN(now time.Time) *LAN {
 	sw.Ports = append(sw.Ports,
 		NetPort{Idx: 6, Name: "Port 6", PoE: &PoE{Mode: "auto"}},
 		NetPort{Idx: 7, Name: "Access point", Up: true, Speed: 1000, PoE: &PoE{Mode: "auto", PowerW: "6.40"},
-			Clients: []NetClient{{MAC: "f4:e2:c6:00:00:03", IP: "192.0.2.3", Name: "Hallway AP"}}},
+			Clients: []NetClient{{MAC: "00:00:5e:00:53:03", IP: "192.0.2.3", Name: "Hallway AP"}}},
 		NetPort{Idx: 8, Name: "Uplink", Up: true, Speed: 10000,
-			Clients: []NetClient{{MAC: "f4:e2:c6:00:00:01", IP: "192.0.2.1", Name: "Gateway"}}},
+			Clients: []NetClient{{MAC: "00:00:5e:00:53:01", IP: "192.0.2.1", Name: "Gateway"}}},
 	)
 	gw := NetDevice{
-		ID: "gateway", Namespace: "unifi", Name: "Gateway", MAC: "f4:e2:c6:00:00:01",
+		ID: "gateway", Namespace: "unifi", Name: "Gateway", MAC: "00:00:5e:00:53:01",
 		Model: "Dream Machine Pro", Type: "udm", State: "Connected", Version: "4.3.6", IP: "192.0.2.1",
 		Uptime: up(63.9), Ready: true, ObservedAt: &at,
 		Ports: []NetPort{
 			{Idx: 1, Name: "Rack switch", Up: true, Speed: 10000, Clients: []NetClient{{MAC: sw.MAC, IP: sw.IP, Name: sw.Name}}},
-			{Idx: 2, Name: "Desk", Up: true, Speed: 1000, Clients: []NetClient{{MAC: "3c:22:fb:00:10:01", IP: "192.0.2.50", Name: "workstation"}}},
+			{Idx: 2, Name: "Desk", Up: true, Speed: 1000, Clients: []NetClient{{MAC: "00:00:5e:00:53:50", IP: "192.0.2.50", Name: "workstation"}}},
 			{Idx: 9, Name: "WAN", Up: true, Speed: 1000},
 		},
 	}
 	ap := NetDevice{
-		ID: "ap-hallway", Namespace: "unifi", Name: "Hallway AP", MAC: "f4:e2:c6:00:00:03",
+		ID: "ap-hallway", Namespace: "unifi", Name: "Hallway AP", MAC: "00:00:5e:00:53:03",
 		Model: "U6 Lite", Type: "uap", State: "Connected", Version: "6.6.77.15402", IP: "192.0.2.3",
 		Uptime: up(12.4), Ready: true, ObservedAt: &at,
 	}
@@ -78,7 +78,7 @@ func demoLAN(now time.Time) *LAN {
 
 func demoMAC(name string) string {
 	h := hash(name)
-	return fmt.Sprintf("dc:a6:32:%02x:%02x:%02x", byte(h>>16), byte(h>>8), byte(h))
+	return fmt.Sprintf("00:00:5e:00:53:%02x", byte(h))
 }
 
 // demoSites: every site answers, but one is slow and one is down.

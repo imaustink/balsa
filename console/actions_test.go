@@ -95,11 +95,11 @@ func TestKuredURLs(t *testing.T) {
 	pods := []corev1.Pod{
 		{ObjectMeta: metav1.ObjectMeta{Name: "k1", Labels: map[string]string{"app.kubernetes.io/name": "kured"}},
 			Spec:   corev1.PodSpec{Containers: []corev1.Container{{Ports: []corev1.ContainerPort{{Name: "metrics", ContainerPort: 9000}}}}},
-			Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.0.0.5"}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "198.51.100.5"}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "k2", Labels: map[string]string{"app.kubernetes.io/name": "kured"}},
 			Status: corev1.PodStatus{Phase: corev1.PodPending}},
 	}
-	if got := kuredURLs(pods); len(got) != 1 || got[0] != "http://10.0.0.5:9000/metrics" {
+	if got := kuredURLs(pods); len(got) != 1 || got[0] != "http://198.51.100.5:9000/metrics" {
 		t.Fatalf("%v", got)
 	}
 	t.Setenv("BALSA_KURED_METRICS", "http://a/metrics, http://b/metrics")
