@@ -40,10 +40,11 @@ persistence:
   # Prune=false,Delete=false: Argo CD never deletes the database volume.
   protect: true
 
+# Pocket ID uses ~55Mi and under 10m.
 resources:
   requests:
-    cpu: 100m
-    memory: 128Mi
+    cpu: 10m
+    memory: 80Mi
   limits:
     cpu: "1"
     memory: 512Mi

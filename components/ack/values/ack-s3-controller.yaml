@@ -22,9 +22,10 @@ watchNamespace: ""
 log:
   level: info
 
+# Each controller uses ~20Mi and under 10m.
 resources:
   requests:
-    cpu: 50m
+    cpu: 10m
     memory: 64Mi
   limits:
     cpu: 200m

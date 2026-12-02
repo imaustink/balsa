@@ -72,6 +72,8 @@ spec:
   resources:
     vault:
       {{- toYaml .Values.resources | nindent 6 }}
+    bankVaults:
+      {{- toYaml .Values.bankVaultsResources | nindent 6 }}
 
   unsealConfig:
     options:

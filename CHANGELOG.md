@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.23.2
+
+Resource defaults that didn't match what the software uses, measured on a
+Raspberry Pi cluster over 7 days. Requests now cover typical use; memory
+limits are unchanged unless noted.
+
+- **Memory requests raised to cover real use:** kured 32 -> 80Mi (uses
+  50-55Mi), kube-vip 32 -> 80Mi (~64Mi), ext-postgres-operator 32 -> 96Mi
+  (65-75Mi), Alertmanager 32 -> 64Mi (~48Mi).
+- **ntfy:** requests 10m/80Mi, memory limit 128Mi, no CPU limit. It set only
+  limits, so the requests equalled them: 500m reserved for ~5m of use, and
+  the CPU limit throttled 13% of periods.
+- **Vault: new `bankVaultsResources`** for the Bank-Vaults unsealer sidecar
+  and configurer (requests 10m/96Mi, memory limit 192Mi, no CPU limit). They
+  ran with the operator's defaults (100m/64Mi, 200m CPU limit): too much CPU,
+  too little memory, and the configurer throttled 26% of periods.
+- **vault-operator:** requests 10m/96Mi, memory limit 256Mi, no CPU limit
+  (the chart's 100m limit throttled it 9% of periods).
+- **CPU requests lowered** where use is under 10m: pocket-id 100m -> 10m
+  (memory 128 -> 80Mi), ACK controllers 50m -> 10m.
+
 ## v0.23.1
 
 - **`pg_role_connection_limits` is kept on a schedule.** v0.23.0 set the

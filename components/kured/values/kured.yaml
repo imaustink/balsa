@@ -49,7 +49,7 @@ configuration:
 metrics:
   create: true
 
+# kured sits at 50-55Mi on a Raspberry Pi (64Mi limit was too close).
 resources:
-  requests: { cpu: 10m, memory: 32Mi }
-  # 64Mi was too close: kured sits at 50-55Mi on a Raspberry Pi.
+  requests: { cpu: 10m, memory: 80Mi }
   limits: { memory: 128Mi }
