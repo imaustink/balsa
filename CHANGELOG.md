@@ -104,10 +104,11 @@ clients, the internet link) when an operator keeps it in the cluster.
   actions). Needs unifi-operator 0.9.0 for `spec.firmware` (the live status
   and actions need 0.8.0). Off unless set.
 - **console: the way in, on the grid.** Each site's beam goes through its
-  app's Service before the pods. Above the router, the public DNS records
-  the cluster keeps (external-dns's DNSEndpoints): CNAMEs to the A records
-  they point at, and on to the router (the home's address) or the ingress
-  gate (a LAN-only name). A dashed boundary marks the network (VLAN) the
+  app's Service before the pods. The DNS records the cluster keeps
+  (external-dns's DNSEndpoints), where they lead: those the internet uses
+  above the router, CNAMEs wired to the A records they point at; those for
+  a LAN address on their ingress gate, inside the network, marked LAN
+  only. A dashed boundary marks the network (VLAN) the
   nodes are on, and its firewall zone, when the router's firewall is in the
   cluster. With external-dns on, the console's ClusterRole gains read on
   `dnsendpoints.externaldns.k8s.io`.

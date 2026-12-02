@@ -2,12 +2,13 @@ import type { ReactNode } from 'react'
 import type { Rec } from '../lib/records'
 import { P, T } from './iso'
 
-// Public DNS: the records the cluster keeps, behind the router, each column
-// a signpost on a pad. A column is a record and every CNAME that ends at it
-// (the CNAMEs stacked above it, wired to what they name), or several
-// records that go to the same place. Its pad links down to where they go:
-// the internet (the router's address), a gate (a LoadBalancer's), or, for
-// a name somewhere else, nowhere in the scene: an arrow leaves it.
+// DNS: the records the cluster keeps, each column a signpost. A column is a
+// record and every CNAME that ends at it (the CNAMEs stacked above it, wired
+// to what they name), or several records that go to the same place. Where
+// it stands says who can use it: records the internet reaches the router by
+// (and names somewhere else) stand behind the router, on pads linked down to
+// the internet; records for a LoadBalancer's LAN address stand on that gate,
+// inside the network, since only the LAN can follow them.
 
 // Unscaled pixels; drawn at the sites' scale.
 export const REC_H = 13, REC_GAP = 4, REC_STEM = 12, REC_SPINE = 9, REC_COL_GAP = 18
@@ -70,19 +71,25 @@ export function columnOffsets(cols: RecColumn[], centerOn = -1): number[] {
   return out.map(v => v - mid)
 }
 
-/** The height of a column, unscaled: stem and chips. */
-export const columnH = (c: RecColumn) => REC_STEM + c.recs.length * (REC_H + REC_GAP)
+/** The height of a column, unscaled: stem (or lift) and chips. */
+export const columnH = (c: RecColumn, lift = REC_STEM) => lift + c.recs.length * (REC_H + REC_GAP)
 
 /** One column: its pad, its stem, and its chips, bottom up, the CNAMEs
  *  wired down their left side to what they name. */
-export function RecordColumnView({ c, at, scale, domain, lit, dimmed, onHover, onLeave, onClick }: {
-  c: RecColumn; at: [number, number]; scale: number; domain?: string
+export function RecordColumnView({ c, at, lift, title, scale, domain, lit, dimmed, onHover, onLeave, onClick }: {
+  c: RecColumn; at: [number, number] | [number, number, number]; scale: number; domain?: string
+  /** Standing on something (a gate): its chips start this far (unscaled
+   *  px) above `at`, with no pad or stem. */
+  lift?: number
+  /** A heading over the top chip, and a line under it. */
+  title?: [string, string]
   lit: (x: Rec) => boolean; dimmed: (x: Rec) => boolean
   onHover: (e: React.PointerEvent, x: Rec) => void; onLeave: () => void; onClick: (x: Rec) => void
 }) {
-  const [px, py] = P(at[0], at[1], 0)
+  const [px, py] = P(at[0], at[1], at[2] ?? 0)
   const left = -c.w / 2 + REC_SPINE
-  const rowY = (i: number) => -REC_STEM - i * (REC_H + REC_GAP) // a chip's bottom
+  const base = lift ?? REC_STEM
+  const rowY = (i: number) => -base - i * (REC_H + REC_GAP) // a chip's bottom
   const row = new Map(c.recs.map((x, i) => [x.r.name, i]))
   const rx = 0.3 * T * Math.SQRT2 * Math.cos(Math.PI / 6), ry = 0.3 * T * Math.SQRT2 * 0.5
   const wires: ReactNode[] = []
@@ -96,11 +103,21 @@ export function RecordColumnView({ c, at, scale, domain, lit, dimmed, onHover, o
     wires.push(<path key={x.key + '>'} d={`M${left - 4},${y1 - 2} L${left - 1},${y1} L${left - 4},${y1 + 2}`} className={`rec-wire head${on ? ' on' : ''}${dimmed(x) ? ' dim' : ''}`} />)
   })
   const any = c.recs.some(lit)
+  // The title, left of the chips, level with the top one; outside the
+  // scaled group, so it reads like the scene's other labels.
+  const tx = px + (left - 10) * scale, ty = py + (rowY(c.recs.length - 1) - REC_H) * scale
   return (
     <g className={`rec-col to-${c.to.kind}`}>
-      <ellipse cx={px} cy={py} rx={rx} ry={ry} className={`rec-pad${any ? ' on' : ''}`} />
+      {title && (
+        <g className="label-stack rec-title">
+          <text x={tx} y={ty + 8} textAnchor="end" className="zone-label">{title[0]}</text>
+          <text x={tx} y={ty + 21} textAnchor="end" className="lb-sub start">{title[1]}</text>
+        </g>
+      )}
+      {lift === undefined && <ellipse cx={px} cy={py} rx={rx} ry={ry} className={`rec-pad${any ? ' on' : ''}`} />}
       <g transform={`translate(${px.toFixed(1)},${py.toFixed(1)}) scale(${scale.toFixed(3)})`}>
-        <line x1={0} y1={0} x2={0} y2={-REC_STEM} className="rec-stem" />
+        {lift === undefined && <line x1={0} y1={0} x2={0} y2={-REC_STEM} className="rec-stem" />}
+
         {wires}
         {c.recs.map((x, i) => {
           const w = chipW(x, domain), y = rowY(i) - REC_H, bw = badgeW(x.r.type)

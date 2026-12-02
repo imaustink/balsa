@@ -21,11 +21,14 @@ that stays GitOps. Optional (`enabled: false` by default).
   the traffic when they're many. The router sits at the back,
   with its port forwards if an operator keeps them in the cluster (see
   [the router](#the-router)). Each site's beam reaches its app's Service,
-  then the pods behind it, the way a request goes. Above the router, the
-  public DNS records the cluster keeps (external-dns's `DNSEndpoint`s, with
-  the [external-dns](../external-dns/) component): which CNAME points to
-  which A record, and whether that's the home's address or the ingress's
-  LAN address; hover one for its whole way in. If the router's firewall is
+  then the pods behind it, the way a request goes. The DNS
+  records the cluster keeps (external-dns's `DNSEndpoint`s, with the
+  [external-dns](../external-dns/) component) stand where they lead: the
+  ones the internet uses (the home's address, the CNAMEs to it, names
+  somewhere else) above the router, each CNAME wired to the A record it
+  points at; the ones for a LoadBalancer's LAN address on that gate, inside
+  the network, marked LAN only, since only the LAN can follow them. Hover
+  one for its whole way in. If the router's firewall is
   in the cluster (see [the firewall](#the-firewall)), a dashed boundary
   marks the network (VLAN) the nodes are on, and its zone. Failing pods
   flash red; open pull requests float beside the cluster as holograms.

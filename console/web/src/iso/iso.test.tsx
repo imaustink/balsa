@@ -446,12 +446,22 @@ describe('ClusterScene', () => {
     expect([...document.querySelectorAll('.site.on .site-text')].map(e => e.textContent).sort()).toEqual(['hello', 'whoami'])
   })
 
-  it('public DNS: every record, in columns behind the router; a CNAME elsewhere leaves the scene', () => {
+  it('DNS: every record, where it leads: the internet ones behind the router, LAN-only ones on their gate; a CNAME elsewhere leaves the scene', () => {
     show()
     const recs = [...document.querySelectorAll('.rec')]
     expect(recs.map(r => r.getAttribute('data-record')).sort()).toEqual(snap.records!.map(r => r.name).sort())
-    expect(text()).toContain('PUBLIC DNS')
-    expect(text()).toContain(`${snap.records!.length} records · external-dns`)
+    const lanOnly = snap.records!.filter(r => r.targets?.includes('192.0.2.200')).length
+    expect(lanOnly).toBeGreaterThan(0)
+    // the internet's, behind the router
+    expect(text()).toContain('FROM THE INTERNET')
+    expect(text()).toContain(`example.com · ${snap.records!.length - lanOnly} records · external-dns`)
+    expect([...document.querySelectorAll('.public-dns .rec')].map(r => r.getAttribute('data-record'))).not.toContain('vault.example.com')
+    // the LAN's, on their gate, inside the network: no link down from the sky
+    const lan = document.querySelector('.lan-dns')!
+    expect(lan.textContent).toContain('LAN ONLY')
+    expect(lan.textContent).toContain(`${lanOnly} records · inside the network`)
+    expect(lan.querySelectorAll('.rec')).toHaveLength(lanOnly)
+    expect(lan.querySelector('.rec-pad')).toBeNull()
     const rec = (name: string) => document.querySelector(`[data-record="${name}.example.com"]`)!
     expect(rec('lab')).toHaveClass('wan')
     expect(rec('argocd')).toHaveClass('cname')
@@ -462,7 +472,8 @@ describe('ClusterScene', () => {
     const col = rec('lab').closest('.rec-col')!
     expect([...col.querySelectorAll('.rec')].map(r => r.getAttribute('data-record'))).toContain('argocd.example.com')
     expect(col.querySelectorAll('.rec-wire:not(.head)')).toHaveLength(5)
-    expect(document.querySelectorAll('.rec-col.to-wan, .rec-col.to-gate')).toHaveLength(2)
+    expect(document.querySelectorAll('.public-dns .rec-col.to-wan, .lan-dns .rec-col.to-gate')).toHaveLength(2)
+    expect(document.querySelectorAll('.rec-links path, .rec-links line')).not.toHaveLength(0)
   })
 
   it('hovering a record lights its way in: the records it goes through, the gate, the site, its Service and pods', () => {

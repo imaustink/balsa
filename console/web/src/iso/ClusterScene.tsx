@@ -237,6 +237,10 @@ const SVC_STEM = 8, SVC_H = 12, SVC_ROW = 2.3, SVC_GAP = 2.4
 // How far behind the router public DNS stands: its columns' feet clear the
 // internet's sign.
 const DNS_BACK = 12
+// Records standing on a gate start this far (svg px) over its top: over its
+// label when that's above it, else just clear of it.
+const GATE_LIFT_OUT = 34, GATE_LIFT_IN = 8
+const inZone = (domain: string | undefined, n: number) => [domain, `${n} record${n === 1 ? '' : 's'}`, 'external-dns'].filter(Boolean).join(' · ')
 
 /** What a hover lights, by key: records (name and type), sites (hosts),
  *  Services and gates (namespace/name), and whether the internet. Keys, not
@@ -605,8 +609,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     return { t, ...s, top: [s.x + 1.2, s.y + 1.2, CLOUD_Z - 0.85] }
   })
 
-  // Public DNS, behind the router: the records, in columns, each linked
-  // down to where it goes.
+  // DNS: the records, in columns. Those the internet uses (and names
+  // somewhere else) stand behind the router, each linked down to where it
+  // goes; those for a gate's LAN address stand on that gate, inside the
+  // network, as only the LAN can follow them.
   const wanIP = snap.network?.wan?.ip
   const recs = useMemo(() => classifyRecords(snap.records ?? [], { wanIP, lbs, lanCIDRs: snap.cluster.lanCIDRs }),
     [snap.records, wanIP, lbs.map(s => s.namespace + s.name + (s.addresses ?? []).join()).join()]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -616,7 +622,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     const gx = (c: RecColumn) => c.to.kind === 'wan' ? 0
       : c.to.kind === 'gate' ? (() => { const k = (c.to as { gate: string }).gate; const g = gates.find(g => gateKey(g.s) === k); return g ? P(...g.top)[0] : 0 })()
         : Infinity
-    const cols = recordColumns(recs, snap.cluster.domain).sort((a, b) => gx(a) - gx(b) || a.key.localeCompare(b.key))
+    const all = recordColumns(recs, snap.cluster.domain).sort((a, b) => gx(a) - gx(b) || a.key.localeCompare(b.key))
+    const gateOf = (c: RecColumn) => c.to.kind === 'gate' ? gates.find(g => gateKey(g.s) === (c.to as { gate: string }).gate) : undefined
+    const onGates = all.flatMap(c => { const g = gateOf(c); return g ? [{ c, g }] : [] })
+    const cols = all.filter(c => !gateOf(c))
     // The first column for the internet stands over it; the rest beside it.
     const wan = cols.findIndex(c => c.to.kind === 'wan')
     const off = columnOffsets(cols, wan)
@@ -629,7 +638,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const t = (off[i] * SITE_SCALE) / ROW_PX
       return { c, x: bx + tx * t, y: by + ty * t }
     })
-    return { cols: placed, recs }
+    return { cols: placed, onGates, recs }
   }, [recs, gates, routerD, snap.cluster.domain])
 
   // The network the nodes are on: a dashed boundary around everything in
@@ -655,6 +664,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       corners.push([px - half, py - columnH(c) * SITE_SCALE - 4], [px + half, py + 8])
     }
     if (dns?.cols.length) { const [px, py] = P(dns.cols[0].x, dns.cols[0].y, 0); corners.push([px - (dns.cols[0].c.w / 2) * SITE_SCALE - 150, py - 30]) }
+    for (const { c, g } of dns?.onGates ?? []) {
+      const [px, py] = P(...g.top)
+      corners.push([px - c.w / 2 - 160, py - columnH(c, GATE_LIFT_OUT) - 10], [px + c.w / 2, py])
+    }
     // The network's edge and its label.
     if (net) {
       const e = netR * Math.SQRT1_2, [cx, cy] = netC
@@ -869,15 +882,17 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const recordLinks = useMemo(() => {
     if (!dns) return null
     return dns.cols.map(({ c, x, y }) => {
-      if (c.to.kind === 'away') return null
-      const k = c.to.kind === 'gate' ? c.to.gate : ''
-      const g = c.to.kind === 'gate' ? gates.find(g => gateKey(g.s) === k) : undefined
-      const to = c.to.kind === 'wan' ? internetAt : g?.top
-      if (!to) return null
+      if (c.to.kind !== 'wan') return null
+      const to = internetAt
       const on = c.recs.some(recOn)
-      return <Beam key={'r' + c.key} from={[x, y, 0]} to={to} lift={c.to.kind === 'wan' ? 0.3 : 1.2} hue={c.recs.every(r => r.r.synced) ? 188 : 40} active={on} />
+      return <Beam key={'r' + c.key} from={[x, y, 0]} to={to} lift={0.3} hue={c.recs.every(r => r.r.synced) ? 188 : 40} active={on} />
     })
-  }, [dns, gates, chain]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dns, chain]) // eslint-disable-line react-hooks/exhaustive-deps
+  const recProps = {
+    lit: recOn, dimmed: recDim,
+    onHover: (e: React.PointerEvent, r: Rec) => tip(e, recordHover(r)), onLeave: () => setHover(null),
+    onClick: (r: Rec) => { if (pz.wasDrag()) return; const u = chainUnits(chainOf({ record: r })); if (u.length === 1) onSelect(u[0]) },
+  }
 
 
   // Backups: each backed-up pod to its controller, each controller to its
@@ -993,14 +1008,12 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           {/* the network the nodes are on: everything in it inside, the router on its edge */}
           {net && <NetBoundary r={netR} at={netC} net={net} />}
 
-          {/* public DNS, behind the router: records, and where each goes */}
-          {dns && (
+          {/* DNS the internet uses, behind the router: records, and where each goes */}
+          {dns && dns.cols.length > 0 && (
             <g className="public-dns">
               <g className="rec-links">{recordLinks}</g>
               {dns.cols.map(({ c, x, y }) => (
-                <RecordColumnView key={c.key} c={c} at={[x, y]} scale={siteScale} domain={snap.cluster.domain} lit={recOn} dimmed={recDim}
-                  onHover={(e, r) => tip(e, recordHover(r))} onLeave={() => setHover(null)}
-                  onClick={r => { if (pz.wasDrag()) return; const u = chainUnits(chainOf({ record: r })); if (u.length === 1) onSelect(u[0]) }} />
+                <RecordColumnView key={c.key} c={c} at={[x, y]} scale={siteScale} domain={snap.cluster.domain} {...recProps} />
               ))}
               {(() => {
                 const first = dns.cols[0]
@@ -1008,8 +1021,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
                 const dx = -(first.c.w / 2) * siteScale - 16
                 return (
                   <g className="label-stack">
-                    <text x={lx + dx} y={ly - 16} textAnchor="end" className="zone-label">PUBLIC DNS</text>
-                    <text x={lx + dx} y={ly - 3} textAnchor="end" className="lb-sub start">{recs.length} record{recs.length === 1 ? '' : 's'} · external-dns</text>
+                    <text x={lx + dx} y={ly - 16} textAnchor="end" className="zone-label">FROM THE INTERNET</text>
+                    <text x={lx + dx} y={ly - 3} textAnchor="end" className="lb-sub start">{inZone(snap.cluster.domain, dns.cols.reduce((n, c) => n + c.c.recs.length, 0))}</text>
                   </g>
                 )
               })()}
@@ -1101,6 +1114,16 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
             <IsoLabel x={edgeTop[0]} y={edgeTop[1]} z={0} dy={60} className="zone-label halo">WAY IN</IsoLabel>
             <IsoLabel x={edgeTop[0]} y={edgeTop[1]} z={0} dy={72} className="lb-sub halo">each address a gate</IsoLabel>
           </g>
+
+          {/* DNS for a LAN address: on its gate, inside the network, at its
+              label's size (the gate's, not the sky's) */}
+          {dns?.onGates.map(({ c, g }) => (
+            <g key={c.key} className="lan-dns">
+              <RecordColumnView c={c} at={g.top} lift={g.row === 'out' ? GATE_LIFT_OUT : GATE_LIFT_IN} scale={1}
+                title={['LAN ONLY', `${c.recs.length} record${c.recs.length === 1 ? '' : 's'} · inside the network`]}
+                domain={snap.cluster.domain} {...recProps} />
+            </g>
+          ))}
 
           {/* the sites: each host, below the gate it comes in by */}
           <g className="sites">

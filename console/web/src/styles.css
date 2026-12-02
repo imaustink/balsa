@@ -1345,3 +1345,5 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .net-fw-line.t-warn b { color: var(--warn); }
 .net-fw-line button.small-btn { height: 28px; }
 @media (max-width: 640px) { .net-fw-line { flex-wrap: wrap; } }
+/* a record column's title, over whatever is behind it */
+.rec-title text { paint-order: stroke; stroke: rgba(0, 0, 0, .7); stroke-width: 3px; }

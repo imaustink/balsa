@@ -76,7 +76,7 @@ test('a site that is down shows on the grid and in the trace', async ({ page }) 
   await expect(page.locator('.way', { hasText: 'alertmanager.example.com' }).locator('.site-check.t-bad')).toHaveCount(1)
 })
 
-test('hovering a public DNS record lights its way in: the gate, the site, its Service', async ({ page }) => {
+test('hovering a DNS record lights its way in: the gate, the site, its Service', async ({ page }) => {
   await open(page)
   const rec = page.locator('[data-record="argocd.example.com"]')
   await expect(page.locator('.rec')).toHaveCount(12)
