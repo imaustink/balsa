@@ -2,16 +2,27 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
-export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string; upgradesFile?: string }
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
   argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
+  actions?: string[] // what this person may do to the cluster directly: 'nodes'
 }
+export type UpgradeState = 'current' | 'pending' | 'applying'
+export interface NodeUpgrade { plan: string; kind: 'os' | 'k3s'; version?: string; state: UpgradeState }
 export interface Node {
   name: string; roles: string[] | null; ready: boolean; unschedulable: boolean
   arch: string; os: string; kernel: string; kubelet: string; ip: string
   cpu: Resource; memory: Resource; podCapacity: number; created: string
+  upgrades?: NodeUpgrade[]
+  rebootRequired?: boolean // undefined: unknown (no kured)
 }
+export interface UpgradePlan {
+  namespace: string; name: string; kind: 'os' | 'k3s'; version?: string
+  nodes: string[]; applying?: string[]; current: number
+  cordon?: boolean; drain?: boolean; rollable?: boolean
+}
+export interface Upgrades { plans: UpgradePlan[] }
 export interface App {
   name: string; kind: 'platform' | 'tenant' | 'root' | 'other'; component?: string; tenant?: string
   namespace: string; sync: string; health: string; message?: string; revision?: string
@@ -70,6 +81,7 @@ export interface Snapshot {
   router?: Router; traffic?: Traffic
   backups?: Backups
   providers?: Provider[]
+  upgrades?: Upgrades
 }
 export interface ProviderLink {
   namespace: string; controller: string; pods?: string[]
@@ -90,7 +102,7 @@ export interface Proposal {
   number: number; title: string; url: string; branch: string; author?: string
   created: string; changes: FileChange[]; checks?: string
 }
-export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; error?: string }
+export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; upgrades?: AppFile; error?: string }
 export interface Lookup { addrs?: string[]; cname?: string; nx?: boolean; error?: string }
 export interface Answer { name: string; lan: Lookup; public?: Lookup }
 export interface DNSAnswers { server: string; public?: string; answers: Answer[] }
@@ -119,6 +131,21 @@ export async function propose(title: string, body: string, changes: FileChange[]
   signIn(r, out)
   if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
   return out as ProposeResult
+}
+
+export type NodeActionName = 'cordon' | 'uncordon' | 'drain' | 'reboot' | 'shutdown' | 'upgrade'
+
+/** One act on one node, straight to the cluster (BALSA_ACTIONS=nodes). */
+export async function nodeAction(node: string, action: NodeActionName, plan?: string): Promise<string> {
+  const r = await fetch(`/api/nodes/${encodeURIComponent(node)}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Balsa-Console': '1' },
+    body: JSON.stringify(plan ? { plan } : {}),
+  })
+  const out = await r.json().catch(() => ({}))
+  signIn(r, out)
+  if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
+  return out.message as string
 }
 
 export interface Sample { t: number; cpu: number; mem: number }

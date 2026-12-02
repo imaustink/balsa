@@ -29,6 +29,15 @@ type Fixture struct {
 	mergeIn   time.Duration
 	repoInfo  Repo
 	argo      string
+	sim       *nodeSim // node actions, pretended
+}
+
+func (f *Fixture) NodeAction(ctx context.Context, req NodeAction) (string, error) {
+	s, err := f.Snapshot(ctx)
+	if err != nil {
+		return "", err
+	}
+	return f.sim.act(req, s, time.Now())
 }
 
 func newFixture(dir string) (*Fixture, error) {
@@ -43,7 +52,7 @@ func newFixture(dir string) (*Fixture, error) {
 	if err := json.Unmarshal(snap, &head); err != nil {
 		return nil, fmt.Errorf("snapshot.json: %w", err)
 	}
-	f := &Fixture{snap: snap, captured: head.Time, mergeIn: demoMergeIn, repoInfo: head.Cluster.Repo, argo: head.Cluster.ArgoCD}
+	f := &Fixture{snap: snap, captured: head.Time, mergeIn: demoMergeIn, repoInfo: head.Cluster.Repo, argo: head.Cluster.ArgoCD, sim: newNodeSim()}
 	f.repoInfo.Writable, f.repoInfo.ReadOnly = true, ""
 	if b, err := os.ReadFile(filepath.Join(dir, "repo.json")); err == nil {
 		if err := json.Unmarshal(b, &f.repo); err != nil {
@@ -69,6 +78,10 @@ func (f *Fixture) Snapshot(ctx context.Context) (*Snapshot, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, err
 	}
+	f.mu.Lock()
+	f.tick(time.Now())
+	f.mu.Unlock()
+	f.sim.apply(&s, time.Now())
 	return &s, nil
 }
 
@@ -150,6 +163,11 @@ func (f *Fixture) tick(now time.Time) {
 func (f *Fixture) apply(c FileChange) {
 	if f.repo.DNS != nil && c.Path == f.repo.DNS.Path {
 		f.repo.DNS.Content, f.repo.DNS.SHA = c.Content, fmt.Sprintf("%x", hash(c.Content))
+		return
+	}
+	if f.repo.Upgrades != nil && c.Path == f.repo.Upgrades.Path {
+		f.repo.Upgrades.Content, f.repo.Upgrades.SHA = c.Content, fmt.Sprintf("%x", hash(c.Content))
+		f.sim.rollOut(rollablePlan, time.Now())
 		return
 	}
 	list := &f.repo.Apps

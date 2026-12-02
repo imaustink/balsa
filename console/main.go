@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +42,11 @@ type server struct {
 	auth   *auth
 	dns    Resolver // nil: no DNS server to ask
 
+	// What the console may do to the cluster directly (BALSA_ACTIONS), and
+	// what does it. Nil act: nothing.
+	actions []string
+	act     Actor
+
 	mu   sync.RWMutex
 	snap *Snapshot
 	err  error
@@ -53,6 +59,18 @@ type server struct {
 	seen     atomic.Int64 // last /api/snapshot request, unix nanoseconds
 	readMu   sync.Mutex   // one read at a time
 	interval time.Duration
+	kick chan struct{} // read the cluster now
+}
+
+// refresh: read the cluster again soon, to show what an action did.
+func (s *server) refresh() {
+	if s.kick == nil {
+		return
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
 }
 
 func env(k, def string) string {
@@ -135,7 +153,18 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			// Only with the forwards or the firewall policies themselves to read.
 			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "")+env("BALSA_ROUTER_POLICIES", "") != ""],
 			DNSFile:      strings.Trim(env("BALSA_DNS_FILE", ""), "/"),
+			UpgradesFile: strings.Trim(env("BALSA_UPGRADES_FILE", ""), "/"),
 		},
+		kick: make(chan struct{}, 1),
+	}
+	for _, a := range strings.Split(env("BALSA_ACTIONS", ""), ",") {
+		switch a = strings.TrimSpace(a); a {
+		case "":
+		case "nodes":
+			s.actions = append(s.actions, a)
+		default:
+			return stepError{"BALSA_ACTIONS", errors.New("unknown action " + strconv.Quote(a) + " (want: nodes)")}
+		}
 	}
 	a, err := authFromEnv()
 	if err != nil {
@@ -162,7 +191,10 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 				return stepError{"BALSA_DEMO_MERGE_IN", err}
 			}
 		}
-		s.src, s.git, s.repo = f, f, f.repoInfo
+		s.src, s.git, s.repo, s.act = f, f, f.repoInfo, f
+		if os.Getenv("BALSA_ACTIONS") == "" {
+			s.actions = []string{"nodes"} // pretend: nothing reaches the cluster
+		}
 		s.argo = firstNonEmpty(env("BALSA_ARGOCD_URL", ""), f.argo)
 		log.Info("fixture mode: a captured cluster and repo", "from", *fixture)
 	} else if *demo {
@@ -173,9 +205,12 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 				return stepError{"BALSA_DEMO_MERGE_IN", err}
 			}
 		}
-		s.src, s.git = d, d
+		s.src, s.git, s.act = d, d, d
+		if os.Getenv("BALSA_ACTIONS") == "" && env("BALSA_DEMO_READONLY", "") != "true" {
+			s.actions = []string{"nodes"}
+		}
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
-		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile}
+		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile, UpgradesFile: demoUpgradesFile}
 		s.dns = d
 		if env("BALSA_DEMO_READONLY", "") == "true" {
 			s.repo.Writable = false
@@ -201,7 +236,8 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			return stepError{"router", err}
 		}
 		k.backupCfg = BackupConfig{Endpoint: env("BALSA_BACKUP_ENDPOINT", ""), Bucket: env("BALSA_BACKUP_BUCKET", "")}
-		s.src = k
+		k.host = hostJob{Namespace: env("BALSA_HOST_NAMESPACE", "kube-system"), Image: env("BALSA_HOST_IMAGE", "ubuntu:24.04")}
+		s.src, s.act = k, k
 		if v := env("BALSA_DNS_SERVER", ""); v != "" {
 			pub := env("BALSA_DNS_PUBLIC", "1.1.1.1")
 			if pub == "none" {
@@ -218,7 +254,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			if err != nil {
 				return stepError{"config repo", err}
 			}
-			gh.forwardsPath, gh.dnsFile = s.repo.ForwardsPath, s.repo.DNSFile
+			gh.forwardsPath, gh.dnsFile, gh.upgradesFile = s.repo.ForwardsPath, s.repo.DNSFile, s.repo.UpgradesFile
 			s.git, s.repo.Writable = gh, gh.Writable()
 		}
 	}
@@ -262,6 +298,7 @@ func (s *server) routes(web fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/repo", s.handleRepo)
 	mux.HandleFunc("POST /api/proposals", s.handlePropose)
 	mux.HandleFunc("GET /api/dns", s.handleDNS)
+	mux.HandleFunc("POST /api/nodes/{node}/{action}", s.handleNodeAction)
 	// Not an API call: JSON, not the frontend's page.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such API call: " + r.Method + " " + r.URL.Path})
@@ -283,6 +320,7 @@ func (s *server) loop(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-s.kick:
 		}
 	}
 }
@@ -369,6 +407,7 @@ func (s *server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Cluster.User = id.Name
 	out.Cluster.SignOut = s.auth.signOut()
+	out.Cluster.Actions = s.actionsFor(id)
 	if err != nil {
 		out.Warnings = append(out.Warnings, "stale: "+err.Error())
 	}
@@ -417,7 +456,7 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 // folder is set for them and the router's objects of that kind are known
 // (their kind and shape come from the cluster).
 func (s *server) rules() Rules {
-	r := Rules{AppsPath: s.repo.AppsPath, DNSFile: s.repo.DNSFile}
+	r := Rules{AppsPath: s.repo.AppsPath, DNSFile: s.repo.DNSFile, UpgradesFile: s.repo.UpgradesFile}
 	if s.repo.ForwardsPath == "" {
 		return r
 	}

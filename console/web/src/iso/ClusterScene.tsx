@@ -7,6 +7,7 @@ import { BackupLink, BackupStation, BackupTip, type StationPlace } from './Backu
 import { ProviderStation, ProviderTip, type ProviderPlace } from './ProviderStation'
 import { linkOK, providerHue } from '../lib/providers'
 import { usePanZoom, type Bounds } from './usePanZoom'
+import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 
 const SLAB_H = 0.55
 const PAD = 0.45
@@ -35,6 +36,9 @@ interface Props {
   onSelectRouter?: () => void
   onSelectBackups?: () => void
   onSelectProviders?: () => void
+  // A node clicked: its panel. The node picked, if one is.
+  onSelectNode?: (name: string) => void
+  pickedNode?: string | null
 }
 
 /** Something a pod brings with it, standing beside it on its tile: another
@@ -285,6 +289,9 @@ interface NodeViewProps {
   pending?: boolean
   active: ReadonlySet<string> | null // the units lit; the rest fade
   filter: Filter
+  newest?: Map<string, string> // the newest kernel per OS and arch
+  picked?: boolean
+  onPick?: (node: string) => void
 }
 
 const dimmedBy = (active: ReadonlySet<string> | null, filter: Filter) => (u: Unit) =>
@@ -292,16 +299,18 @@ const dimmedBy = (active: ReadonlySet<string> | null, filter: Filter) => (u: Uni
 
 /** One node and its pods. Memoized: hovering moves a tooltip, it doesn't
  *  redraw the cluster. */
-const NodeView = memo(function NodeView({ n, pending = false, active, filter }: NodeViewProps) {
+const NodeView = memo(function NodeView({ n, pending = false, active, filter, newest, picked, onPick }: NodeViewProps) {
   const { node } = n
   const dimmed = dimmedBy(active, filter)
   // -1: unknown (no metrics-server)
   const cpu = node.cpu?.capacity && node.cpu.used >= 0 ? node.cpu.used / node.cpu.capacity : -1
   const mem = node.memory?.capacity && node.memory.used >= 0 ? node.memory.used / node.memory.capacity : -1
-  // Long names (ferry-mac-…, k3s-worker-…) shrink to fit the face.
-  const faceLen = (n.w - 0.5) * 30 // face-matrix text units are screen px
+  const up = pending ? null : nodeUpdate(node, newest)
+  // Long names (ferry-mac-…, k3s-worker-…) shrink to fit the face, short
+  // of the update light at its end.
+  const faceLen = (n.w - 0.5 - (up ? 0.45 : 0)) * 30 // face-matrix text units are screen px
   const label = node.name.toUpperCase()
-  const meta = pending ? '' : `${node.arch} · ${fmtCPU(node.cpu.capacity)} · ${fmtBytes(node.memory.capacity)}${!node.ready ? ' · NOT READY' : node.unschedulable ? ' · CORDONED' : ''}`
+  const meta = pending ? '' : `${up?.os ? up.os + ' · ' : ''}${node.arch} · ${fmtCPU(node.cpu.capacity)} · ${fmtBytes(node.memory.capacity)}${!node.ready ? ' · NOT READY' : node.unschedulable ? ' · CORDONED' : ''}`
   // A cordoned node: amber, with a sign saying how far its drain has got
   // (per-node agents stay; a drain skips them).
   const cordoned = !pending && node.unschedulable
@@ -310,10 +319,31 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter }: 
 
   const hue = pending || cordoned ? 40 : !node.ready ? 350 : 190
   const barLen = n.w - 0.5
+  // An update worth a sign above the node (a cordon's sign comes first).
+  const sign = up && !cordoned && node.ready ? { applying: 'UPDATING', reboot: 'REBOOT PENDING', pending: 'UPDATE QUEUED' }[up.tone as string] : undefined
   return (
-    <g className={cordoned ? 'node cordoned' : 'node'}>
-      <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
-        active={!!active && n.pods.some(p => active.has(p.unit.id))} />
+    <g className={`node${cordoned ? ' cordoned' : ''}${picked ? ' picked' : ''}${onPick && !pending ? ' pickable' : ''}`}
+      // The node: anything of it but its pods (those open their app).
+      onClick={onPick && !pending ? e => {
+        if ((e.target as Element).closest?.('.pod, .pod-tile, .pod-vol, .pod-mount')) return
+        e.stopPropagation(); onPick(node.name)
+      } : undefined}>
+      <g className="node-slab">
+        <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
+          active={picked || (!!active && n.pods.some(p => active.has(p.unit.id)))} />
+      </g>
+      {up && (() => {
+        // The update light, at the front end of the left face.
+        const [lx, ly] = P(n.x + n.w - 0.32, n.y + n.w, SLAB_H * 0.5)
+        return (
+          <g className={`update-led t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties}>
+            <title>{`${node.name}: ${up.label}\n${up.os} · kernel ${node.kernel} · ${node.kubelet}${up.detail.length ? '\n' + up.detail.join('\n') : ''}`}</title>
+            <circle cx={lx} cy={ly} r={7} className="led-halo" />
+            <circle cx={lx} cy={ly} r={3.4} className="led-core" />
+            {up.tone === 'applying' && <circle cx={lx} cy={ly} r={6} className="led-spin" />}
+          </g>
+        )
+      })()}
       {label.length * 11.2 <= faceLen ? (
         <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.42)}>
           <FitText className="node-name" text={label} width={faceLen} title={node.name} />
@@ -346,6 +376,14 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter }: 
             {toMove === 0
               ? `${agents} per-node pod${agents === 1 ? '' : 's'} left`
               : `${toMove} pod${toMove === 1 ? '' : 's'} to move${agents ? ` · ${agents} per-node` : ''}`}
+          </IsoLabel>
+        </g>
+      )}
+      {sign && up && (
+        <g className={`update-sign t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties}>
+          <IsoLabel x={n.cx} y={n.cy} z={SLAB_H + 2.8} className="update-title">{sign}</IsoLabel>
+          <IsoLabel x={n.cx} y={n.cy} z={SLAB_H + 2.8} dy={16} className="update-sub">
+            {up.tone === 'reboot' ? `${up.os} · kured reboots it in its window` : up.detail.find(d => !d.includes('latest run done')) ?? up.os}
           </IsoLabel>
         </g>
       )}
@@ -437,7 +475,7 @@ function Cage({ x, y, w, z0, z1, hue, hot }: { x: number; y: number; w: number; 
   )
 }
 
-export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders }: Props) {
+export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders, onSelectNode, pickedNode }: Props) {
   const [hover, setHover] = useState<{ pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; site?: Site; unit?: string; units?: string[]; x: number; y: number } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
@@ -646,7 +684,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       const st = stations.find(s => s.t.id === u.target)
       if (!st) continue
       if (u.controller === 'cronjob') {
+        const fed = new Set<string>()
         for (const j of u.jobs) for (const pp of sources(j.namespace, j.pods)) {
+          if (fed.has(pp.key)) continue
+          fed.add(pp.key)
           out.push(<BackupLink key={u.key + pp.key} from={top(pp)} to={st.top} state={jobState(j, now)} active={lit(j.namespace)} lift={2} />)
         }
         continue
@@ -655,8 +696,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       if (!ctrl) continue
       const ns = new Set(u.jobs.map(j => j.namespace))
       out.push(<BackupLink key={u.key} from={top(ctrl)} to={st.top} state={u.state} active={lit(u.namespace, ...ns)} lift={2} />)
+      // A pod backed up by more than one job (a volume each) gets one link.
+      const fed = new Set<string>()
       for (const j of u.jobs) for (const pp of sources(j.namespace, j.pods)) {
-        if (pp === ctrl) continue
+        if (pp === ctrl || fed.has(pp.key)) continue
+        fed.add(pp.key)
         out.push(<BackupLink key={u.key + pp.key} from={top(pp)} to={top(ctrl)} state={jobState(j, now)} feed active={lit(j.namespace, u.namespace)} lift={0.9} />)
       }
     }
@@ -715,7 +759,12 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const front = order.filter(n => n.cx + n.cy > 0), back = order.filter(n => n.cx + n.cy <= 0)
   const floorR = L.R + L.w + 4
   const floor = useMemo(() => <RingFloor r={floorR} />, [floorR])
-  const nodeProps = { active, filter }
+  const newestKey = (snap.nodes ?? []).map(n => `${n.os}/${n.arch}/${n.kernel}`).join(',')
+  const newest = useMemo(() => newestKernels(snap.nodes ?? []), [newestKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickRef = useRef(onSelectNode)
+  pickRef.current = onSelectNode
+  const onPick = useMemo(() => (name: string) => { if (!pz.wasDrag()) pickRef.current?.(name) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const nodeProps = { active, filter, newest, onPick: onSelectNode ? onPick : undefined }
 
   return (
     <div className="scene" ref={pz.ref} {...pz.handlers} onPointerMove={onMove}
@@ -780,7 +829,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
             </g>
           )}
 
-          {back.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} />)}
+          {back.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} />)}
 
           {/* the way in: every address a gate, along the ring by the router */}
           <g className="edge">
@@ -861,7 +910,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           <g className="beams">{beams}</g>
           <g className="backup-links">{backupLinks}</g>
 
-          {front.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} />)}
+          {front.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} />)}
           {L.pending && <NodeView n={L.pending} pending {...nodeProps} />}
 
         </g>
@@ -965,7 +1014,7 @@ function RouterView({ router, at, top, targets, rps, onHover, onLeave, onClick }
         { text: `ROUTER${router ? ` · ${router.name}` : ''}`, className: 'zone-label' },
         ...(router
           ? lines.map(({ f, t }, i) => ({
-            key: String(i), className: `fwd-label ${f.enabled && !f.ready ? 'warn' : ''} ${!f.enabled ? 'off' : ''}`,
+            key: 'f' + i, className: `fwd-label ${f.enabled && !f.ready ? 'warn' : ''} ${!f.enabled ? 'off' : ''}`,
             text: `:${f.wanPort}${f.forwardPort ? `→${f.forwardPort}` : ''} ${f.protocol.replace('tcp_udp', 'tcp+udp')} ⟶ ${t.kind === 'ingress' ? 'ingress' : t.kind === 'node' ? t.label.replace('node ', '') : t.label}`,
           }))
           : [{ text: 'port forwards not in git', className: 'fwd-label off' }]),

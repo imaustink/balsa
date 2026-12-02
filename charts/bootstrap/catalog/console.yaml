@@ -21,6 +21,19 @@ apps:
       {{- $blockyUser := dig "blocky" "apps" "blocky" dict (.Values.components | default dict) }}
       {{- $blockyFile := first ($blockyUser.valueFiles | default list) | default (printf "%s/blocky/values.yaml" (trimSuffix "/" .Values.config.path)) }}
       {{- $sameRepo := eq (trimSuffix ".git" $repo.repoURL) (trimSuffix ".git" .Values.config.repoURL) }}
+      {{- /* With system-upgrade-controller: the nodes' OS and k3s upgrades,
+             and a rolling OS upgrade (a new nodesOs.run) through a pull
+             request on k3s-config's values file, when that's in the same
+             repo. */}}
+      {{- $suc := include "balsa.enabled" (dict "root" . "name" "system-upgrade-controller" "entry" (index $cat "system-upgrade-controller" | default dict)) }}
+      {{- $sucUser := dig "system-upgrade-controller" "apps" "k3s-config" dict (.Values.components | default dict) }}
+      {{- $sucFile := first ($sucUser.valueFiles | default list) | default (printf "%s/k3s-config/values.yaml" (trimSuffix "/" .Values.config.path)) }}
+      {{- /* Acts on the cluster straight away, not through git: off unless
+             components.console.actions names them. "nodes": cordon,
+             uncordon, drain, reboot and shut down (a privileged Job on the
+             node), and run an OS upgrade on one node again. */}}
+      {{- $actions := dig "console" "actions" list (.Values.components | default dict) }}
+      {{- $nodeActions := has "nodes" $actions }}
       name: balsa-console
       image: ghcr.io/imaustink/balsa-console:0.8.0
       port: 8080
@@ -62,6 +75,12 @@ apps:
         BALSA_DNS_FILE: {{ $blockyFile | quote }}
         {{- end }}
         {{- end }}
+        {{- if and $suc $sameRepo }}
+        BALSA_UPGRADES_FILE: {{ $sucFile | quote }}
+        {{- end }}
+        {{- if $actions }}
+        BALSA_ACTIONS: {{ join "," $actions | quote }}
+        {{- end }}
       # A GitHub App (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY) or a token
       # (GITHUB_TOKEN) that may push branches and open pull requests on the
       # tenant repo. `secretEnv: []` for a read-only console.
@@ -80,7 +99,8 @@ apps:
         readOnlyRootFilesystem: true
         capabilities: { drop: [ALL] }
       # Read-only, and never Secrets: the console only looks at the cluster.
-      # Every change goes through a pull request.
+      # Every change goes through a pull request, except the node actions a
+      # cluster turns on (components.console.actions), below.
       extraObjects:
         - apiVersion: rbac.authorization.k8s.io/v1
           kind: ClusterRole
@@ -128,6 +148,65 @@ apps:
             - apiGroups: [pkg.crossplane.io]
               resources: [providers]
               verbs: [get, list, watch]
+            # OS and k3s upgrades: system-upgrade-controller's Plans.
+            - apiGroups: [upgrade.cattle.io]
+              resources: [plans]
+              verbs: [get, list, watch]
+        {{- if $nodeActions }}
+        # Node actions (components.console.actions: [nodes]): cordon and
+        # re-run an upgrade (patch the node), drain (evictions, which
+        # respect disruption budgets), and an Event on the node for each.
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: balsa-console-nodes
+          rules:
+            - apiGroups: [""]
+              resources: [nodes]
+              verbs: [patch]
+            - apiGroups: [""]
+              resources: [pods/eviction]
+              verbs: [create]
+            - apiGroups: [""]
+              resources: [events]
+              verbs: [create]
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: balsa-console-nodes
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: balsa-console-nodes
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+        # Reboot and shut down: a privileged Job pinned to the node, in
+        # kube-system only.
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: balsa-console-host-jobs
+            namespace: kube-system
+          rules:
+            - apiGroups: [batch]
+              resources: [jobs]
+              verbs: [create]
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: balsa-console-host-jobs
+            namespace: kube-system
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: balsa-console-host-jobs
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+        {{- end }}
         - apiVersion: rbac.authorization.k8s.io/v1
           kind: ClusterRoleBinding
           metadata:

@@ -38,6 +38,9 @@ type Kube struct {
 	argoNS  string
 	version string
 	traffic trafficMeter
+	reboots rebootMeter
+	// Where reboots and shutdowns run (node actions).
+	host hostJob
 	// Where the router's port forwards are kept, if they are: a resource
 	// (group/version/resource) of an operator that manages the router.
 	forwards, controller *schema.GroupVersionResource
@@ -114,6 +117,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		apps    []App
 		pools   []Pool
 		router  *Router
+		plans   []unstructured.Unstructured
 		nodeUse map[string][2]int64
 		podUse  map[string]map[string][2]int64
 	)
@@ -146,6 +150,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	run("metallb", false, func() (err error) { pools, err = k.pools(ctx); return })
 	run("metrics", false, func() (err error) { nodeUse, podUse, err = k.metrics(ctx); return })
 	run("router", false, func() (err error) { router, err = k.router(ctx); return })
+	run("upgrades", false, func() (err error) { plans, err = k.upgrades(ctx); return })
 	wg.Wait()
 	if fatal != nil {
 		return nil, fatal
@@ -162,6 +167,16 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	}
 	for _, n := range nodes.Items {
 		s.Nodes = append(s.Nodes, toNode(&n, nodeUse))
+	}
+	s.Upgrades = applyUpgrades(plans, nodes.Items, s.Nodes)
+	if need, err := k.reboots.read(ctx, pods.Items); err != nil {
+		s.Warnings = append(s.Warnings, "reboots: "+err.Error())
+	} else if need != nil {
+		for i := range s.Nodes {
+			if v, ok := need[s.Nodes[i].Name]; ok {
+				s.Nodes[i].RebootRequired = &v
+			}
+		}
 	}
 	for _, p := range pods.Items {
 		s.Pods = append(s.Pods, toPod(&p, podUse))

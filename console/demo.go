@@ -29,6 +29,9 @@ type Demo struct {
 	mergeIn   time.Duration      // how long a proposal waits to merge itself
 	policies  map[string]AppFile // firewall policy files, by policy name
 	dns       AppFile            // Blocky's values file
+	// k3s-config's values file, and what node actions would have done.
+	upgradesFile AppFile
+	sim          *nodeSim
 }
 
 type demoApp struct {
@@ -192,6 +195,8 @@ func newDemo() *Demo {
 	d.setForward("minecraft-java", demoMinecraftForward)
 	d.setPolicy("guest-to-printer", demoGuestPolicy)
 	d.setDNS(demoDNSValues)
+	d.setUpgrades(demoUpgradesValues)
+	d.sim = newNodeSim()
 	for name, content := range demoAppFiles {
 		d.setApp(name, content, d.start.Add(-72*time.Hour))
 	}
@@ -246,6 +251,12 @@ func (d *Demo) tick(now time.Time) {
 				d.setDNS(c.Content)
 				continue
 			}
+			if c.Path == demoUpgradesFile {
+				// A new nodesOs.run: the OS Plan rolls across the nodes.
+				d.setUpgrades(c.Content)
+				d.sim.rollOut(rollablePlan, now)
+				continue
+			}
 			if pol, ok := strings.CutPrefix(c.Path, demoForwardsPath+"/"+PolicyPrefix); ok {
 				name := strings.TrimSuffix(pol, ".yaml")
 				if c.Delete {
@@ -280,8 +291,8 @@ func (d *Demo) State(ctx context.Context) (*RepoState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.tick(time.Now())
-	dns := d.dns
-	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}, Policies: []AppFile{}, DNS: &dns}
+	dns, up := d.dns, d.upgradesFile
+	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}, Policies: []AppFile{}, DNS: &dns, Upgrades: &up}
 	for _, f := range d.forwards {
 		st.Forwards = append(st.Forwards, f)
 	}
@@ -612,7 +623,9 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	s.Traffic.RPS = round(s.Traffic.RPS)
 
 	demoMounts(s)
+	demoUpgrades(s)
 	s.Events = d.events(now)
+	d.sim.apply(s, now)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
 }

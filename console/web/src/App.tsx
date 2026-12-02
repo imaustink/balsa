@@ -8,6 +8,7 @@ import { Inspector } from './ui/Inspector'
 import { RouterPanel } from './ui/RouterPanel'
 import { BackupsPanel } from './ui/BackupsPanel'
 import { ProvidersPanel } from './ui/ProvidersPanel'
+import { NodePanel } from './ui/NodePanel'
 import { forwardFile, forwardsTo } from './lib/forwards'
 import { IconApps, IconDNS, IconForge, IconGrid, IconPlus, IconSearch, IconShield, IconStaged, IconWarn } from './ui/icons'
 import { Apps } from './views/Apps'
@@ -46,9 +47,11 @@ export default function App() {
   const [routerOpen, setRouterOpen] = useState(false)
   const [backupsOpen, setBackupsOpen] = useState(false)
   const [providersOpen, setProvidersOpen] = useState(false)
+  const [nodeOpen, setNodeOpen] = useState<string | null>(null)
   // One panel at a time on the grid.
-  const panel = (which: 'router' | 'backups' | 'providers' | null) => {
+  const panel = (which: 'router' | 'backups' | 'providers' | null, node: string | null = null) => {
     setRouterOpen(which === 'router'); setBackupsOpen(which === 'backups'); setProvidersOpen(which === 'providers')
+    setNodeOpen(node)
   }
   const setFocus = (id: string | null) => { setFocusRaw(id); if (id) panel(null) }
   const [palette, setPalette] = useState(false)
@@ -64,7 +67,7 @@ export default function App() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
-      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(false); setProvidersOpen(false) }
+      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(false); setProvidersOpen(false); setNodeOpen(null) }
     }
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
@@ -143,7 +146,8 @@ export default function App() {
           <Grid snap={snap} units={units} staged={staged} history={history} focus={focus} onSelect={setFocus} onOpenStaged={() => go('#/staged')}
             onOpenRouter={() => { setFocusRaw(null); panel('router') }}
             onOpenBackups={() => { setFocusRaw(null); panel('backups') }}
-            onOpenProviders={() => { setFocusRaw(null); panel('providers') }} />
+            onOpenProviders={() => { setFocusRaw(null); panel('providers') }}
+            onOpenNode={name => { setFocusRaw(null); panel(null, name) }} pickedNode={unit ? null : nodeOpen} />
         )}
         {snap && route.view === 'apps' && <Apps snap={snap} units={units} onSelect={setFocus} onNew={() => go('#/forge')} />}
         {snap && route.view === 'forge' && (route.arg && !editing && repo === null ? null : (
@@ -164,6 +168,9 @@ export default function App() {
           <BackupsPanel snap={snap} onClose={() => setBackupsOpen(false)}
             editable={new Map(units.filter(u => u.file && !fileShape(u.file).byo).map(u => [u.id, u.file!.name]))}
             onConfigure={app => { setBackupsOpen(false); go(`#/forge/${app}?s=backup`) }} />
+        )}
+        {nodeOpen && !unit && snap && route.view === 'grid' && (
+          <NodePanel key={nodeOpen} snap={snap} repo={repo} name={nodeOpen} onClose={() => setNodeOpen(null)} onStaged={refresh} />
         )}
         {unit && snap && (route.view === 'grid' || route.view === 'apps') && (
           <Inspector key={unit.id} unit={unit} snap={snap} onClose={() => setFocus(null)}

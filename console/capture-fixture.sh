@@ -2,23 +2,27 @@
 # Capture a live console's view of its cluster and repo into a fixture that
 # `go run . --fixture <dir>` replays, for frontend work without the cluster.
 #
-#   ./capture-fixture.sh [-c kube-context] [-d namespace/deployment] [out-dir]
+#   ./capture-fixture.sh [-c kube-context] [-d namespace/deployment] [-e KEY=value ...] [out-dir]
 #
 # It reads the console Deployment's settings (plain env values only), runs
 # this console locally against that cluster with your kubeconfig, signed out
 # and read-only use, and saves /api/snapshot and /api/repo. The repo is read
 # with `gh auth token` when gh is signed in. Out-dir defaults to .fixture/,
 # which git ignores: a capture is one cluster's data, so keep it out of git.
+# -e adds or overrides a setting (BALSA_UPGRADES_FILE=..., say, before the
+# deployed console has it).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 ctx="$(kubectl config current-context)"
 deploy="balsa-console/balsa-console"
-while getopts "c:d:" o; do
+extra=()
+while getopts "c:d:e:" o; do
   case $o in
     c) ctx=$OPTARG ;;
     d) deploy=$OPTARG ;;
-    *) sed -n 2,11p "$0"; exit 2 ;;
+    e) extra+=("$OPTARG") ;;
+    *) sed -n 2,13p "$0"; exit 2 ;;
   esac
 done
 shift $((OPTIND - 1))
@@ -43,7 +47,12 @@ proxy=$!
 metrics="$(kubectl --kubeconfig "$tmp/kubeconfig" get pods -A -l app.kubernetes.io/name=traefik \
   --field-selector status.phase=Running -o jsonpath='{range .items[*]}http://127.0.0.1:18090/api/v1/namespaces/{.metadata.namespace}/pods/{.metadata.name}:9100/proxy/metrics,{end}')"
 [[ -n $metrics ]] && envs+=("BALSA_TRAEFIK_METRICS=${metrics%,}")
+# kured's, the same way: which nodes wait for a reboot.
+kured="$(kubectl --kubeconfig "$tmp/kubeconfig" get pods -A -l app.kubernetes.io/name=kured \
+  --field-selector status.phase=Running -o jsonpath='{range .items[*]}http://127.0.0.1:18090/api/v1/namespaces/{.metadata.namespace}/pods/{.metadata.name}:8080/proxy/metrics,{end}')"
+[[ -n $kured ]] && envs+=("BALSA_KURED_METRICS=${kured%,}")
 if tok="$(gh auth token 2>/dev/null)"; then envs+=("GITHUB_TOKEN=$tok"); fi
+envs+=(${extra[@]+"${extra[@]}"})
 
 [[ -f web/dist/index.html ]] || { mkdir -p web/dist && echo '<!doctype html>' >web/dist/index.html; }
 go build -o "$tmp/console" .

@@ -440,3 +440,26 @@ describe('ClusterScene', () => {
     expect(document.querySelector('.tooltip')!.textContent).toContain('(off)')
   })
 })
+
+describe('ClusterScene: node updates', () => {
+  it('lights each node by how up to date it is, signs the ones mid-update, and opens a node on a click', () => {
+    const s = demoSnap()
+    const names = s.nodes!.map(n => n.name)
+    for (const n of s.nodes!) {
+      n.upgrades = [{ plan: 'nodes-os', kind: 'os', state: n.name === names[1] ? 'applying' : n.name === names[2] ? 'pending' : 'current' }]
+      n.rebootRequired = n.name === names[3]
+    }
+    const onSelectNode = vi.fn(), onSelect = vi.fn()
+    render(<ClusterScene snap={s} units={buildUnits(s, demoRepo().apps)} staged={[]} focus={null} filter="all"
+      onSelect={onSelect} onSelectStaged={vi.fn()} onSelectNode={onSelectNode} pickedNode={names[0]} />)
+    const tones = [...document.querySelectorAll('.update-led')].map(l => l.getAttribute('class')!.replace('update-led t-', ''))
+    expect(tones.sort()).toEqual(['applying', 'current', 'pending', 'reboot', ...Array(names.length - 4).fill('current')].sort())
+    const signs = [...document.querySelectorAll('.update-title')].map(t => t.textContent)
+    expect(signs).toContain('UPDATING')
+    expect(document.querySelector('.node.picked .node-name')!.textContent!.toLowerCase()).toBe(names[0])
+    expect(document.querySelector('.node-meta')!.textContent).toContain('Ubuntu 24.04.3')
+    fireEvent.click(document.querySelectorAll('.node .node-slab polygon')[0])
+    expect(onSelectNode).toHaveBeenCalledTimes(1)
+    expect(onSelect).not.toHaveBeenCalled() // the node took the click: not a deselect
+  })
+})

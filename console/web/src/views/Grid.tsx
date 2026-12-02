@@ -4,6 +4,7 @@ import { ago, fmtBytes, issues, type StagedApp, type Unit } from '../lib/model'
 import { ClusterScene, type Filter } from '../iso/ClusterScene'
 import { Dot, Gauge, Panel, Sparkline } from '../ui/hud'
 import { IconWarn } from '../ui/icons'
+import { summarizeUpdates } from '../lib/nodes'
 
 interface Props {
   snap: Snapshot
@@ -16,6 +17,8 @@ interface Props {
   onOpenRouter: () => void
   onOpenBackups?: () => void
   onOpenProviders?: () => void
+  onOpenNode?: (name: string) => void
+  pickedNode?: string | null
 }
 
 /** True on a phone-sized screen, where the panels fold into a sheet. */
@@ -31,7 +34,7 @@ export function useNarrow(px = 760) {
   return narrow
 }
 
-export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged, onOpenRouter, onOpenBackups, onOpenProviders }: Props) {
+export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStaged, onOpenRouter, onOpenBackups, onOpenProviders, onOpenNode, pickedNode }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState(false)
   const narrow = useNarrow()
@@ -49,6 +52,7 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   const tenants = units.filter(u => u.kind === 'tenant')
   const prs = new Set(staged.map(s => s.proposal.number)).size
   const cordoned = nodes.filter(n => n.unschedulable)
+  const updates = summarizeUpdates(nodes)
   const select = (id: string | null) => { onSelect(id); if (narrow) setSheet(false) }
 
   const cluster = (
@@ -57,6 +61,13 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
       <div className="cluster-name">{snap.cluster.domain || 'balsa'}</div>
       <div className="cluster-sub mono">{snap.cluster.version} · {nodes.length} nodes · {nodes.filter(n => n.ready).length} ready</div>
       {cordoned.length > 0 && <div className="cluster-sub mono warn-text">{cordoned.length} cordoned: {cordoned.map(n => n.name).join(', ')}</div>}
+      {updates.known > 0 && (
+        <button className="cluster-sub mono updates-line" onClick={() => updates.first && onOpenNode?.(updates.first)}
+          title={updates.lines.join('\n') || 'every node has had the latest upgrade runs'}>
+          <i className={`dot t-${updates.tone}`} />
+          {updates.lines.length ? updates.lines.join(' · ') : `${updates.current}/${updates.known} nodes up to date`}
+        </button>
+      )}
       <div className="gauges">
         <Gauge value={cap && cpuKnown ? used / cap : null} label="CPU" sub={`${cpuKnown ? (used / 1000).toFixed(1) : '?'} / ${Math.round(cap / 1000)} cores`} />
         <Gauge value={mcap && memKnown ? mused / mcap : null} label="MEMORY" sub={`${memKnown ? fmtBytes(mused) : '?'} / ${fmtBytes(mcap)}`} />
@@ -137,7 +148,8 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   return (
     <div className="grid-view">
       <ClusterScene snap={snap} units={units} staged={staged} focus={focus} filter={filter} onSelect={select}
-        onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} onSelectBackups={onOpenBackups} onSelectProviders={onOpenProviders} />
+        onSelectStaged={() => onOpenStaged()} onSelectRouter={onOpenRouter} onSelectBackups={onOpenBackups} onSelectProviders={onOpenProviders}
+        onSelectNode={onOpenNode} pickedNode={pickedNode} />
 
       {narrow ? (
         <>

@@ -34,6 +34,7 @@ type GitHub struct {
 	api, owner, repo, branch, appsPath string
 	forwardsPath                       string      // port forward and firewall policy files; "": none
 	dnsFile                            string      // Blocky's values file; "": none
+	upgradesFile                       string      // k3s-config's values file; "": none
 	auth                               tokenSource // nil: anonymous, read-only
 	http                               *http.Client
 
@@ -248,17 +249,26 @@ func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
 			}
 		}
 	}
-	if g.dnsFile != "" {
-		st.DNS = &AppFile{Name: path.Base(g.dnsFile), Path: g.dnsFile}
-		c, err := g.file(ctx, g.dnsFile, g.branch)
+	// Single files the console edits: nil if not set up; no SHA if the file
+	// isn't written yet.
+	for _, one := range []struct {
+		path string
+		to   **AppFile
+	}{{g.dnsFile, &st.DNS}, {g.upgradesFile, &st.Upgrades}} {
+		if one.path == "" {
+			continue
+		}
+		f := &AppFile{Name: path.Base(one.path), Path: one.path}
+		c, err := g.file(ctx, one.path, g.branch)
 		var ge *ghError
 		switch {
 		case err == nil:
-			st.DNS.SHA, st.DNS.Content = c.SHA, c.Content
-		case errors.As(err, &ge) && ge.Status == 404: // not written yet
+			f.SHA, f.Content = c.SHA, c.Content
+		case errors.As(err, &ge) && ge.Status == 404:
 		default:
-			return nil, fmt.Errorf("%s: %w", g.dnsFile, err)
+			return nil, fmt.Errorf("%s: %w", one.path, err)
 		}
+		*one.to = f
 	}
 	var list []ghContent
 	err := g.do(ctx, "GET", g.repoPath("/contents/%s?ref=%s", escapePath(g.appsPath), url.QueryEscape(g.branch)), nil, &list)
@@ -325,7 +335,7 @@ func (g *GitHub) load(ctx context.Context) (*RepoState, error) {
 			if err := g.do(ctx, "GET", g.repoPath("/pulls/%d/files?per_page=100", pr.Number), nil, &files); err == nil {
 				for _, f := range files {
 					fc := FileChange{Path: f.Filename, Delete: f.Status == "removed"}
-					if !fc.Delete && (strings.HasPrefix(f.Filename, g.appsPath+"/") || g.forwardsPath != "" && strings.HasPrefix(f.Filename, g.forwardsPath+"/") || g.dnsFile != "" && f.Filename == g.dnsFile) {
+					if !fc.Delete && (strings.HasPrefix(f.Filename, g.appsPath+"/") || g.forwardsPath != "" && strings.HasPrefix(f.Filename, g.forwardsPath+"/") || g.dnsFile != "" && f.Filename == g.dnsFile || g.upgradesFile != "" && f.Filename == g.upgradesFile) {
 						if c, err := g.file(ctx, f.Filename, pr.Head.SHA); err == nil {
 							fc.Content = c.Content
 						}

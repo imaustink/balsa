@@ -32,6 +32,31 @@ type Rules struct {
 	RouterKinds []RouterKind
 	// Blocky's values file, if the console edits DNS.
 	DNSFile string
+	// k3s-config's values file, if the console rolls OS upgrades.
+	UpgradesFile string
+}
+
+// checkUpgrades: k3s-config's values file stays a values file, and its
+// nodesOs a map with a string run.
+func checkUpgrades(c FileChange) error {
+	if c.Delete {
+		return fmt.Errorf("%s: k3s-config's values can be changed, not deleted", c.Path)
+	}
+	if len(c.Content) > 256<<10 {
+		return fmt.Errorf("%s: too big", c.Path)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(c.Content), &doc); err != nil {
+		return fmt.Errorf("%s: not YAML: %v", c.Path, err)
+	}
+	nodesOs, ok := doc["nodesOs"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s: nodesOs must be a map", c.Path)
+	}
+	if _, ok := nodesOs["run"].(string); !ok {
+		return fmt.Errorf("%s: nodesOs.run must be a string", c.Path)
+	}
+	return nil
 }
 
 func (rk RouterKind) check(c FileChange, clean string) error {
@@ -115,6 +140,12 @@ func validateChanges(req *ProposeRequest, r Rules) error {
 		seen[clean] = true
 		if r.DNSFile != "" && clean == c.Path && clean == r.DNSFile {
 			if err := checkDNS(c); err != nil {
+				return err
+			}
+			continue
+		}
+		if r.UpgradesFile != "" && clean == c.Path && clean == r.UpgradesFile {
+			if err := checkUpgrades(c); err != nil {
 				return err
 			}
 			continue

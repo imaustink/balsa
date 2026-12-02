@@ -15,11 +15,14 @@ export interface FakeAPI {
   fetch: ReturnType<typeof vi.fn>
   proposed: Proposed[]
   /** What the next requests get. */
-  set: (o: Partial<Pick<FakeAPI, 'snapshot' | 'repo' | 'dns' | 'proposeError'>>) => void
+  set: (o: Partial<Pick<FakeAPI, 'snapshot' | 'repo' | 'dns' | 'proposeError' | 'actError'>>) => void
   snapshot: Snapshot | { status: number; body: unknown }
   repo: RepoState | { status: number; body: unknown }
   dns: (names: string[]) => Answer[]
   proposeError?: { status: number; body: unknown }
+  // Node actions asked for, and what they get when they fail.
+  acted: { node: string; action: string; plan?: string }[]
+  actError?: { status: number; body: unknown }
 }
 
 // body undefined: not JSON (a proxy's error page), so json() fails.
@@ -32,6 +35,7 @@ const json = (status: number, body: unknown) => ({
 export function fakeAPI(o: Partial<Pick<FakeAPI, 'snapshot' | 'repo' | 'dns'>> = {}): FakeAPI {
   const api: FakeAPI = {
     proposed: [],
+    acted: [],
     snapshot: o.snapshot ?? demoSnap(),
     repo: o.repo ?? demoRepo(),
     dns: o.dns ?? (names => names.map(name => ({ name, lan: { addrs: ['192.0.2.200'] }, public: { addrs: ['198.18.0.77'] } }))),
@@ -48,6 +52,13 @@ export function fakeAPI(o: Partial<Pick<FakeAPI, 'snapshot' | 'repo' | 'dns'>> =
       const names = u.searchParams.getAll('name')
       const out: DNSAnswers = { server: 'blocky.blocky-system.svc:53', public: '1.1.1.1:53', answers: api.dns(names) }
       return json(200, out)
+    }
+    const nodeAct = u.pathname.match(/^\/api\/nodes\/([^/]+)\/([a-z]+)$/)
+    if (nodeAct && init?.method === 'POST') {
+      const body = init.body ? JSON.parse(String(init.body)) : {}
+      api.acted.push({ node: decodeURIComponent(nodeAct[1]), action: nodeAct[2], plan: body.plan })
+      if (api.actError) return json(api.actError.status, api.actError.body)
+      return json(200, { message: `${nodeAct[2]} ${nodeAct[1]}: done` })
     }
     if (u.pathname === '/api/proposals' && init?.method === 'POST') {
       if (api.proposeError) return json(api.proposeError.status, api.proposeError.body)
