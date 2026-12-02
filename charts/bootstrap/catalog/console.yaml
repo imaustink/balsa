@@ -53,7 +53,7 @@ apps:
              firmware updates there by pull request, spec.firmware only. */}}
       {{- $devicesPath := dig "network" "devicesPath" "" $console }}
       {{- $deviceGVR := splitList "/" $devices }}
-      {{- $image := "ghcr.io/imaustink/balsa-console:0.8.0" }}
+      {{- $image := "ghcr.io/imaustink/balsa-console:0.8.1" }}
       name: balsa-console
       image: {{ $image }}
       port: 8080
