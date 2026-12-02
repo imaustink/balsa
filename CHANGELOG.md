@@ -1,5 +1,126 @@
 # Changelog
 
+## v0.24.0
+
+The console's grid, easier to read: pods with what they bring, the gates
+along the ring, and each site's name over the pods it reaches. Each node
+shows its OS and whether it's up to date, the same cluster can be read as a
+rack or traced app by app, and, if a cluster turns them on, nodes can be
+cordoned, drained, rebooted, upgraded and powered from the console. The
+console also checks every site, and shows the LAN (devices, ports, PoE,
+clients, the internet link) when an operator keeps it in the cluster.
+
+- **console: is each node up to date?** Each node shows its OS and a light:
+  green when it has had the latest run of every system-upgrade-controller
+  Plan that selects it, amber when one waits its turn (or its kernel is
+  older than its peers'), cyan while one runs, magenta when kured says it
+  waits for a reboot. A sign floats over a node mid-update. The cluster
+  panel sums it up. Needs the system-upgrade-controller component (and
+  kured for reboots); the console now reads Plans (`upgrade.cattle.io`).
+- **console: a panel per node.** Click a node (or find it with ⌘K): its OS,
+  kernel and k3s version, each Plan's state on it, and a pending reboot.
+- **console: roll an OS upgrade across the nodes**, by pull request: it
+  bumps `nodesOs.run` in k3s-config's values, and system-upgrade-controller
+  runs `nodes-os` on every node again, one at a time. Offered when that
+  values file is in the repo the console opens pull requests on
+  (`BALSA_UPGRADES_FILE`, set by the catalog), and not while a run is going.
+- **console: node actions, off by default.** With
+  `components.console.actions: [nodes]`, people who may stage changes can,
+  straight away rather than through git: run the OS Plan on one node now,
+  cordon and uncordon, drain (evictions, which respect disruption budgets),
+  and reboot or shut down (a one-shot privileged Job on the node, in
+  `kube-system`, that never retries). Each asks first and leaves an Event
+  on the node naming who. Turning them on gives the console's ServiceAccount
+  `patch` on nodes, `create` on `pods/eviction`, events (in `default`) and
+  Jobs in `kube-system`.
+- **console: rack and trace.** Besides the map, the grid reads as a rack (a
+  unit per node, its pods slotted in by memory, its load and update light)
+  or as a trace (each app from its way in, through the app, to the nodes
+  its pods run on). Hover lights an app everywhere; the choice is
+  remembered.
+- **console: a quieter look.** Graphite panels with hairlines instead of
+  glowing glass; sentence-case labels instead of tracked capitals; one type
+  scale; an off-white primary button. Cyan marks the selection, and colour
+  otherwise means health, staged changes, or an app. The grid and the
+  rack's faceplates keep theirs. Only things that are happening blink.
+
+- **console: pods with their sidecars and volumes.** A pod with more than
+  one container, or with volumes, stands on a tile of its own: its main
+  container at the back, the others beside it instead of stacked on it, and
+  each volume it mounts as a cylinder wired to it. Its tooltip lists its
+  volumes. The snapshot's pods now say which claims they mount (`volumes`).
+- **console: the gates along the ring.** Every address traffic comes in by
+  stands in the ring's gap by the router, between the machines; the ring
+  leaves a wider gap when there are more of them. The hub in the middle,
+  and its block, are gone.
+- **console: hovering a gate lights its chain.** An ingress gate lights the
+  sites that come in by it and the pods they reach; everything else fades.
+  A gate lights only the beams leaving it.
+- **console: sites on the grid.** Each Ingress host is a component of its
+  own, in rows below the gates: a beam from the gate it comes in by, and on
+  to each pod it reaches (one host can reach more than one app). Named
+  without the cluster's domain; LAN-only sites dashed. Hover one to light
+  its way in and fade the rest; click to open the app.
+- **console: outside the cluster, as clouds.** Providers and backup buckets
+  float as clouds over their pads instead of stacked disks.
+- **console: the apps panel** lists tenants or the platform, one at a time;
+  a long list scrolls and can be searched, and a tab says when something on
+  it needs attention. **Events** (was Signals) scroll on their own.
+- **console: no flashing on pan and zoom.** A gesture moves the painted
+  scene; it's redrawn once, sharp, when the gesture rests.
+- **console: fixture mode, for working on it.** `capture-fixture.sh` saves
+  a running console's view of its cluster and repo; `go run . --fixture`
+  replays it, with proposals that merge themselves. See `console/README.md`.
+- **console: is each site up?** Every Ingress host is fetched once a
+  minute from inside the cluster; its window on the grid, and the trace,
+  show a light and the response time, and why when it's down (5xx, timeout,
+  a certificate that doesn't verify). On by default; `balsa.dev/check-path`
+  and `balsa.dev/check: "false"` on an Ingress bend it, and
+  `BALSA_SITE_CHECKS: "off"` turns it off.
+- **console: the network.** With `components.console.network.devices` naming
+  an operator's device resource (unifi-operator's
+  `unifi.imaustink.github.io/v1alpha1/devices`, which needs unifi-operator
+  0.8.0 for the live status), a Network page shows the internet link (from
+  the router object, `BALSA_ROUTER`), every switch, access point and gateway
+  with its firmware, ports, PoE draw and clients, and which client is which
+  node. The catalog grants the console read on that resource. Off unless
+  set.
+- **console: network actions, off by default.** With `network` in
+  `components.console.actions`: restart a device, upgrade its firmware, power
+  cycle a PoE port. Each is an annotation on the device object that the
+  operator carries out once; the console gets `patch` on the devices.
+- **console: firmware updates through git.** With
+  `components.console.network.devicesPath` naming the config repo folder the
+  device objects are synced from (`BALSA_NETWORK_DEVICES_PATH`), a device
+  with a firmware upgrade waiting gets an **Update** button (and **Update
+  all**, for several): a pull request setting `spec.firmware.version` to the
+  offered version on its Device document, comments and everything else kept,
+  even in a multi-document file as unifi-export writes them. Once Argo CD
+  syncs it, the operator installs it; the page shows the pull request as
+  staged, then the operator's `Firmware` condition. The console never holds
+  a UniFi credential, and the server refuses any change in that folder other
+  than `spec.firmware` on Device documents. A device that isn't in the
+  folder keeps the direct annotation (**Upgrade now**, with `network`
+  actions). Needs unifi-operator 0.9.0 for `spec.firmware` (the live status
+  and actions need 0.8.0). Off unless set.
+- **console: the way in, on the grid.** Each site's beam goes through its
+  app's Service before the pods. The DNS records the cluster keeps
+  (external-dns's DNSEndpoints), where they lead: those the internet uses
+  above the router, CNAMEs wired to the A records they point at; those for
+  a LAN address on their ingress gate, inside the network, marked LAN
+  only. A dashed boundary marks the network (VLAN) the
+  nodes are on, and its firewall zone, when the router's firewall is in the
+  cluster. With external-dns on, the console's ClusterRole gains read on
+  `dnsendpoints.externaldns.k8s.io`.
+- **console: power a node from outside, off by default.** With `power` in
+  `components.console.actions`, a node's panel offers power on (when it's
+  down) and power cycle, by whatever the node has: its switch port's PoE
+  (found from the network, or `components.console.power.nodes.<node>.poe`),
+  an outlet with an HTTP API (a smart plug, PDU or BMC: `on`, `off`,
+  `cycle` URLs), or Wake-on-LAN (a short, unprivileged Job of the console's
+  image on another node's host network). See the component README.
+- Console image 0.8.0.
+
 ## v0.23.3
 
 - **The console reads the cluster only while someone is looking** (console

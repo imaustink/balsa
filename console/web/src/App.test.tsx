@@ -29,9 +29,9 @@ describe('App', () => {
     expect(document.querySelector('.boot')).not.toBeNull()
     await tick(1500)
     expect(document.querySelector('.boot')).toBeNull()
-    expect(where()).toBe('grid')
-    expect(screen.getByText('LIVE')).toBeInTheDocument()
-    expect(screen.getByText('DEMO')).toBeInTheDocument()
+    expect(where()).toBe('Grid')
+    expect(screen.getByText('Live')).toBeInTheDocument()
+    expect(screen.getByText('Demo')).toBeInTheDocument()
   })
 
   it('the boot screen shows why it’s stuck', async () => {
@@ -43,14 +43,22 @@ describe('App', () => {
 
   it('every view by its hash, the rail and the tab bar', async () => {
     await boot()
-    for (const [hash, name] of [['#/apps', 'apps'], ['#/forge', 'forge'], ['#/dns', 'dns'], ['#/firewall', 'firewall'], ['#/staged', 'staged'], ['#/nowhere', 'grid'], ['#/forge/whoami', 'forge / whoami']] as const) {
+    for (const [hash, name] of [['#/apps', 'Apps'], ['#/forge', 'Forge'], ['#/dns', 'DNS'], ['#/firewall', 'Firewall'], ['#/network', 'Network'], ['#/staged', 'Staged'], ['#/nowhere', 'Grid'], ['#/forge/whoami', 'Forge / whoami']] as const) {
       await go(hash)
       expect(where()).toBe(name)
     }
     const rail = document.querySelector('.rail') as HTMLElement
     expect(within(rail).getByText('Staged').closest('a')!.querySelector('.badge')!.textContent).toBe('1')
     expect(within(rail).getByText('Grid').closest('a')).toHaveAttribute('href', '#/grid')
+    expect(document.querySelectorAll('.tabbar a')).toHaveLength(7)
+  })
+
+  it('no Network tab when the console doesn\u2019t read the LAN', async () => {
+    fakeAPI({ snapshot: demoSnap({ network: undefined }) })
+    render(<App />)
+    await tick(1500)
     expect(document.querySelectorAll('.tabbar a')).toHaveLength(6)
+    expect(within(document.querySelector('.rail') as HTMLElement).queryByText('Network')).toBeNull()
   })
 
   it('the command palette: ⌘K, jump to a view; Ctrl+K toggles it', async () => {
@@ -98,14 +106,14 @@ describe('App', () => {
 
   it('the grid: select an app, reconfigure it; the router panel', async () => {
     await boot()
-    const tenants = screen.getByText('TENANT APPS').closest('.panel') as HTMLElement
+    const tenants = screen.getByText('Apps', { selector: '.panel-head span' }).closest('.panel') as HTMLElement
     fireEvent.click(within(tenants).getByText('whoami'))
     const insp = document.querySelector('.inspector') as HTMLElement
     fireEvent.click(within(insp).getByRole('button', { name: /Reconfigure/ }))
     await tick()
     expect(location.hash).toBe('#/forge/whoami')
     await go('#/grid')
-    fireEvent.click(within(tenants.isConnected ? tenants : (screen.getByText('TENANT APPS').closest('.panel') as HTMLElement)).getByText('minecraft'))
+    fireEvent.click(within(tenants.isConnected ? tenants : (screen.getByText('Apps', { selector: '.panel-head span' }).closest('.panel') as HTMLElement)).getByText('minecraft'))
     fireEvent.click(within(document.querySelector('.inspector') as HTMLElement).getByRole('button', { name: /Expose a port/ }))
     await tick()
     expect(location.hash).toBe('#/forge/minecraft?s=ports')
@@ -150,7 +158,7 @@ describe('App', () => {
     expect(screen.getByText('AL')).toHaveAttribute('href', '/auth/logout')
     api.set({ snapshot: { status: 502, body: { error: 'gone' } } })
     await tick(4000)
-    expect(screen.getByText('SIGNAL LOST')).toBeInTheDocument()
+    expect(screen.getByText('Connection lost')).toBeInTheDocument()
   })
 
   it('a user without a sign-out link: initials only', async () => {

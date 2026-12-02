@@ -26,7 +26,7 @@ export function Firewall({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoS
   if (!fw) {
     return (
       <div className="page">
-        <div className="page-head"><div><div className="eyebrow">FIREWALL</div><h1>Firewall</h1></div></div>
+        <div className="page-head"><div><div className="eyebrow">Firewall</div><h1>Firewall</h1></div></div>
         <Panel className="empty-panel">
           <div className="empty-icon"><IconShield width={40} /></div>
           <div>
@@ -76,7 +76,7 @@ export function Firewall({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoS
     <div className="page fw-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">FIREWALL · {snap.router?.name ?? 'router'} · {fw.policies.length} policies · {fw.zones.length} custom zone{fw.zones.length === 1 ? '' : 's'}</div>
+          <div className="eyebrow">Firewall · {snap.router?.name ?? 'router'} · {fw.policies.length} policies · {fw.zones.length} custom zone{fw.zones.length === 1 ? '' : 's'}</div>
           <h1>Firewall</h1>
           <p className="lede">The router's zone-based firewall: networks grouped into zones, and policies that let one zone reach another. Policies the console adds are pull requests, one file each.</p>
         </div>

@@ -1,7 +1,7 @@
 import type { BackupTarget } from '../lib/api'
 import { ago } from '../lib/model'
 import { controllerLabel, describeSchedule, jobState, jobWhat, lastSuccess, stateHue, stateWord, worst, type Uplink } from '../lib/backups'
-import { IsoCylinder, IsoSlab, LabelStack, P } from './iso'
+import { IsoCloud, IsoSlab, LabelStack, P } from './iso'
 
 export interface StationPlace { t: BackupTarget; x: number; y: number; w: number; top: [number, number, number] }
 
@@ -19,9 +19,15 @@ export function BackupStation({ st, links, now, onHover, onLeave, onClick }: {
       <g className="backup-box" onPointerEnter={onHover} onPointerMove={onHover} onPointerLeave={onLeave}
         onClick={e => { e.stopPropagation(); onClick() }}>
         <IsoSlab x={st.x - 0.3} y={st.y - 0.3} z={0} w={st.w + 0.6} d={st.w + 0.6} h={0.5} hue={hue} />
-        {[0, 1, 2].map(i => <IsoCylinder key={i} x={cx} y={cy} z={0.5 + i * 0.42} r={0.78} h={0.32} hue={hue} />)}
+        <IsoCloud x={cx} y={cy} hue={hue}>
+          {/* a bucket */}
+          <g fill="none" stroke="#fff" strokeOpacity={0.85} strokeWidth={1.3} strokeLinejoin="round">
+            <ellipse cx={0} cy={-6} rx={7} ry={2.2} />
+            <path d="M-7,-6 L-5,7 Q0,9.2 5,7 L7,-6" />
+          </g>
+        </IsoCloud>
         {[0, 1, 2].map(i => {
-          const [lx, ly] = P(cx + 0.2, cy + 0.78, 0.66 + i * 0.42)
+          const [lx, ly] = P(st.x + 0.55 + i * 0.4, st.y + st.w - 0.2, 0.3)
           return <circle key={i} cx={lx} cy={ly} r={1.5} className={`bk-led ${i === 0 && state !== 'ok' ? 'warn' : ''}`} style={{ animationDelay: `${i * 0.41}s` }} />
         })}
       </g>

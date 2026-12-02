@@ -2,16 +2,37 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
-export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string }
+export interface Repo { url: string; branch: string; appsPath: string; writable: boolean; readOnly?: string; forwardsPath?: string; dnsFile?: string; upgradesFile?: string; devicesPath?: string }
 export interface Cluster {
   domain: string; version: string; demo: boolean; repo: Repo
   argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
+  actions?: string[] // what this person may do to the cluster directly: 'nodes', 'power', 'network'
 }
+export type UpgradeState = 'current' | 'pending' | 'applying'
+export interface NodeUpgrade { plan: string; kind: 'os' | 'k3s'; version?: string; state: UpgradeState }
 export interface Node {
   name: string; roles: string[] | null; ready: boolean; unschedulable: boolean
   arch: string; os: string; kernel: string; kubelet: string; ip: string
   cpu: Resource; memory: Resource; podCapacity: number; created: string
+  upgrades?: NodeUpgrade[]
+  rebootRequired?: boolean // undefined: unknown (no kured)
+  power?: NodePower // how the console can power it from outside; undefined: it can't
 }
+export interface NodePoE { device: string /* namespace/name */; name: string; port: number; portName?: string; powerW?: string; requested?: string }
+export interface NodePower {
+  poe?: NodePoE
+  mac?: string // for Wake-on-LAN
+  outlet?: string[] // which of on, off, cycle its outlet has
+  can?: ('power-on' | 'power-cycle')[]
+  onBy?: 'outlet' | 'wol' | 'poe' // how power-on would be done
+  cycleBy?: 'poe' | 'outlet' | 'outlet-off-on'
+}
+export interface UpgradePlan {
+  namespace: string; name: string; kind: 'os' | 'k3s'; version?: string
+  nodes: string[]; applying?: string[]; current: number
+  cordon?: boolean; drain?: boolean; rollable?: boolean
+}
+export interface Upgrades { plans: UpgradePlan[] }
 export interface App {
   name: string; kind: 'platform' | 'tenant' | 'root' | 'other'; component?: string; tenant?: string
   namespace: string; sync: string; health: string; message?: string; revision?: string
@@ -23,6 +44,7 @@ export interface Pod {
   ready: string; restarts: number; image: string; cpu: number; memory: number; created: string
   perNode?: boolean // a DaemonSet's, a static pod, Longhorn's instance manager: left behind by a drain
   containers: Container[] | null
+  volumes?: string[] // the PersistentVolumeClaims it mounts
 }
 export interface Container {
   name: string; image: string; sidecar?: boolean; ready: boolean; restarts: number
@@ -61,6 +83,33 @@ export interface Pool { name: string; addresses: string[]; autoAssign: boolean }
 export interface KEvent {
   time: string; type: string; namespace: string; object: string; reason: string; message: string; count: number
 }
+// Mirrors console/network.go and sites.go.
+export interface WAN {
+  up: boolean; ip?: string; isp?: string; latencyMs?: number
+  downloadBps: number; uploadBps: number; uptime?: number; availability?: string
+}
+export interface NetClient { mac: string; ip?: string; name?: string; essid?: string; signal?: number; rxBytes?: number; txBytes?: number; node?: string }
+export interface NetPort { idx: number; name?: string; up: boolean; speed?: number; poe?: { mode?: string; powerW?: string }; clients?: NetClient[] }
+export interface NetRequest { name: string; request: string; result?: 'Succeeded' | 'Failed' | string; message?: string; time?: string }
+export interface NetDevice {
+  id: string; namespace?: string; name: string; mac: string; model?: string; type?: string
+  state?: string; version?: string; upgradable?: boolean; upgradeTo?: string; ip?: string; uptime?: number
+  ports?: NetPort[]; clients?: NetClient[]
+  requests?: NetRequest[] // the last request of each kind; no result: the operator hasn't done it yet
+  // spec.firmware (a version, or "latest") and the operator's Firmware condition. Unset: unmanaged.
+  firmware?: NetFirmware
+  observedAt?: string; ready: boolean; message?: string
+}
+export interface NetFirmware { version: string; status?: 'True' | 'False' | string; reason?: string; message?: string }
+export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number }
+export interface SiteCheck { host: string; url: string; up: boolean; code?: number; ms: number; error?: string; checked: string }
+// Mirrors console/records.go: a public DNS record external-dns keeps (a
+// DNSEndpoint in git). endpoint: the DNSEndpoint, namespace/name.
+export interface DNSRecord {
+  name: string; type: 'A' | 'AAAA' | 'CNAME' | 'TXT' | string; targets: string[] | null; ttl?: number
+  endpoint: string; synced: boolean // external-dns has seen its latest version
+}
+
 export interface Snapshot {
   time: string; cluster: Cluster
   nodes: Node[] | null; apps: App[] | null; pods: Pod[] | null; services: Service[] | null
@@ -69,6 +118,10 @@ export interface Snapshot {
   router?: Router; traffic?: Traffic
   backups?: Backups
   providers?: Provider[]
+  upgrades?: Upgrades
+  sites?: SiteCheck[] // undefined: the checks are off
+  records?: DNSRecord[] // undefined: none, or no external-dns
+  network?: LAN
 }
 export interface ProviderLink {
   namespace: string; controller: string; pods?: string[]
@@ -89,7 +142,7 @@ export interface Proposal {
   number: number; title: string; url: string; branch: string; author?: string
   created: string; changes: FileChange[]; checks?: string
 }
-export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; error?: string }
+export interface RepoState { apps: AppFile[]; proposals: Proposal[]; forwards?: AppFile[]; policies?: AppFile[]; dns?: AppFile; upgrades?: AppFile; devices?: AppFile[]; error?: string }
 export interface Lookup { addrs?: string[]; cname?: string; nx?: boolean; error?: string }
 export interface Answer { name: string; lan: Lookup; public?: Lookup }
 export interface DNSAnswers { server: string; public?: string; answers: Answer[] }
@@ -118,6 +171,33 @@ export async function propose(title: string, body: string, changes: FileChange[]
   signIn(r, out)
   if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
   return out as ProposeResult
+}
+
+export type NodeActionName = 'cordon' | 'uncordon' | 'drain' | 'reboot' | 'shutdown' | 'upgrade' | 'power-on' | 'power-cycle'
+
+async function act(url: string, body: unknown): Promise<string> {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Balsa-Console': '1' },
+    body: JSON.stringify(body),
+  })
+  const out = await r.json().catch(() => ({}))
+  signIn(r, out)
+  if (!r.ok) throw new Error(out.error || `${r.status} ${r.statusText}`)
+  return out.message as string
+}
+
+/** One act on one node, straight to the cluster (BALSA_ACTIONS=nodes, or
+ *  power for power-on and power-cycle). */
+export async function nodeAction(node: string, action: NodeActionName, plan?: string): Promise<string> {
+  return act(`/api/nodes/${encodeURIComponent(node)}/${action}`, plan ? { plan } : {})
+}
+
+export type DeviceActionName = 'restart' | 'upgrade' | 'power-cycle-port'
+
+/** One act on one network device, by its operator (BALSA_ACTIONS=network). */
+export async function deviceAction(d: Pick<NetDevice, 'id' | 'namespace'>, action: DeviceActionName, port?: number): Promise<string> {
+  return act(`/api/network/devices/${encodeURIComponent(d.namespace ?? '')}/${encodeURIComponent(d.id)}/${action}`, port ? { port } : {})
 }
 
 export interface Sample { t: number; cpu: number; mem: number }

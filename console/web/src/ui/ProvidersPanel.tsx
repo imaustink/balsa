@@ -20,17 +20,17 @@ export function ProvidersPanel({ snap, onSelect, onOpenBackups, onClose }: Props
       <div className="insp-glow" />
       <header className="insp-head">
         <div>
-          <div className="eyebrow">OUTSIDE THE CLUSTER</div>
+          <div className="eyebrow">Outside the cluster</div>
           <h2>What the controllers talk to</h2>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button>
       </header>
 
       <div className="insp-stats">
-        <div><span>providers</span><b>{ps.length}</b></div>
-        <div><span>connections</span><b>{links.length}</b></div>
-        <div><span>failing</span><b style={{ color: failing ? 'var(--bad)' : undefined }}>{failing}</b></div>
-        <div><span>buckets</span><b>{buckets.length}</b></div>
+        <div><span>Providers</span><b>{ps.length}</b></div>
+        <div><span>Connections</span><b>{links.length}</b></div>
+        <div><span>Failing</span><b style={{ color: failing ? 'var(--bad)' : undefined }}>{failing}</b></div>
+        <div><span>Buckets</span><b>{buckets.length}</b></div>
       </div>
 
       {ps.length === 0 && (

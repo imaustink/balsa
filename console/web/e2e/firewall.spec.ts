@@ -203,7 +203,7 @@ test('removing the console\'s own policy, then it\'s gone', async ({ page }) => 
   await open(page, '#/firewall')
   await policy(page, 'guest-to-printer').getByTitle('Remove (a pull request)').click()
   const modal = page.locator('.modal')
-  await expect(modal.getByText('REMOVE · 1 file')).toBeVisible()
+  await expect(modal.getByText('Remove · 1 file')).toBeVisible()
   await expect(modal).toContainText('firewall-guest-to-printer.yaml (deleted)')
   await stagePR(page)
   await expect(policy(page, 'guest-to-printer').locator('.pill').last()).toHaveText('removing')

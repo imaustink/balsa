@@ -29,7 +29,7 @@ describe('Forge: a new app', () => {
     expect(screen.getByText('Start with an app')).toBeInTheDocument()
     expect(button('Stage pull request')).toBeDisabled()
     fireEvent.click(item('App'))
-    expect(screen.getByText('ADD · App')).toBeInTheDocument()
+    expect(screen.getByText('Add · App')).toBeInTheDocument()
     await user.click(button('Cancel'))
     expect(screen.getByText(/Drag an/)).toBeInTheDocument()
   })
@@ -60,11 +60,11 @@ describe('Forge: a new app', () => {
     expect(screen.getByText('● Ready to stage')).toBeInTheDocument()
 
     // the YAML, in the drawer
-    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'yaml' }))
+    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'YAML' }))
     expect(document.querySelector('.forge-drawer')!.textContent).toContain('wiki')
-    await user.click(within(document.querySelector('.forge-drawer .tabs') as HTMLElement).getByRole('button', { name: 'blueprint' }))
+    await user.click(within(document.querySelector('.forge-drawer .tabs') as HTMLElement).getByRole('button', { name: 'Blueprint' }))
     expect(document.querySelector('.blueprint')).not.toBeNull()
-    await user.click(within(document.querySelector('.forge-drawer .tabs') as HTMLElement).getByRole('button', { name: 'file' }))
+    await user.click(within(document.querySelector('.forge-drawer .tabs') as HTMLElement).getByRole('button', { name: 'File' }))
     expect(document.querySelector('.diff')).not.toBeNull()
     await user.click(screen.getByTitle('Close'))
     expect(document.querySelector('.forge-drawer')).toBeNull()
@@ -158,7 +158,7 @@ describe('Forge: an existing app', () => {
     expect(screen.getByDisplayValue('whoami')).toBeDisabled()
     await user.click(within(document.querySelector('.prompt') as HTMLElement).getByRole('button', { name: '+' }))
     await user.click(button('Done'))
-    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'diff' }))
+    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'Diff' }))
     expect(document.querySelector('.diff-head')!.textContent).toContain('+1')
     await user.click(button('Stage pull request'))
     expect(screen.getByDisplayValue('Update whoami')).toBeInTheDocument()
@@ -178,7 +178,7 @@ describe('Forge: an existing app', () => {
     expect(screen.getByText(/never prunes it/)).toBeInTheDocument()
     await user.click(button('Remove it'))
     expect(screen.queryByText('Volume', { selector: '.fn-text em' })).toBeNull()
-    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'yaml' }))
+    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'YAML' }))
     expect(document.querySelector('.forge-drawer')!.textContent).not.toContain('volumes')
   })
 
@@ -197,14 +197,14 @@ describe('Forge: an existing app', () => {
 
   it('“Expose a port” opens a new port at once', () => {
     show({ editing: 'minecraft', focusSection: 'ports' })
-    expect(screen.getByText('ADD · Port')).toBeInTheDocument()
+    expect(screen.getByText('Add · Port')).toBeInTheDocument()
   })
 
   it('raw YAML: edit it, back to the grid; bad YAML is refused', async () => {
     const alert = vi.fn()
     vi.stubGlobal('alert', alert)
     const { user } = show({ editing: 'whoami' })
-    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'yaml' }))
+    await user.click(within(document.querySelector('.forge-head') as HTMLElement).getByRole('button', { name: 'YAML' }))
     await user.click(button('edit raw yaml'))
     const ta = document.querySelector('textarea.raw') as HTMLTextAreaElement
     expect(document.querySelector('.fcanvas')).toHaveClass('locked')

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useDNS, type Answer, type RepoState, type Snapshot } from '../lib/api'
 import {
   applyDNSEdits, blockyAddress, byName, clusterHosts, coveringRecord, diffRecords, fmtLookup, ingressAddress, isPrivate,
@@ -70,7 +70,7 @@ export function DNS({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoState 
     <div className="page dns-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">DNS · BLOCKY{blocky ? ` · ${blocky}:53` : ''}{dnsFile ? ` · ${dnsFile}` : ''}</div>
+          <div className="eyebrow">DNS · Blocky{blocky ? ` · ${blocky}:53` : ''}{dnsFile ? ` · ${dnsFile}` : ''}</div>
           <h1>DNS</h1>
           <p className="lede">What the LAN's DNS server answers. Your own names, split horizon for the cluster's sites, and which resolvers answer for local domains. Every change is a pull request against Blocky's config.</p>
         </div>
@@ -125,13 +125,13 @@ export function DNS({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoState 
               }} />
           )}
           <div className="dns-table">
-            <div className="dt-head"><span>name</span><span>answer</span><span>LAN now</span><span>internet</span><span /></div>
+            <div className="dt-head"><span>Name</span><span>Answer</span><span>LAN now</span><span>Internet</span><span /></div>
             {mergeRows(current.records, draft.records).map(({ r, was, gone }) => {
               const a = dns.answers.get(r.name)
               const st = gone ? 'removing' : was === undefined && !current.records.some(x => x.name === r.name) ? 'new' : was !== undefined ? 'changed' : recordState(r, a)
               return (
                 <div key={r.name} className={`dt-row ${gone ? 'gone' : ''} ${st === 'new' || st === 'changed' ? 'edited' : ''}`}>
-                  <span className="mono name">{r.name}{splitMark(a)}</span>
+                  <span className="mono name">{dotBreaks(r.name)}{splitMark(a)}</span>
                   <span className="mono">{was !== undefined && <s className="dim">{was}</s>} {r.value}</span>
                   <span className="mono dim">{fmtLookup(a?.lan)}</span>
                   <span className="mono dim">{fmtLookup(a?.public)}</span>
@@ -159,14 +159,14 @@ export function DNS({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoState 
             and LAN-only names needn't be in public DNS at all.
           </p>
           <div className="dns-table split">
-            <div className="dt-head"><span>host</span><span>LAN gets</span><span>internet gets</span><span /></div>
+            <div className="dt-head"><span>Host</span><span>LAN gets</span><span>Internet gets</span><span /></div>
             {hosts.map(h => {
               const a = dns.answers.get(h.host)
               const rec = coveringRecord(draft.records, h.host)
               const note = splitNote(h, a, ingress, rec)
               return (
                 <div key={h.host} className="dt-row">
-                  <span className="mono name">{h.host}<em>{h.lan ? 'LAN only' : 'public'}{rec ? (rec.name === h.host ? ' · local record' : ` · under ${rec.name}`) : ''}</em></span>
+                  <span className="mono name">{dotBreaks(h.host)}<em>{h.lan ? 'LAN only' : 'public'}{rec ? (rec.name === h.host ? ' · local record' : ` · under ${rec.name}`) : ''}</em></span>
                   <span className="mono">{fmtLookup(a?.lan)}{rec && edits.has(`r:${rec.name}`) && rec.addrs.join() !== (a?.lan.addrs ?? []).join() && <em className="holo-text"> → {rec.value}</em>}</span>
                   <span className={`mono ${a?.public?.addrs?.some(isPrivate) ? 'warn-text' : 'dim'}`}>{fmtLookup(a?.public)}</span>
                   <span className="dt-act">
@@ -211,9 +211,9 @@ export function DNS({ snap, repo, onStaged }: { snap: Snapshot; repo: RepoState 
         </Panel>
 
         <Panel title="Upstreams and blocking" className="dns-upstreams">
-          <div className="kv"><span>upstreams</span><b className="mono">{current.upstreams?.join(' · ') ?? "balsa's defaults: Cloudflare and Quad9, over DNS-over-TLS"}</b></div>
-          <div className="kv"><span>blocking</span><b>{current.blocking ? `${current.blocking.lists.join(', ')} · for ${Object.keys(current.blocking.groups).join(', ') || 'no client group'}` : 'off: no lists'}</b></div>
-          <div className="kv"><span>asked at</span><b className="mono">{dns.server ?? '—'}{dns.public ? ` · internet: ${dns.public}` : ''}</b></div>
+          <div className="kv"><span>Upstreams</span><b className="mono">{current.upstreams?.join(' · ') ?? "balsa's defaults: Cloudflare and Quad9, over DNS-over-TLS"}</b></div>
+          <div className="kv"><span>Blocking</span><b>{current.blocking ? `${current.blocking.lists.join(', ')} · for ${Object.keys(current.blocking.groups).join(', ') || 'no client group'}` : 'off: no lists'}</b></div>
+          <div className="kv"><span>Asked at</span><b className="mono">{dns.server ?? '—'}{dns.public ? ` · internet: ${dns.public}` : ''}</b></div>
           <p className="sec-note">Lists, client groups and upstreams are edited in the file itself{dnsFile ? <> (<span className="mono">{dnsFile}</span>)</> : null}.</p>
         </Panel>
       </div>
@@ -320,4 +320,10 @@ function ForwardForm({ init, onCancel, onSave }: {
       </div>
     </div>
   )
+}
+
+/** A hostname that wraps after its dots, not in the middle of a label. */
+function dotBreaks(name: string) {
+  const parts = name.split('.')
+  return parts.map((p, i) => <Fragment key={i}>{p}{i < parts.length - 1 && <>.<wbr /></>}</Fragment>)
 }

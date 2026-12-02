@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail if the repo contains things that look like someone's real environment.
 
-balsa is public and generic: examples use example.com and 192.0.2.0/24
-(RFC 5737). This catches what slips through: private IP addresses, MAC
+balsa is public and generic: examples use example.com, 192.0.2.0/24
+(RFC 5737) and MAC addresses in 00:00:5e:00:53:xx (RFC 7042). This catches what slips through: private IP addresses, MAC
 addresses, AWS account IDs, Cloudflare R2 account endpoints, email addresses,
 private keys.
 
@@ -21,7 +21,8 @@ CHECKS = [
     ("private IPv4 address", re.compile(
         r"\b(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"
         r"|\b10\.(?!42\.|43\.)\d{1,3}\.\d{1,3}\.\d{1,3}\b")),  # 10.42/10.43: k3s's pod/service defaults
-    ("MAC address", re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")),
+    # 00:00:5e:00:53:xx is for documentation (RFC 7042), like 192.0.2.0/24.
+    ("MAC address", re.compile(r"\b(?!00:00:5[eE]:00:53:)(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")),
     ("AWS account ID", re.compile(r"arn:aws:[a-z0-9-]*:[a-z0-9-]*:\d{12}:")),
     ("R2 account endpoint", re.compile(r"\b[0-9a-f]{32}\.r2\.cloudflarestorage\.com")),
     ("email address", re.compile(

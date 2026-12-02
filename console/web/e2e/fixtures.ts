@@ -81,7 +81,7 @@ export type { Locator, Page }
 /** Opens a view and waits for the app to have its first snapshot. */
 export async function open(page: Page, hash = '#/grid') {
   await page.goto('/' + hash)
-  await expect(page.locator('.live')).toHaveText(/LIVE/)
+  await expect(page.locator('.live')).toHaveText(/Live/)
 }
 
 /** Waits for staged pull requests to merge themselves, then reloads (the
@@ -89,7 +89,7 @@ export async function open(page: Page, hash = '#/grid') {
 export async function afterMerge(page: Page) {
   await page.waitForTimeout(MERGE_MS + 300)
   await page.reload()
-  await expect(page.locator('.live')).toHaveText(/LIVE/)
+  await expect(page.locator('.live')).toHaveText(/Live/)
 }
 
 /** The stage modal: opens the pull request and checks it went out. */

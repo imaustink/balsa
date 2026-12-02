@@ -69,5 +69,13 @@
   "path": "balsa/blocky/values.yaml",
   "sha": "32d545ab6c200ad121344162277c6d1635bd296f",
   "content": "# Blocky's config for this cluster, merged over balsa's defaults.\nconfig:\n  # Names the router knows (DHCP hostnames) go to it.\n  conditional:\n    mapping:\n      lan: 198.51.100.1\n      100.51.198.in-addr.arpa: 198.51.100.1\n  clientLookup:\n    upstream: 198.51.100.1\n  # Our own names.\n  customDNS:\n    mapping:\n      nas.home.arpa: 198.51.100.30\n      printer.home.arpa: 198.51.100.31\n      # The LAN reaches the cluster directly, not through the router.\n      grafana.example.com: 192.0.2.200\n"
- }
+ },
+ "devices": [
+  {
+   "name": "devices",
+   "path": "network/devices/devices.yaml",
+   "sha": "749137908b7174313dbb189e25e770bae4a9b1d5",
+   "content": "# Exported by unifi-export from https://192.0.2.1 (site default).\n# The LAN's adopted devices. Firmware is managed where spec.firmware is set.\n---\n# UniFi id 6650a1e0c1d2e3f4a5b6c7d1: matches the spec\napiVersion: unifi.imaustink.github.io/v1alpha1\nkind: Device\nmetadata:\n  name: gateway\n  namespace: unifi\nspec:\n  controllerRef:\n    name: home\n  mac: 00:00:5e:00:53:01\n  name: Gateway\n  mode: Manage\n---\n# UniFi id 6650a1e0c1d2e3f4a5b6c7d2: matches the spec\napiVersion: unifi.imaustink.github.io/v1alpha1\nkind: Device\nmetadata:\n  name: switch-rack\n  namespace: unifi\nspec:\n  controllerRef:\n    name: home\n  mac: 00:00:5e:00:53:02\n  name: Rack switch\n  mode: Manage\n  ledOverride: \"on\" # so it can be found in the rack\n---\n# UniFi id 6650a1e0c1d2e3f4a5b6c7d3: matches the spec\napiVersion: unifi.imaustink.github.io/v1alpha1\nkind: Device\nmetadata:\n  name: ap-hallway\n  namespace: unifi\nspec:\n  controllerRef:\n    name: home\n  mac: 00:00:5e:00:53:03\n  name: Hallway AP\n  mode: Manage\n  radios:\n    - radio: na\n      channel: \"36\"\n      width: 80\n"
+  }
+ ]
 }

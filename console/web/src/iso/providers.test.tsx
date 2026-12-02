@@ -105,7 +105,7 @@ describe('ProvidersPanel', () => {
   it('each provider, who talks to it and what for; Inspect a controller; the backups', async () => {
     const onSelect = vi.fn(), onOpenBackups = vi.fn(), onClose = vi.fn()
     render(<ProvidersPanel snap={demoSnap()} onSelect={onSelect} onOpenBackups={onOpenBackups} onClose={onClose} />)
-    expect(document.querySelector('.insp-stats')!.textContent).toContain('connections3')
+    expect(document.querySelector('.insp-stats')!.textContent).toContain('Connections3')
     const secs = [...document.querySelectorAll('.prov-sec')]
     expect(secs.map(s => s.getAttribute('data-provider'))).toEqual(['cloudflare', 'letsencrypt'])
     expect(secs[0].textContent).toContain('DNS records for example.com')
@@ -120,7 +120,7 @@ describe('ProvidersPanel', () => {
   it('a failing link says why; none found says how to add one', () => {
     render(<ProvidersPanel snap={failing()} onSelect={vi.fn()} onOpenBackups={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText('Invalid API token')).toBeInTheDocument()
-    expect(document.querySelector('.insp-stats')!.textContent).toContain('failing1')
+    expect(document.querySelector('.insp-stats')!.textContent).toContain('Failing1')
     document.body.innerHTML = ''
     render(<ProvidersPanel snap={demoSnap({ providers: undefined, backups: undefined })} onSelect={vi.fn()} onOpenBackups={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText(/annotate the controller's pods/)).toBeInTheDocument()

@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +43,11 @@ type server struct {
 	auth   *auth
 	dns    Resolver // nil: no DNS server to ask
 
+	// What the console may do to the cluster directly (BALSA_ACTIONS), and
+	// what does it. Nil act: nothing.
+	actions []string
+	act     Actor
+
 	mu   sync.RWMutex
 	snap *Snapshot
 	err  error
@@ -53,6 +60,18 @@ type server struct {
 	seen     atomic.Int64 // last /api/snapshot request, unix nanoseconds
 	readMu   sync.Mutex   // one read at a time
 	interval time.Duration
+	kick     chan struct{} // read the cluster now
+}
+
+// refresh: read the cluster again soon, to show what an action did.
+func (s *server) refresh() {
+	if s.kick == nil {
+		return
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
 }
 
 func env(k, def string) string {
@@ -80,6 +99,14 @@ func githubAuth() (tokenSource, error) {
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	// A Wake-on-LAN Job runs this image too (power.go).
+	if len(os.Args) > 1 && os.Args[1] == "wol" {
+		if err := wakeOnLAN(os.Args[2:]); err != nil {
+			slog.Error("wol", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := run(ctx, os.Args[1:], nil)
@@ -112,6 +139,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 	var (
 		listen     = flags.String("listen", env("LISTEN", ":8080"), "address to serve on")
 		demo       = flags.Bool("demo", env("BALSA_DEMO", "") == "true", "serve a pretend cluster and repo")
+		fixture    = flags.String("fixture", env("BALSA_FIXTURE", ""), "serve a cluster and repo captured by capture-fixture.sh from this folder")
 		kubeconfig = flags.String("kubeconfig", "", "kubeconfig when running outside the cluster")
 		static     = flags.String("static", "", "serve the frontend from this directory instead of the embedded build")
 		interval   = flags.Duration("interval", 4*time.Second, "how often to read the cluster while someone is looking")
@@ -134,14 +162,27 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			// Only with the forwards or the firewall policies themselves to read.
 			ForwardsPath: map[bool]string{true: strings.Trim(env("BALSA_ROUTER_FORWARDS_PATH", ""), "/")}[env("BALSA_ROUTER_FORWARDS", "")+env("BALSA_ROUTER_POLICIES", "") != ""],
 			DNSFile:      strings.Trim(env("BALSA_DNS_FILE", ""), "/"),
+			UpgradesFile: strings.Trim(env("BALSA_UPGRADES_FILE", ""), "/"),
+			// Only with the devices themselves to read.
+			DevicesPath: map[bool]string{true: strings.Trim(env("BALSA_NETWORK_DEVICES_PATH", ""), "/")}[env("BALSA_NETWORK_DEVICES", "") != ""],
 		},
+		kick: make(chan struct{}, 1),
+	}
+	for _, a := range strings.Split(env("BALSA_ACTIONS", ""), ",") {
+		switch a = strings.TrimSpace(a); a {
+		case "":
+		case "nodes", "power", "network":
+			s.actions = append(s.actions, a)
+		default:
+			return stepError{"BALSA_ACTIONS", errors.New("unknown action " + strconv.Quote(a) + " (want: nodes, power, network)")}
+		}
 	}
 	a, err := authFromEnv()
 	if err != nil {
 		return stepError{"sign-in", err}
 	}
 	s.auth = a
-	if a.mode == "none" && !*demo {
+	if a.mode == "none" && !*demo && *fixture == "" {
 		log.Warn("no sign-in (set OIDC_ISSUER, or BALSA_AUTH=proxy behind oauth2-proxy): anyone who can reach the console can use it")
 	}
 	if v := env("BALSA_LAN_CIDRS", ""); v != "" {
@@ -151,7 +192,23 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		s.argo = "https://argocd." + s.domain
 	}
 
-	if *demo {
+	if *fixture != "" {
+		f, err := newFixture(*fixture)
+		if err != nil {
+			return stepError{"fixture", err}
+		}
+		if v := env("BALSA_DEMO_MERGE_IN", ""); v != "" {
+			if f.mergeIn, err = time.ParseDuration(v); err != nil {
+				return stepError{"BALSA_DEMO_MERGE_IN", err}
+			}
+		}
+		s.src, s.git, s.repo, s.act = f, f, f.repoInfo, f
+		if os.Getenv("BALSA_ACTIONS") == "" {
+			s.actions = []string{"nodes", "power", "network"} // pretend: nothing reaches the cluster
+		}
+		s.argo = firstNonEmpty(env("BALSA_ARGOCD_URL", ""), f.argo)
+		log.Info("fixture mode: a captured cluster and repo", "from", *fixture)
+	} else if *demo {
 		d := newDemo()
 		// For tests: proposals merge sooner, or the repo is read-only.
 		if v := env("BALSA_DEMO_MERGE_IN", ""); v != "" {
@@ -159,9 +216,12 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 				return stepError{"BALSA_DEMO_MERGE_IN", err}
 			}
 		}
-		s.src, s.git = d, d
+		s.src, s.git, s.act = d, d, d
+		if os.Getenv("BALSA_ACTIONS") == "" && env("BALSA_DEMO_READONLY", "") != "true" {
+			s.actions = []string{"nodes", "power", "network"}
+		}
 		s.domain, s.argo = demoDomain, "https://argocd."+demoDomain
-		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile}
+		s.repo = Repo{URL: demoRepoURL, Branch: "main", AppsPath: demoAppsPath, Writable: true, ForwardsPath: demoForwardsPath, DNSFile: demoDNSFile, UpgradesFile: demoUpgradesFile, DevicesPath: demoDevicesPath}
 		s.dns = d
 		if env("BALSA_DEMO_READONLY", "") == "true" {
 			s.repo.Writable = false
@@ -178,6 +238,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 		}{
 			{&k.forwards, "BALSA_ROUTER_FORWARDS"}, {&k.controller, "BALSA_ROUTER"},
 			{&k.policies, "BALSA_ROUTER_POLICIES"}, {&k.zones, "BALSA_ROUTER_ZONES"}, {&k.networks, "BALSA_ROUTER_NETWORKS"},
+			{&k.devices, "BALSA_NETWORK_DEVICES"},
 		} {
 			if *g.to, err = parseGVR(os.Getenv(g.env)); err != nil {
 				break
@@ -187,7 +248,23 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			return stepError{"router", err}
 		}
 		k.backupCfg = BackupConfig{Endpoint: env("BALSA_BACKUP_ENDPOINT", ""), Bucket: env("BALSA_BACKUP_BUCKET", "")}
-		s.src = k
+		k.host = hostJob{Namespace: env("BALSA_HOST_NAMESPACE", "kube-system"), Image: env("BALSA_HOST_IMAGE", "ubuntu:24.04")}
+		if k.power, err = parsePowerConfig(os.Getenv("BALSA_POWER")); err != nil {
+			return stepError{"BALSA_POWER", err}
+		}
+		k.selfImage = os.Getenv("BALSA_SELF_IMAGE")
+		if k.devices != nil && k.devices.Group != "" {
+			annDevice = k.devices.Group + "/"
+		}
+		if sc := env("BALSA_SITE_CHECKS", "on"); sc != "off" && sc != "false" {
+			every, err := time.ParseDuration(env("BALSA_SITE_CHECK_INTERVAL", "60s"))
+			if err != nil || every < 5*time.Second {
+				return stepError{"BALSA_SITE_CHECK_INTERVAL", fmt.Errorf("%q: want a duration of 5s or more", env("BALSA_SITE_CHECK_INTERVAL", ""))}
+			}
+			k.sites = newSiteChecker(every)
+			go k.sites.run(ctx)
+		}
+		s.src, s.act = k, k
 		if v := env("BALSA_DNS_SERVER", ""); v != "" {
 			pub := env("BALSA_DNS_PUBLIC", "1.1.1.1")
 			if pub == "none" {
@@ -204,7 +281,7 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			if err != nil {
 				return stepError{"config repo", err}
 			}
-			gh.forwardsPath, gh.dnsFile = s.repo.ForwardsPath, s.repo.DNSFile
+			gh.forwardsPath, gh.dnsFile, gh.upgradesFile, gh.devicesPath = s.repo.ForwardsPath, s.repo.DNSFile, s.repo.UpgradesFile, s.repo.DevicesPath
 			s.git, s.repo.Writable = gh, gh.Writable()
 		}
 	}
@@ -248,6 +325,8 @@ func (s *server) routes(web fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/repo", s.handleRepo)
 	mux.HandleFunc("POST /api/proposals", s.handlePropose)
 	mux.HandleFunc("GET /api/dns", s.handleDNS)
+	mux.HandleFunc("POST /api/nodes/{node}/{action}", s.handleNodeAction)
+	mux.HandleFunc("POST /api/network/devices/{namespace}/{device}/{action}", s.handleDeviceAction)
 	// Not an API call: JSON, not the frontend's page.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such API call: " + r.Method + " " + r.URL.Path})
@@ -269,6 +348,7 @@ func (s *server) loop(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-s.kick:
 		}
 	}
 }
@@ -355,6 +435,7 @@ func (s *server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Cluster.User = id.Name
 	out.Cluster.SignOut = s.auth.signOut()
+	out.Cluster.Actions = s.actionsFor(id)
 	if err != nil {
 		out.Warnings = append(out.Warnings, "stale: "+err.Error())
 	}
@@ -385,7 +466,12 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
 		return
 	}
-	if err := validateChanges(&req, s.rules()); err != nil {
+	rules := s.rules()
+	if err := s.deviceFiles(r.Context(), &rules, req); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := validateChanges(&req, rules); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
@@ -403,7 +489,7 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request) {
 // folder is set for them and the router's objects of that kind are known
 // (their kind and shape come from the cluster).
 func (s *server) rules() Rules {
-	r := Rules{AppsPath: s.repo.AppsPath, DNSFile: s.repo.DNSFile}
+	r := Rules{AppsPath: s.repo.AppsPath, DNSFile: s.repo.DNSFile, UpgradesFile: s.repo.UpgradesFile}
 	if s.repo.ForwardsPath == "" {
 		return r
 	}
@@ -420,6 +506,34 @@ func (s *server) rules() Rules {
 		r.RouterKinds = append(r.RouterKinds, RouterKind{Prefix: PolicyPrefix, APIVersion: fw.Template.APIVersion, Kind: fw.Template.Kind})
 	}
 	return r
+}
+
+// deviceFiles: when a proposal touches the devices folder, the files there
+// as they are, for checking that only spec.firmware changes.
+func (s *server) deviceFiles(ctx context.Context, r *Rules, req ProposeRequest) error {
+	r.DevicesPath = s.repo.DevicesPath
+	if r.DevicesPath == "" {
+		return nil
+	}
+	touches := false
+	for _, c := range req.Changes {
+		touches = touches || strings.HasPrefix(c.Path, r.DevicesPath+"/")
+	}
+	if !touches {
+		return nil
+	}
+	st, err := s.git.State(ctx)
+	if err != nil {
+		return err
+	}
+	if st.Error != "" {
+		return fmt.Errorf("can't read the device files: %s", st.Error)
+	}
+	r.DeviceFiles = map[string]string{}
+	for _, f := range st.Devices {
+		r.DeviceFiles[f.Path] = f.Content
+	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

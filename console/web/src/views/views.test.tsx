@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildUnits, stagedApps } from '../lib/model'
+import { buildUnits, stagedApps, type Unit } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
 import { Apps } from './Apps'
-import { Grid, useNarrow } from './Grid'
+import { AppsPanel, Grid, useNarrow } from './Grid'
 import { Staged } from './Staged'
 import { renderHook, act } from '@testing-library/react'
 
@@ -19,14 +19,14 @@ describe('Apps', () => {
     const user = userEvent.setup()
     const onSelect = vi.fn(), onNew = vi.fn()
     render(<Apps snap={snap} units={units} onSelect={onSelect} onNew={onNew} />)
-    expect(screen.getByText(`INVENTORY · ${units.length} namespaces · ${snap.apps!.length} applications`)).toBeInTheDocument()
+    expect(screen.getByText(`Inventory · ${units.length} namespaces · ${snap.apps!.length} applications`)).toBeInTheDocument()
     const rows = () => document.querySelectorAll('.at-row')
     expect(rows()).toHaveLength(units.length)
-    await user.click(screen.getByRole('button', { name: 'tenants' }))
+    await user.click(screen.getByRole('button', { name: 'Tenants' }))
     expect(rows()).toHaveLength(units.filter(u => u.kind === 'tenant').length)
-    await user.click(screen.getByRole('button', { name: 'platform' }))
+    await user.click(screen.getByRole('button', { name: 'Platform' }))
     expect(rows()).toHaveLength(units.filter(u => u.kind !== 'tenant').length)
-    await user.click(screen.getByRole('button', { name: 'all' }))
+    await user.click(screen.getByRole('button', { name: 'All' }))
     await user.type(screen.getByPlaceholderText(/Filter by name or host/), 'grafana.example')
     expect(rows()).toHaveLength(1)
     await user.clear(screen.getByPlaceholderText(/Filter by name or host/))
@@ -62,7 +62,7 @@ describe('Staged', () => {
       ] },
     ] })
     render(<Staged snap={snap} repo={r} />)
-    expect(screen.getByText(/GITOPS · github.com\/example\/homelab → main/)).toBeInTheDocument()
+    expect(screen.getByText(/GitOps · github.com\/example\/homelab → main/)).toBeInTheDocument()
     expect(screen.getByText('#40')).toBeInTheDocument()
     expect(screen.getByText('apps/uptime.yaml (new)')).toBeInTheDocument()
     expect(screen.getByText('checks: success')).toBeInTheDocument()
@@ -107,11 +107,11 @@ describe('Grid', () => {
     narrowAs(false)
     show()
     expect(screen.getByText('example.com', { selector: '.cluster-name' })).toBeInTheDocument()
-    expect(screen.getByText(/v1.34.1\+k3s1 · 5 nodes · 5 ready/)).toBeInTheDocument()
+    expect(screen.getByText(/v1.34.1\+k3s1 · 5 nodes, all ready/)).toBeInTheDocument()
     expect(screen.getByText(/1 cordoned: pi-04/)).toBeInTheDocument()
-    expect(screen.getByText('CPU')).toBeInTheDocument()
+    expect(screen.getByText('CPU', { selector: '.gauge-label' })).toBeInTheDocument()
     expect(screen.getByText('req/s in')).toBeInTheDocument()
-    expect(screen.getAllByText('SIGNALS').length).toBe(1)
+    expect(screen.getAllByText('Events').length).toBe(1)
     expect(document.querySelectorAll('.ev').length).toBeGreaterThan(0)
   })
 
@@ -119,13 +119,50 @@ describe('Grid', () => {
     narrowAs(false)
     const user = userEvent.setup()
     const p = show({ focus: 'minecraft' })
-    const attn = screen.getByText('NEEDS ATTENTION').closest('.panel') as HTMLElement
+    const attn = screen.getByText('Needs attention').closest('.panel') as HTMLElement
     await user.click(within(attn).getByText('dashboard'))
     expect(p.onSelect).toHaveBeenCalledWith('dashboard')
-    const tenants = screen.getByText('TENANT APPS').closest('.panel') as HTMLElement
+    const tenants = screen.getByText('Apps', { selector: '.panel-head span' }).closest('.panel') as HTMLElement
     expect(within(tenants).getByText('minecraft').closest('button')).toHaveClass('on')
     await user.click(within(tenants).getByText('whoami'))
     expect(p.onSelect).toHaveBeenLastCalledWith('whoami')
+  })
+
+  it('the apps panel: one kind at a time, following the scene filter and the focus', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const rows = () => [...document.querySelectorAll('.apps-list .tenant-row b')].map(b => b.textContent)
+    const tenants = units.filter(u => u.kind === 'tenant'), platform = units.filter(u => u.kind !== 'tenant')
+    const { rerender } = render(<AppsPanel units={units} focus={null} filter="all" onSelect={onSelect} />)
+    expect(rows()).toEqual(tenants.map(u => u.label))
+    expect(screen.getByRole('tab', { name: new RegExp(`Platform ${platform.length}`) })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /Platform/ }))
+    expect(rows()).toEqual(platform.map(u => u.label).sort((a, b) => a.localeCompare(b)))
+    await user.click(screen.getByText(platform[0].label))
+    expect(onSelect).toHaveBeenCalledWith(platform[0].id)
+    // the scene's filter picks the list; so does something picked in the scene
+    rerender(<AppsPanel units={units} focus={null} filter="tenant" onSelect={onSelect} />)
+    expect(screen.getByRole('tab', { name: /Tenants/ })).toHaveAttribute('aria-selected', 'true')
+    rerender(<AppsPanel units={units} focus={platform[1].id} filter="tenant" onSelect={onSelect} />)
+    expect(screen.getByRole('tab', { name: /Platform/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText(platform[1].label).closest('button')).toHaveClass('on')
+  })
+
+  it('the apps panel: a long list scrolls and can be searched; trouble shows on the other tab', async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 14 }, (_, i) => ({ ...units.find(u => u.kind !== 'tenant')!, id: `ns-${i}`, label: `svc-${i}`, health: 'healthy' as Unit['health'] }))
+    many[3] = { ...many[3], health: 'degraded' }
+    render(<AppsPanel units={[...units.filter(u => u.kind === 'tenant'), ...many]} focus={null} filter="all" onSelect={vi.fn()} />)
+    expect(document.querySelector('.apps-search')).toBeNull() // tenants: short
+    expect(screen.getByRole('tab', { name: /Platform/ }).querySelector('.tab-alert')).not.toBeNull()
+    await user.click(screen.getByRole('tab', { name: /Platform/ }))
+    expect(document.querySelector('.apps-list.long')).not.toBeNull()
+    await user.type(screen.getByPlaceholderText('Filter 14 platform apps'), 'svc-1')
+    expect(document.querySelectorAll('.apps-list .tenant-row')).toHaveLength(5) // 1, 10..13
+    await user.type(screen.getByPlaceholderText('Filter 14 platform apps'), 'x')
+    expect(screen.getByText(/Nothing matches/)).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(document.querySelectorAll('.apps-list .tenant-row')).toHaveLength(14)
   })
 
   it('staged changes open the staged page; the filter switches', async () => {
@@ -135,8 +172,8 @@ describe('Grid', () => {
     await user.click(screen.getByText(/pull request waiting to merge/))
     expect(p.onOpenStaged).toHaveBeenCalled()
     expect(screen.getByText('+uptime')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'tenants' }))
-    expect(screen.getByRole('button', { name: 'tenants' })).toHaveClass('on')
+    await user.click(screen.getByRole('button', { name: 'Tenants' }))
+    expect(screen.getByRole('button', { name: 'Tenants' })).toHaveClass('on')
   })
 
   it('rolling out, not failing: a quieter panel; unknown metrics; no traffic', async () => {
@@ -148,12 +185,12 @@ describe('Grid', () => {
     const u = buildUnits(s, repo.apps).filter(x => x.id !== 'dashboard').map(x => x.id === 'whoami' ? { ...x, health: 'progressing' as const } : x)
     const p = { onSelect: vi.fn(), onOpenStaged: vi.fn(), onOpenRouter: vi.fn() }
     render(<Grid snap={s} units={u} staged={[]} history={[]} focus={null} {...p} />)
-    expect(screen.getByText('ROLLING OUT')).toBeInTheDocument()
+    expect(screen.getByText('Rolling out')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'whoami', exact: true } as never))
     expect(p.onSelect).toHaveBeenCalledWith('whoami')
     expect(screen.getByText('tenant apps')).toBeInTheDocument()
     expect(screen.getByText(/^\? \/ \d+ cores$/)).toBeInTheDocument()
-    expect(screen.queryByText('STAGED CHANGES')).toBeNull()
+    expect(screen.queryByText('Staged changes')).toBeNull()
   })
 
   it('no tenants: says to forge one', () => {

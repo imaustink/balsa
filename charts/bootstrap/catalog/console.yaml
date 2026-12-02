@@ -21,8 +21,41 @@ apps:
       {{- $blockyUser := dig "blocky" "apps" "blocky" dict (.Values.components | default dict) }}
       {{- $blockyFile := first ($blockyUser.valueFiles | default list) | default (printf "%s/blocky/values.yaml" (trimSuffix "/" .Values.config.path)) }}
       {{- $sameRepo := eq (trimSuffix ".git" $repo.repoURL) (trimSuffix ".git" .Values.config.repoURL) }}
+      {{- /* With system-upgrade-controller: the nodes' OS and k3s upgrades,
+             and a rolling OS upgrade (a new nodesOs.run) through a pull
+             request on k3s-config's values file, when that's in the same
+             repo. */}}
+      {{- /* With external-dns: the public DNS records it keeps
+             (DNSEndpoints), drawn above the router. */}}
+      {{- $externalDNS := include "balsa.enabled" (dict "root" . "name" "external-dns" "entry" (index $cat "external-dns" | default dict)) }}
+      {{- $suc := include "balsa.enabled" (dict "root" . "name" "system-upgrade-controller" "entry" (index $cat "system-upgrade-controller" | default dict)) }}
+      {{- $sucUser := dig "system-upgrade-controller" "apps" "k3s-config" dict (.Values.components | default dict) }}
+      {{- $sucFile := first ($sucUser.valueFiles | default list) | default (printf "%s/k3s-config/values.yaml" (trimSuffix "/" .Values.config.path)) }}
+      {{- /* Acts on the cluster straight away, not through git: off unless
+             components.console.actions names them. "nodes": cordon,
+             uncordon, drain, reboot and shut down (a privileged Job on the
+             node), and run an OS upgrade on one node again. "power": power
+             a node on or cycle it from outside (its PoE port, an outlet,
+             Wake-on-LAN from a Job on another node). "network": restart
+             and upgrade the LAN's devices, cycle a PoE port. */}}
+      {{- $console := dig "console" dict (.Values.components | default dict) }}
+      {{- $actions := $console.actions | default list }}
+      {{- $nodeActions := has "nodes" $actions }}
+      {{- $powerActions := has "power" $actions }}
+      {{- $hostJobs := or $nodeActions $powerActions }}
+      {{- /* The LAN's devices, kept in the cluster by an operator
+             (components.console.network.devices: group/version/resource,
+             unifi-operator's Device, say): read, and annotated to ask for
+             a restart, an upgrade or a PoE cycle. */}}
+      {{- $devices := dig "network" "devices" "" $console }}
+      {{- /* A folder in the config repo holding those device objects
+             (components.console.network.devicesPath): the console stages
+             firmware updates there by pull request, spec.firmware only. */}}
+      {{- $devicesPath := dig "network" "devicesPath" "" $console }}
+      {{- $deviceGVR := splitList "/" $devices }}
+      {{- $image := "ghcr.io/imaustink/balsa-console:0.8.0" }}
       name: balsa-console
-      image: ghcr.io/imaustink/balsa-console:0.7.1
+      image: {{ $image }}
       port: 8080
       health:
         path: /healthz
@@ -62,6 +95,25 @@ apps:
         BALSA_DNS_FILE: {{ $blockyFile | quote }}
         {{- end }}
         {{- end }}
+        {{- if and $suc $sameRepo }}
+        BALSA_UPGRADES_FILE: {{ $sucFile | quote }}
+        {{- end }}
+        {{- if $actions }}
+        BALSA_ACTIONS: {{ join "," $actions | quote }}
+        {{- end }}
+        {{- if $devices }}
+        BALSA_NETWORK_DEVICES: {{ $devices | quote }}
+        {{- with $devicesPath }}
+        BALSA_NETWORK_DEVICES_PATH: {{ . | quote }}
+        {{- end }}
+        {{- end }}
+        {{- if $powerActions }}
+        {{- /* Wake-on-LAN runs this image (`/console wol <mac>`). */}}
+        BALSA_SELF_IMAGE: {{ $image | quote }}
+        {{- with $console.power }}
+        BALSA_POWER: {{ toJson . | quote }}
+        {{- end }}
+        {{- end }}
       # A GitHub App (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY) or a token
       # (GITHUB_TOKEN) that may push branches and open pull requests on the
       # tenant repo. `secretEnv: []` for a read-only console.
@@ -80,7 +132,8 @@ apps:
         readOnlyRootFilesystem: true
         capabilities: { drop: [ALL] }
       # Read-only, and never Secrets: the console only looks at the cluster.
-      # Every change goes through a pull request.
+      # Every change goes through a pull request, except the node actions a
+      # cluster turns on (components.console.actions), below.
       extraObjects:
         - apiVersion: rbac.authorization.k8s.io/v1
           kind: ClusterRole
@@ -128,6 +181,107 @@ apps:
             - apiGroups: [pkg.crossplane.io]
               resources: [providers]
               verbs: [get, list, watch]
+            # OS and k3s upgrades: system-upgrade-controller's Plans.
+            - apiGroups: [upgrade.cattle.io]
+              resources: [plans]
+              verbs: [get, list, watch]
+            {{- if $externalDNS }}
+            # Public DNS records: external-dns's DNSEndpoints.
+            - apiGroups: [externaldns.k8s.io]
+              resources: [dnsendpoints]
+              verbs: [get, list, watch]
+            {{- end }}
+            {{- if $devices }}
+            {{- if ne (len $deviceGVR) 3 }}
+            {{- fail "components.console.network.devices: want group/version/resource" }}
+            {{- end }}
+            # The LAN's devices (components.console.network.devices).
+            - apiGroups: [{{ index $deviceGVR 0 | quote }}]
+              resources: [{{ index $deviceGVR 2 | quote }}]
+              verbs: [get, list, watch{{ if or $powerActions (has "network" $actions) }}, patch{{ end }}]
+            {{- end }}
+        {{- if $nodeActions }}
+        # Node actions (components.console.actions: [nodes]): cordon and
+        # re-run an upgrade (patch the node), drain (evictions, which
+        # respect disruption budgets), and an Event on the node for each.
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: balsa-console-nodes
+          rules:
+            - apiGroups: [""]
+              resources: [nodes]
+              verbs: [patch]
+            - apiGroups: [""]
+              resources: [pods/eviction]
+              verbs: [create]
+        {{- end }}
+        {{- if $hostJobs }}
+        # Each node action (and power action) leaves an Event on the node.
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: balsa-console-events
+            namespace: default
+          rules:
+            - apiGroups: [""]
+              resources: [events]
+              verbs: [create]
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: balsa-console-events
+            namespace: default
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: balsa-console-events
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+        {{- end }}
+        {{- if $nodeActions }}
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: balsa-console-nodes
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: balsa-console-nodes
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+        {{- end }}
+        {{- if $hostJobs }}
+        # Reboot and shut down (a privileged Job pinned to the node), and
+        # Wake-on-LAN (a Job on another node's host network): in
+        # kube-system only.
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: balsa-console-host-jobs
+            namespace: kube-system
+          rules:
+            - apiGroups: [batch]
+              resources: [jobs]
+              verbs: [create]
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: balsa-console-host-jobs
+            namespace: kube-system
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: balsa-console-host-jobs
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+        {{- end }}
         - apiVersion: rbac.authorization.k8s.io/v1
           kind: ClusterRoleBinding
           metadata:

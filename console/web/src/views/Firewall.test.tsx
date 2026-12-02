@@ -25,7 +25,7 @@ const selects = () => within(form()).getAllByRole('combobox')
 describe('Firewall', () => {
   it('zones with their networks; the matrix; the policies', () => {
     show()
-    expect(screen.getByText('FIREWALL · gateway · 7 policies · 2 custom zones')).toBeInTheDocument()
+    expect(screen.getByText('Firewall · gateway · 7 policies · 2 custom zones')).toBeInTheDocument()
     const servers = screen.getByText('Servers', { selector: '.zone-name' }).closest('.zone-card')!
     expect(servers).toHaveClass('custom')
     expect(servers.textContent).toContain('VLAN 4 · 192.0.2.1/24')

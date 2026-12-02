@@ -23,7 +23,7 @@ test('the bucket lists every backup; Configure takes an app’s to the forge, an
 
   await expect(page).toHaveURL(/#\/forge\/reader\?s=backup/)
   const p = prompt(page)
-  await expect(p).toContainText('CONFIGURE · Backup')
+  await expect(p).toContainText('Configure · Backup')
   await p.getByRole('button', { name: 'every 6 hours' }).click()
   await p.getByRole('button', { name: 'Done' }).click()
   await expect(fnode(page, 'Backup')).toContainText('every 6 hours')

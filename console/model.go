@@ -26,6 +26,17 @@ type Snapshot struct {
 	// Services outside the cluster its controllers talk to (clouds, CAs,
 	// secret stores), with the controllers that do.
 	Providers []Provider `json:"providers,omitempty"`
+	// OS and k3s upgrades (system-upgrade-controller). Nil: none.
+	Upgrades *Upgrades `json:"upgrades,omitempty"`
+	// Each site (Ingress host), as the console last fetched it. Nil: the
+	// checks are off.
+	Sites []SiteCheck `json:"sites,omitempty"`
+	// Public DNS records the cluster keeps (external-dns's DNSEndpoints).
+	// Nil: none, or no external-dns.
+	Records []DNSRecord `json:"records,omitempty"`
+	// The LAN's switches, access points and gateway, and the internet
+	// link, when an operator keeps them in the cluster. Nil: unknown.
+	Network *LAN `json:"network,omitempty"`
 	// Parts of the snapshot that couldn't be read (no metrics-server, no
 	// Argo CD, ...), by name. The rest is still good.
 	Warnings []string `json:"warnings,omitempty"`
@@ -41,6 +52,12 @@ type Cluster struct {
 	// Who's signed in, for the PR body, and where to sign out (oidc only).
 	User    string `json:"user,omitempty"`
 	SignOut string `json:"signOut,omitempty"`
+	// What this person may do to the cluster directly (BALSA_ACTIONS, and
+	// only those who may stage changes): "nodes" (cordon, drain, reboot,
+	// re-run an upgrade), "power" (power a node on or cycle it from
+	// outside), "network" (restart and upgrade network devices, cycle a PoE
+	// port). Empty: nothing; every change is a pull request.
+	Actions []string `json:"actions,omitempty"`
 }
 
 type Repo struct {
@@ -59,6 +76,13 @@ type Repo struct {
 	// Blocky's values file in the repo, which the console edits for DNS
 	// (BALSA_DNS_FILE). Empty: it doesn't.
 	DNSFile string `json:"dnsFile,omitempty"`
+	// k3s-config's values file, whose nodesOs.run the console bumps to roll
+	// an OS upgrade across the nodes (BALSA_UPGRADES_FILE). Empty: it doesn't.
+	UpgradesFile string `json:"upgradesFile,omitempty"`
+	// A folder of the network's device objects (BALSA_NETWORK_DEVICES_PATH),
+	// where the console stages firmware updates: spec.firmware on Device
+	// documents, nothing else. Empty: it doesn't.
+	DevicesPath string `json:"devicesPath,omitempty"`
 }
 
 type Resource struct {
@@ -80,6 +104,48 @@ type Node struct {
 	Memory        Resource  `json:"memory"`
 	PodCapacity   int64     `json:"podCapacity"`
 	Created       time.Time `json:"created"`
+	// The system-upgrade-controller Plans that run on this node (OS and
+	// k3s upgrades), and whether this node has had each one's latest run.
+	Upgrades []NodeUpgrade `json:"upgrades,omitempty"`
+	// Whether the node waits for a reboot after an update (kured's
+	// kured_reboot_required). Nil: unknown (no kured).
+	RebootRequired *bool `json:"rebootRequired,omitempty"`
+	// How the console can power it from outside (its PoE port, an outlet,
+	// Wake-on-LAN). Nil: it can't.
+	Power *NodePower `json:"power,omitempty"`
+}
+
+// NodeUpgrade is one Plan on one node.
+type NodeUpgrade struct {
+	Plan    string `json:"plan"`
+	Kind    string `json:"kind"` // os, k3s
+	Version string `json:"version,omitempty"`
+	// current: the node has had the Plan's latest run; applying: it runs
+	// now; pending: it's waiting its turn.
+	State string `json:"state"`
+}
+
+// Upgrades are the cluster's system-upgrade-controller Plans.
+type Upgrades struct {
+	Plans []UpgradePlan `json:"plans"`
+}
+
+type UpgradePlan struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"` // os, k3s
+	Version   string `json:"version,omitempty"`
+	// The nodes it selects, those it runs on now, and how many have had its
+	// latest run.
+	Nodes    []string `json:"nodes"`
+	Applying []string `json:"applying,omitempty"`
+	Current  int      `json:"current"`
+	// Whether a node is cordoned (or drained) while the Plan runs on it.
+	Cordon bool `json:"cordon,omitempty"`
+	Drain  bool `json:"drain,omitempty"`
+	// The OS Plan balsa renders from k3s-config's nodesOs: a new
+	// nodesOs.run rolls it across the nodes again.
+	Rollable bool `json:"rollable,omitempty"`
 }
 
 // App is an Argo CD Application.
@@ -115,6 +181,8 @@ type Pod struct {
 	// manager): what a drain leaves.
 	PerNode    bool        `json:"perNode,omitempty"`
 	Containers []Container `json:"containers"`
+	// The PersistentVolumeClaims it mounts, by name (in its namespace).
+	Volumes []string `json:"volumes,omitempty"`
 }
 
 // Container is one of a pod's containers: its app containers, and init
@@ -165,6 +233,8 @@ type Ingress struct {
 	LAN       bool     `json:"lan"`
 	SSO       bool     `json:"sso"`
 	Backends  []string `json:"backends"`
+	// Its balsa.dev/check and balsa.dev/check-path annotations (sites.go).
+	check, checkPath string
 }
 
 type Volume struct {
@@ -333,8 +403,13 @@ type RepoState struct {
 	Policies []AppFile `json:"policies"`
 	// Blocky's values file (Repo.DNSFile). Nil: DNS isn't set up; no SHA:
 	// the file doesn't exist yet.
-	DNS   *AppFile `json:"dns,omitempty"`
-	Error string   `json:"error,omitempty"`
+	DNS *AppFile `json:"dns,omitempty"`
+	// k3s-config's values file (Repo.UpgradesFile), the same way.
+	Upgrades *AppFile `json:"upgrades,omitempty"`
+	// The YAML files in Repo.DevicesPath (device objects, any number per
+	// file). Nil: not set up.
+	Devices []AppFile `json:"devices,omitempty"`
+	Error   string    `json:"error,omitempty"`
 }
 
 type ProposeRequest struct {

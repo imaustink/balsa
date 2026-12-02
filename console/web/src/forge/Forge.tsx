@@ -34,6 +34,9 @@ interface Props {
 
 type PromptState = { mode: 'add' | 'edit'; nodeId: string; spec: Spec; inet: Inet; unplace?: boolean }
 
+/** The drawer's views, as their tabs name them. */
+const TAB = { blueprint: 'Blueprint', yaml: 'YAML', diff: 'Diff', file: 'File' } as const
+
 /** The forge: an app drawn as components on a grid. Drag them from the
  *  palette onto what they belong to, or click + on a component; each new
  *  one asks for its settings. It all becomes one app file, and a pull
@@ -147,7 +150,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
     <div className="forge2">
       <header className="forge-head">
         <div>
-          <div className="eyebrow">{editing ? 'RECONFIGURE' : 'FORGE'} · {path}</div>
+          <div className="eyebrow">{editing ? 'Reconfigure' : 'Forge'} · {path}</div>
           <h1>{editing ? <>Edit <span style={{ color: `hsl(${hue} 100% 70%)` }}>{editing.name}</span></> : 'Provision an app'}</h1>
         </div>
         <span className="grow" />
@@ -160,7 +163,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
         </div>
         <div className="seg small">
           {(['blueprint', 'yaml', 'diff'] as const).map(t => (
-            <button key={t} className={drawer === t ? 'on' : ''} disabled={!placed} onClick={() => setDrawer(d => (d === t ? null : t))}>{t === 'diff' && !editing ? 'file' : t}</button>
+            <button key={t} className={drawer === t ? 'on' : ''} disabled={!placed} onClick={() => setDrawer(d => (d === t ? null : t))}>{TAB[t === 'diff' && !editing ? 'file' : t]}</button>
           ))}
         </div>
         <button className="primary" disabled={blocked} onClick={() => setConfirm(true)}
@@ -176,7 +179,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
           <aside className="forge-drawer">
             <div className="tabs">
               {(['blueprint', 'yaml', 'diff'] as const).map(t => (
-                <button key={t} className={drawer === t ? 'on' : ''} onClick={() => setDrawer(t)}>{t === 'diff' && !editing ? 'file' : t}</button>
+                <button key={t} className={drawer === t ? 'on' : ''} onClick={() => setDrawer(t)}>{TAB[t === 'diff' && !editing ? 'file' : t]}</button>
               ))}
               <span className="grow" />
               {raw === null

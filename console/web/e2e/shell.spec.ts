@@ -11,7 +11,7 @@ const VIEWS: [string, string, RegExp | null][] = [
 
 test('the shell is live and names the cluster', async ({ page }) => {
   await open(page)
-  await expect(page.locator('.live')).toHaveText('LIVE')
+  await expect(page.locator('.live')).toHaveText('Live')
   await expect(page.locator('.demo-tag')).toBeVisible()
   await expect(page.locator('.cluster-name')).toHaveText('example.com')
   await expect(page.locator('.ro-chip')).toHaveCount(0)
@@ -22,7 +22,7 @@ for (const [label, hash, heading] of VIEWS) {
     await open(page, hash === 'grid' ? '#/apps' : '#/grid')
     await page.locator('nav.rail').getByRole('link', { name: label }).click()
     await expect(page).toHaveURL(new RegExp(`#/${hash}$`))
-    await expect(page.locator('.crumbs .where')).toHaveText(hash)
+    await expect(page.locator('.crumbs .where')).toHaveText(label)
     await expect(page.locator('nav.rail .rail-item.on')).toHaveText(new RegExp(label))
     if (heading) await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading)
     else await expect(page.locator('svg.scene, .scene').first()).toBeVisible()
@@ -31,7 +31,7 @@ for (const [label, hash, heading] of VIEWS) {
 
 test('an unknown route falls back to the grid', async ({ page }) => {
   await open(page, '#/nowhere')
-  await expect(page.locator('.crumbs .where')).toHaveText('grid')
+  await expect(page.locator('.crumbs .where')).toHaveText('Grid')
 })
 
 test('the staged badge counts open pull requests', async ({ page }) => {

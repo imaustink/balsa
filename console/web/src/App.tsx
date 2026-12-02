@@ -8,15 +8,17 @@ import { Inspector } from './ui/Inspector'
 import { RouterPanel } from './ui/RouterPanel'
 import { BackupsPanel } from './ui/BackupsPanel'
 import { ProvidersPanel } from './ui/ProvidersPanel'
+import { NodePanel } from './ui/NodePanel'
 import { forwardFile, forwardsTo } from './lib/forwards'
-import { IconApps, IconDNS, IconForge, IconGrid, IconPlus, IconSearch, IconShield, IconStaged, IconWarn } from './ui/icons'
+import { IconApps, IconDNS, IconForge, IconGrid, IconNetwork, IconPlus, IconSearch, IconShield, IconStaged, IconWarn } from './ui/icons'
 import { Apps } from './views/Apps'
 import { DNS } from './views/DNS'
 import { Firewall } from './views/Firewall'
 import { Grid } from './views/Grid'
+import { Network } from './views/Network'
 import { Staged } from './views/Staged'
 
-type View = 'grid' | 'apps' | 'forge' | 'dns' | 'firewall' | 'staged'
+type View = 'grid' | 'apps' | 'forge' | 'dns' | 'firewall' | 'network' | 'staged'
 type Route = { view: View; arg?: string; section?: string }
 
 const VIEWS = [
@@ -25,6 +27,7 @@ const VIEWS = [
   ['forge', IconForge, 'Forge'],
   ['dns', IconDNS, 'DNS'],
   ['firewall', IconShield, 'Firewall'],
+  ['network', IconNetwork, 'Network'],
   ['staged', IconStaged, 'Staged'],
 ] as const
 
@@ -46,9 +49,11 @@ export default function App() {
   const [routerOpen, setRouterOpen] = useState(false)
   const [backupsOpen, setBackupsOpen] = useState(false)
   const [providersOpen, setProvidersOpen] = useState(false)
+  const [nodeOpen, setNodeOpen] = useState<string | null>(null)
   // One panel at a time on the grid.
-  const panel = (which: 'router' | 'backups' | 'providers' | null) => {
+  const panel = (which: 'router' | 'backups' | 'providers' | null, node: string | null = null) => {
     setRouterOpen(which === 'router'); setBackupsOpen(which === 'backups'); setProvidersOpen(which === 'providers')
+    setNodeOpen(node)
   }
   const setFocus = (id: string | null) => { setFocusRaw(id); if (id) panel(null) }
   const [palette, setPalette] = useState(false)
@@ -64,7 +69,7 @@ export default function App() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
-      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(false); setProvidersOpen(false) }
+      if (e.key === 'Escape') { setFocusRaw(null); setRouterOpen(false); setBackupsOpen(false); setProvidersOpen(false); setNodeOpen(null) }
     }
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
@@ -81,20 +86,31 @@ export default function App() {
   const unit = units.find(u => u.id === focus)
   const taken = useMemo(() => new Set([...units.map(u => u.id), ...files.map(f => f.name), ...(snap?.apps ?? []).map(a => a.name), ...staged.map(s => s.name)]), [units, files, snap, staged])
 
+  // Network only when the console reads the LAN's devices.
+  const views = VIEWS.filter(([v]) => v !== 'network' || !!snap?.network)
   const commands: Command[] = useMemo(() => [
     { id: 'v-grid', group: 'Views', label: 'Grid', hint: 'the cluster, isometric', run: () => go('#/grid') },
     { id: 'v-apps', group: 'Views', label: 'Apps', hint: 'inventory', run: () => go('#/apps') },
     { id: 'v-dns', group: 'Views', label: 'DNS', hint: 'local records, split horizon, forwarding', run: () => go('#/dns') },
     { id: 'v-firewall', group: 'Views', label: 'Firewall', hint: 'zones, policies, check a connection', run: () => go('#/firewall') },
+    ...(snap?.network ? [{ id: 'v-network', group: 'Views', label: 'Network', hint: 'the internet link, switches, access points', run: () => go('#/network') }] : []),
     { id: 'v-staged', group: 'Views', label: 'Staged changes', hint: 'open pull requests', run: () => go('#/staged') },
     { id: 'a-new', group: 'Actions', label: 'Provision a new app', hint: 'forge', run: () => go('#/forge') },
     { id: 'a-router', group: 'Actions', label: 'Router port forwards', hint: 'see, add, remove', run: () => { go('#/grid'); setFocusRaw(null); panel('router') } },
     { id: 'a-backups', group: 'Actions', label: 'Backups', hint: 'what goes where, and how it went', run: () => { go('#/grid'); setFocusRaw(null); panel('backups') } },
     { id: 'a-providers', group: 'Actions', label: 'Outside the cluster', hint: 'clouds and services the controllers talk to', run: () => { go('#/grid'); setFocusRaw(null); panel('providers') } },
+    ...(snap?.nodes ?? []).map(n => ({
+      id: 'n-' + n.name, group: 'Nodes', label: n.name, hint: `${n.os} · ${!n.ready ? 'not ready' : n.unschedulable ? 'cordoned' : 'ready'}`,
+      run: () => { go('#/grid'); setFocusRaw(null); panel(null, n.name) },
+    })),
+    ...(snap?.network?.devices ?? []).map(d => ({
+      id: 'd-' + (d.namespace ?? '') + '/' + d.id, group: 'Network', label: d.name, hint: `${d.model ?? d.type ?? 'device'} · ${d.state?.toLowerCase() ?? 'unknown'}`,
+      run: () => go(`#/network/${encodeURIComponent((d.namespace ?? '') + '/' + d.id)}`),
+    })),
     ...units.map(u => ({ id: 'u-' + u.id, group: 'Inspect', label: u.label, hint: `${u.kind} · ns/${u.id}`, run: () => { setFocus(u.id); if (route.view !== 'apps') go('#/grid') } })),
     ...editable.map(f => ({ id: 'e-' + f.name, group: 'Reconfigure', label: `Edit ${f.name}`, hint: f.path, run: () => go(`#/forge/${f.name}`) })),
     ...editable.map(f => ({ id: 'p-' + f.name, group: 'Reconfigure', label: `Expose a port on ${f.name}`, hint: 'ports & load balancer', run: () => go(`#/forge/${f.name}?s=ports`) })),
-  ], [units, files, route.view])
+  ], [units, files, route.view, snap?.nodes, snap?.network]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = !!snap && booted
   const editing = route.view === 'forge' && route.arg ? editable.find(f => f.name === route.arg) : undefined
@@ -109,7 +125,7 @@ export default function App() {
         <a className="logo" href="#/grid" title="balsa console">
           <svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M16 9 22 12.5v7L16 23l-6-3.5v-7z" fill="currentColor" /></svg>
         </a>
-        {VIEWS.map(([v, Icon, label]) => (
+        {views.map(([v, Icon, label]) => (
           <a key={v} href={`#/${v}`} className={`rail-item ${route.view === v ? 'on' : ''}`} title={label}>
             <Icon />
             <span>{label}</span>
@@ -117,20 +133,20 @@ export default function App() {
           </a>
         ))}
         <span className="grow" />
-        {snap?.cluster.demo && <span className="demo-tag" title="A pretend cluster and repo">DEMO</span>}
+        {snap?.cluster.demo && <span className="demo-tag" title="A pretend cluster and repo">Demo</span>}
       </nav>
 
       <header className="top">
         <div className="crumbs">
-          <span className="brand">BALSA<em>//</em>CONSOLE</span>
+          <span className="brand">balsa<em>console</em></span>
           <span className="sep">/</span>
-          <span className="where">{{ grid: 'grid', apps: 'apps', forge: editing ? `forge / ${editing.name}` : 'forge', dns: 'dns', firewall: 'firewall', staged: 'staged' }[route.view]}</span>
+          <span className="where">{{ grid: 'Grid', apps: 'Apps', forge: editing ? `Forge / ${editing.name}` : 'Forge', dns: 'DNS', firewall: 'Firewall', network: 'Network', staged: 'Staged' }[route.view]}</span>
         </div>
         <span className="grow" />
         {snap?.warnings?.length ? <span className="warn-chip" title={snap.warnings.join('\n')}><IconWarn width={14} /> {snap.warnings.length}</span> : null}
         {repo?.error && <span className="warn-chip" title={repo.error}><IconWarn width={14} /> repo</span>}
         {!snap?.cluster.repo.writable && snap && <span className="ro-chip" title={snap.cluster.repo.readOnly ?? "the console can't stage changes"}>READ-ONLY</span>}
-        <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'SIGNAL LOST' : 'LIVE'}</span>
+        <span className={`live ${error ? 'lost' : ''}`}><i />{error ? 'Connection lost' : 'Live'}</span>
         <button className="kbar" onClick={() => setPalette(true)}><IconSearch width={15} /> Search <kbd>⌘K</kbd></button>
         <button className="primary" onClick={() => go('#/forge')} disabled={!snap?.cluster.repo.writable}><IconPlus width={15} /> <span className="label">New app</span></button>
         {snap?.cluster.user && (snap.cluster.signOut
@@ -143,7 +159,8 @@ export default function App() {
           <Grid snap={snap} units={units} staged={staged} history={history} focus={focus} onSelect={setFocus} onOpenStaged={() => go('#/staged')}
             onOpenRouter={() => { setFocusRaw(null); panel('router') }}
             onOpenBackups={() => { setFocusRaw(null); panel('backups') }}
-            onOpenProviders={() => { setFocusRaw(null); panel('providers') }} />
+            onOpenProviders={() => { setFocusRaw(null); panel('providers') }}
+            onOpenNode={name => { setFocusRaw(null); panel(null, name) }} pickedNode={unit ? null : nodeOpen} />
         )}
         {snap && route.view === 'apps' && <Apps snap={snap} units={units} onSelect={setFocus} onNew={() => go('#/forge')} />}
         {snap && route.view === 'forge' && (route.arg && !editing && repo === null ? null : (
@@ -152,6 +169,10 @@ export default function App() {
         ))}
         {snap && route.view === 'dns' && <DNS snap={snap} repo={repo} onStaged={refresh} />}
         {snap && route.view === 'firewall' && <Firewall snap={snap} repo={repo} onStaged={refresh} />}
+        {snap && route.view === 'network' && (
+          <Network snap={snap} repo={repo} onStaged={refresh} open={route.arg ? decodeURIComponent(route.arg) : undefined}
+            onOpen={k => { window.history.replaceState(null, '', k ? `#/network/${encodeURIComponent(k)}` : '#/network'); setRoute(readRoute()) }} />
+        )}
         {snap && route.view === 'staged' && <Staged snap={snap} repo={repo} />}
 
         {routerOpen && !unit && snap && route.view === 'grid' && (
@@ -165,6 +186,9 @@ export default function App() {
             editable={new Map(units.filter(u => u.file && !fileShape(u.file).byo).map(u => [u.id, u.file!.name]))}
             onConfigure={app => { setBackupsOpen(false); go(`#/forge/${app}?s=backup`) }} />
         )}
+        {nodeOpen && !unit && snap && route.view === 'grid' && (
+          <NodePanel key={nodeOpen} snap={snap} repo={repo} name={nodeOpen} onClose={() => setNodeOpen(null)} onStaged={refresh} />
+        )}
         {unit && snap && (route.view === 'grid' || route.view === 'apps') && (
           <Inspector key={unit.id} unit={unit} snap={snap} onClose={() => setFocus(null)}
             onEdit={s => go(`#/forge/${unit.id}${s ? `?s=${s}` : ''}`)}
@@ -174,7 +198,7 @@ export default function App() {
 
       {/* phones: the rail, as a tab bar */}
       <nav className="tabbar">
-        {VIEWS.map(([v, Icon, label]) => (
+        {views.map(([v, Icon, label]) => (
           <a key={v} href={`#/${v}`} className={route.view === v ? 'on' : ''}>
             <Icon width={20} />
             <span>{label}</span>

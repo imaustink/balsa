@@ -4,6 +4,7 @@ import {
   canWriteForwards, forwardFile, forwardIssues, forwardPath, forwardTargets, forwardYAML, fwdTargetLabel,
   slugID, stagedForwards, typingID, type ForwardDraft, type Proto,
 } from '../lib/forwards'
+import { fmtRate } from '../lib/network'
 import { StageModal } from '../ui/StageModal'
 import { Pill } from './hud'
 import { IconClose, IconPlus, IconTrash } from './icons'
@@ -21,6 +22,7 @@ type Stage = { title: string; body: string; changes: { path: string; content?: s
  *  pull request, like everything else. */
 export function RouterPanel({ snap, repo, onClose, onStaged }: Props) {
   const router = snap.router
+  const wan = snap.network?.wan
   const targets = useMemo(() => forwardTargets(snap.services ?? [], snap.nodes ?? []), [snap.services, snap.nodes])
   const writable = canWriteForwards(snap.cluster.repo, router)
   const staged = stagedForwards(repo?.proposals ?? [], snap.cluster.repo)
@@ -42,7 +44,7 @@ export function RouterPanel({ snap, repo, onClose, onStaged }: Props) {
       <div className="insp-glow" />
       <header className="insp-head">
         <div>
-          <div className="eyebrow">ROUTER{router?.address ? ` · ${router.address.replace(/^https?:\/\//, '')}` : ''}</div>
+          <div className="eyebrow">Router{router?.address ? ` · ${router.address.replace(/^https?:\/\//, '')}` : ''}</div>
           <h2>{router?.name ?? 'Router'}</h2>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close (Esc)"><IconClose /></button>
@@ -58,11 +60,21 @@ export function RouterPanel({ snap, repo, onClose, onStaged }: Props) {
       {router && (
         <>
           <div className="insp-stats">
-            <div><span>status</span><b style={{ color: router.ready ? 'var(--ok)' : 'var(--warn)' }}>{router.ready ? 'in sync' : 'not ready'}</b></div>
-            <div><span>forwards</span><b>{router.forwards.length}</b></div>
-            <div><span>version</span><b>{router.version ?? '—'}</b></div>
-            <div><span>staged</span><b>{staged.length}</b></div>
+            <div><span>Status</span><b style={{ color: router.ready ? 'var(--ok)' : 'var(--warn)' }}>{router.ready ? 'in sync' : 'not ready'}</b></div>
+            <div><span>Forwards</span><b>{router.forwards.length}</b></div>
+            <div><span>Version</span><b>{router.version ?? '—'}</b></div>
+            <div><span>Staged</span><b>{staged.length}</b></div>
           </div>
+          {wan && (
+            <div className="kv wan-line">
+              <span>Internet</span>
+              <b>
+                <span style={{ color: wan.up ? 'var(--ok)' : 'var(--bad)' }}>{wan.up ? 'up' : 'down'}</span>
+                <span className="mono dim"> · ↓{fmtRate(wan.downloadBps)} ↑{fmtRate(wan.uploadBps)}{wan.latencyMs !== undefined ? ` · ${wan.latencyMs} ms` : ''}{wan.isp ? ` · ${wan.isp}` : ''}</span>
+                {' '}<a href="#/network">network</a>
+              </b>
+            </div>
+          )}
 
           <section className="insp-sec">
             <h3>Port forwards <span>from the internet</span></h3>

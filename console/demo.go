@@ -29,6 +29,10 @@ type Demo struct {
 	mergeIn   time.Duration      // how long a proposal waits to merge itself
 	policies  map[string]AppFile // firewall policy files, by policy name
 	dns       AppFile            // Blocky's values file
+	// k3s-config's values file, and what node actions would have done.
+	upgradesFile AppFile
+	sim          *nodeSim
+	devices      AppFile // the network's device objects (demo_devices.go)
 }
 
 type demoApp struct {
@@ -192,6 +196,9 @@ func newDemo() *Demo {
 	d.setForward("minecraft-java", demoMinecraftForward)
 	d.setPolicy("guest-to-printer", demoGuestPolicy)
 	d.setDNS(demoDNSValues)
+	d.setUpgrades(demoUpgradesValues)
+	d.setDevices(demoDevicesYAML)
+	d.sim = newNodeSim()
 	for name, content := range demoAppFiles {
 		d.setApp(name, content, d.start.Add(-72*time.Hour))
 	}
@@ -246,6 +253,17 @@ func (d *Demo) tick(now time.Time) {
 				d.setDNS(c.Content)
 				continue
 			}
+			if c.Path == demoDevicesFile {
+				// The operator picks up spec.firmware (applyFirmware).
+				d.setDevices(c.Content)
+				continue
+			}
+			if c.Path == demoUpgradesFile {
+				// A new nodesOs.run: the OS Plan rolls across the nodes.
+				d.setUpgrades(c.Content)
+				d.sim.rollOut(rollablePlan, now)
+				continue
+			}
 			if pol, ok := strings.CutPrefix(c.Path, demoForwardsPath+"/"+PolicyPrefix); ok {
 				name := strings.TrimSuffix(pol, ".yaml")
 				if c.Delete {
@@ -280,8 +298,8 @@ func (d *Demo) State(ctx context.Context) (*RepoState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.tick(time.Now())
-	dns := d.dns
-	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}, Policies: []AppFile{}, DNS: &dns}
+	dns, up := d.dns, d.upgradesFile
+	st := &RepoState{Apps: []AppFile{}, Proposals: []Proposal{}, Forwards: []AppFile{}, Policies: []AppFile{}, DNS: &dns, Upgrades: &up}
 	for _, f := range d.forwards {
 		st.Forwards = append(st.Forwards, f)
 	}
@@ -289,6 +307,7 @@ func (d *Demo) State(ctx context.Context) (*RepoState, error) {
 		st.Policies = append(st.Policies, f)
 	}
 	sort.Slice(st.Policies, func(i, j int) bool { return st.Policies[i].Name < st.Policies[j].Name })
+	st.Devices = []AppFile{d.devices}
 	sort.Slice(st.Forwards, func(i, j int) bool { return st.Forwards[i].Name < st.Forwards[j].Name })
 	for _, a := range d.apps {
 		st.Apps = append(st.Apps, a.file)
@@ -611,7 +630,17 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	}
 	s.Traffic.RPS = round(s.Traffic.RPS)
 
+	demoMounts(s)
+	demoUpgrades(s)
 	s.Events = d.events(now)
+	s.Network = demoLAN(now)
+	s.Records = demoRecords(s)
+	s.Sites = demoSites(s, now)
+	fw := deviceFirmware(d.devices.Content)
+	applyFirmware(s.Network, fw, d.sim, now, false)
+	d.sim.apply(s, now)
+	applyFirmware(s.Network, fw, d.sim, now, true)
+	applyPower(s, demoPower, true)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
 }
@@ -643,6 +672,30 @@ func demoContainers(p Pod) []Container {
 		side("copyutil", "quay.io/argoproj/argocd:v3.2.0", 1, p.Memory/5)
 	}
 	return out
+}
+
+// demoMounts gives each volume to the pod that mounts it: a StatefulSet's
+// pod by its claim's name (<template>-<pod>), otherwise its namespace's first
+// workload.
+func demoMounts(s *Snapshot) {
+	for _, v := range s.Volumes {
+		at := -1
+		for i, p := range s.Pods {
+			if p.Namespace != v.Namespace || p.PerNode {
+				continue
+			}
+			if strings.HasSuffix(v.Name, "-"+p.Name) || v.Name == p.Name {
+				at = i
+				break
+			}
+			if at < 0 && !strings.Contains(v.Name, "postgres") == !strings.Contains(p.Name, "postgres") {
+				at = i
+			}
+		}
+		if at >= 0 {
+			s.Pods[at].Volumes = append(s.Pods[at].Volumes, v.Name)
+		}
+	}
 }
 
 // demoEndpoints points each Service at its pods, as a selector would.
