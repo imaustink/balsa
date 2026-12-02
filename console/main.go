@@ -60,7 +60,7 @@ type server struct {
 	seen     atomic.Int64 // last /api/snapshot request, unix nanoseconds
 	readMu   sync.Mutex   // one read at a time
 	interval time.Duration
-	kick chan struct{} // read the cluster now
+	kick     chan struct{} // read the cluster now
 }
 
 // refresh: read the cluster again soon, to show what an action did.
