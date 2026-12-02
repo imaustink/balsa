@@ -40,6 +40,22 @@
       {{ (k3s_server_flags | join(' ')).split() +
          (k3s_tls_sans | map('regex_replace', '^', '--tls-san ') | join(' ')).split() }}
 
+# k3s_server_config plus the controller-manager's and scheduler's leader
+# election timing (k3s_leader_election), added to any args of those set there.
+- name: Server config, with leader election timing
+  vars:
+    le: "{{ k3s_leader_election | default({}, true) }}"
+    le_args: >-
+      {{ [] if not le else
+         ['leader-elect-lease-duration=' ~ le.lease_duration ~ 's',
+          'leader-elect-renew-deadline=' ~ le.renew_deadline ~ 's',
+          'leader-elect-retry-period=' ~ le.retry_period ~ 's'] }}
+  ansible.builtin.set_fact:
+    k3s_server_config_effective: >-
+      {{ k3s_server_config if not le else
+         k3s_server_config | combine({'kube-controller-manager-arg': le_args, 'kube-scheduler-arg': le_args},
+                                     list_merge='append') }}
+
 # ---- servers -------------------------------------------------------------
 - name: k3s server
   when: inventory_hostname in groups[k3s_server_group]
@@ -80,6 +96,34 @@
         daemon_reload: true
       tags: [k3s_start_guards]
 
+    # k3s's own controllers elect a leader through wrangler, which reads its
+    # timing only from the environment. Unlike the start guards above, a
+    # change here restarts k3s (with the config drop-in, below).
+    - name: k3s's own leader election timing (k3s_leader_election)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/k3s.service.d/balsa-leader-election.conf
+        content: |
+          # Managed by balsa (modules/k3s-patroni, role k3s): k3s_leader_election.
+          [Service]
+          Environment=CATTLE_ELECTION_LEASE_DURATION={{ k3s_leader_election.lease_duration }}s
+          Environment=CATTLE_ELECTION_RENEW_DEADLINE={{ k3s_leader_election.renew_deadline }}s
+          Environment=CATTLE_ELECTION_RETRY_PERIOD={{ k3s_leader_election.retry_period }}s
+        mode: "0644"
+      when: k3s_leader_election | default({}, true) | length > 0
+      register: k3s_election_dropin
+
+    - name: No leader election drop-in (k3s_leader_election is empty)
+      ansible.builtin.file:
+        path: /etc/systemd/system/k3s.service.d/balsa-leader-election.conf
+        state: absent
+      when: k3s_leader_election | default({}, true) | length == 0
+      register: k3s_election_dropin_absent
+
+    - name: Reload systemd for the leader election drop-in
+      when: k3s_election_dropin is changed or k3s_election_dropin_absent is changed
+      ansible.builtin.systemd:
+        daemon_reload: true
+
     - name: Require the secrets for a new install
       ansible.builtin.assert:
         that:
@@ -97,25 +141,26 @@
         owner: root
         group: root
         mode: "0755"
-      when: k3s_server_config | length > 0
+      when: k3s_server_config_effective | length > 0
 
     - name: k3s config drop-in (k3s_server_config)
       ansible.builtin.copy:
         dest: "/etc/rancher/k3s/config.yaml.d/{{ k3s_server_config_file }}"
         content: |
-          # Managed by balsa (modules/k3s-patroni, role k3s): k3s_server_config.
-          {{ k3s_server_config | to_nice_yaml(indent=2) }}
+          # Managed by balsa (modules/k3s-patroni, role k3s): k3s_server_config
+          # and k3s_leader_election.
+          {{ k3s_server_config_effective | to_nice_yaml(indent=2) }}
         owner: root
         group: root
         mode: "0600"
-      when: k3s_server_config | length > 0
+      when: k3s_server_config_effective | length > 0
       register: k3s_dropin
 
     - name: No k3s config drop-in (k3s_server_config is empty)
       ansible.builtin.file:
         path: "/etc/rancher/k3s/config.yaml.d/{{ k3s_server_config_file }}"
         state: absent
-      when: k3s_server_config | length == 0
+      when: k3s_server_config_effective | length == 0
       register: k3s_dropin_absent
 
     - name: Download the k3s install script
@@ -183,7 +228,10 @@
       ansible.builtin.systemd:
         name: k3s
         state: restarted
-      when: k3s_bin.stat.exists and (k3s_dropin is changed or k3s_dropin_absent is changed)
+      when: >-
+        k3s_bin.stat.exists and
+        (k3s_dropin is changed or k3s_dropin_absent is changed or
+         k3s_election_dropin is changed or k3s_election_dropin_absent is changed)
       register: k3s_dropin_restart
 
     - name: Wait for the server to be Ready again

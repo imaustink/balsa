@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.24.2
+
+Fewer writes to the k3s datastore and a lighter Prometheus, measured on a
+9-node Raspberry Pi cluster.
+
+- **Leader-election leases renew less often.** Each renewal is a write to the
+  k3s datastore, and at Kubernetes' 2 s they were ~75% of its writes.
+  - k3s-patroni, role `k3s`: new `k3s_leader_election` (default 60/40/10 s)
+    for the controller-manager, scheduler and k3s's own controllers. It's
+    added to the server config drop-in and a unit drop-in, and a change
+    restarts k3s one server at a time. `{}` keeps 15/10/2.
+  - kube-vip: 30/20/5 s (was 15/10/2). If the VIP holder dies hard, the VIP
+    moves after ~35 s instead of ~17 s; nodes reach the API through k3s's
+    own server list meanwhile.
+  - The app chart's `database.primaryLease` (CloudNativePG
+    `spec.primaryLease`): 30/20/10 s (was CloudNativePG's 15/10/2). A standby
+    promotes ~30 s after the primary's node dies hard; a switchover still
+    hands over at once.
+- **Prometheus keeps ~25% fewer series** (~77k of ~305k on a 5-server
+  cluster):
+  - the API server's SLO rules (availability, burn rate, latency histogram,
+    SLO alerts) are off, ~2.5 s of evaluation a minute, and so is the
+    `apiserver_request_sli_duration_seconds` histogram only they read;
+  - the apiserver job no longer keeps the kubelet's, scheduler's and volume
+    metrics that k3s serves from the same registry, and the kubelet job no
+    longer keeps the scheduler's, watch cache's and feature-gate series;
+  - Longhorn's REST client and workqueue histograms are dropped.
+  No other rule reads any of them. The API server dashboard's SLO and latency
+  panels go blank; turn the four `defaultRules.rules.kubeApiserver*` back on
+  (and remove the relabeling) to restore them.
+
 ## v0.24.1
 
 - **console: devices next to the router objects.**

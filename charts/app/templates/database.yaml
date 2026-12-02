@@ -39,6 +39,10 @@ spec:
   imageName: {{ . }}
   {{- end }}
   primaryUpdateMethod: switchover
+  {{- with $db.primaryLease }}
+  primaryLease:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   storage:
     size: {{ $db.size }}
     {{- with $db.storageClass }}
