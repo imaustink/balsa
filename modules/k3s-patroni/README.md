@@ -277,6 +277,21 @@ datastore): keep old tokens when you rotate.
   then it starts anyway), and `TimeoutStartSec` (`k3s_start_timeout`, 15 min)
   kills and restarts a start that never finishes. Containers keep running
   through that.
+- **Ready isn't caught up: restart servers only after the last one caught
+  up.** kine feeds each server's API watch cache by reading new rows in
+  order, and compaction deletes old revisions behind it. A server whose
+  reader falls behind compaction finds only deleted rows, fills each as a
+  `gap-` row (about one a second, slower than a cluster writes), and never
+  catches up. Every server stuck the same way, controllers crash-looping on
+  cache timeouts and pods stuck Pending, for 15 hours: that's what restarting
+  five servers 30 s apart (each Ready within seconds) once did. The role now
+  waits after each restart until `k3s-caught-up` finds the server within
+  `k3s_catch_up_max_behind` (1000) revisions of the datastore for
+  `k3s_catch_up_steady_seconds` (90), and fails the play otherwise. A server
+  that is behind: its log shows "Too large resource version", the monitoring
+  component alerts (`KubeAPIServerCacheBehind`), and restarting k3s on it
+  fixes it, one server at a time, checking with `sudo k3s-caught-up` before
+  the next.
 - **smartd fails on SD cards.** node_exporter's package pulls in
   smartmontools, whose daemon exits when no disk has SMART data. The
   `db_monitoring` role turns it off on such hosts.

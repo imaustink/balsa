@@ -71,6 +71,14 @@
         mode: "0755"
       tags: [k3s_start_guards]
 
+    # Run after each restart below (and by hand: sudo k3s-caught-up).
+    - name: Caught-up check script
+      ansible.builtin.template:
+        src: k3s-caught-up.j2
+        dest: /usr/local/bin/k3s-caught-up
+        mode: "0755"
+      tags: [k3s_start_guards]
+
     - name: k3s unit drop-in directory
       ansible.builtin.file:
         path: /etc/systemd/system/k3s.service.d
@@ -223,7 +231,10 @@
         enabled: true
 
     # The play runs servers one at a time (serial: 1), so the others keep
-    # serving the API while this one restarts.
+    # serving the API while this one restarts. Ready isn't enough before the
+    # next one: the server must have caught up with the datastore too (see
+    # templates/k3s-caught-up.j2). Restarting five servers 30 s apart, each
+    # Ready in seconds, once left all of them hours behind.
     - name: Restart k3s for the changed drop-in
       ansible.builtin.systemd:
         name: k3s
@@ -241,6 +252,12 @@
              ['wait', '--for=condition=Ready', 'node/' + k3s_node_name, '--timeout=5m'] }}
       delegate_to: localhost
       become: false
+      changed_when: false
+      when: k3s_dropin_restart is changed
+
+    # Fails the play if it doesn't, so no other server is restarted.
+    - name: Wait for the server to catch up with the datastore
+      ansible.builtin.command: /usr/local/bin/k3s-caught-up
       changed_when: false
       when: k3s_dropin_restart is changed
 

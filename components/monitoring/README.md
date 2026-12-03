@@ -62,6 +62,7 @@ balsa's alert rules, each group switched on with its component:
 
 | Group | Needs | Alerts |
 |---|---|---|
+| `apiserver` | nothing | an API server's watch cache behind its storage for 15 min (stale reads; controllers time out on their caches) |
 | `argocd` | argocd | a failed sync, an app Degraded/Missing for 15 min |
 | `longhorn` | longhorn | a degraded (10 min) or faulted (2 min) volume |
 | `cloudnative-pg` | cloudnative-pg | instance down, standby not streaming, lag, WAL archiving failing, no backup in 30 h, volume filling |

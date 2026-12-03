@@ -1,0 +1,33 @@
+# The Kubernetes API servers (the chart's `apiserver` job). The chart's own
+# API rules cover errors and latency; this one covers a server whose watch
+# cache, which every watch and most reads come from, has fallen behind its
+# storage.
+groups:
+  - name: apiserver
+    rules:
+      - alert: KubeAPIServerCacheBehind
+        # Two signs, either is enough: the cache's own consistency checks
+        # fail (normally under 6% of them), or consistent reads can't wait for
+        # the cache and go to storage (normally under 10%). Both sit at 100%
+        # while a server is behind.
+        expr: |
+          (
+            sum by (instance) (rate(apiserver_storage_consistency_checks_total{status="error"}[15m]))
+              / sum by (instance) (rate(apiserver_storage_consistency_checks_total[15m]))
+          ) > 0.5
+          or
+          (
+            sum by (instance) (rate(apiserver_watch_cache_consistent_read_total{fallback="true"}[15m]))
+              / sum by (instance) (rate(apiserver_watch_cache_consistent_read_total[15m]))
+          ) > 0.5
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "API server {{ $labels.instance }} is serving stale data: its watch cache is behind its storage"
+          description: >-
+            Watches and cached reads on {{ $labels.instance }} lag the datastore, so controllers
+            time out waiting for their caches ("timed out waiting for cache to be synced"),
+            crash-loop, and pods stay Pending. With k3s on an SQL datastore (kine) a server
+            that falls behind kine's compaction never catches up on its own: its log shows
+            "Too large resource version". Restart k3s on the affected servers one at a time,
+            each only once the one before has caught up (k3s-patroni: sudo k3s-caught-up).

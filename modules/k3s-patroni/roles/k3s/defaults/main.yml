@@ -70,6 +70,15 @@ k3s_server_flags:
 # This host's Kubernetes node name (to wait for it after a restart).
 k3s_node_name: "{{ inventory_hostname }}"
 
+# After restarting a server, and before the next, wait until its API watch
+# cache is at most k3s_catch_up_max_behind revisions behind the datastore and
+# stays so for k3s_catch_up_steady_seconds; fail the play after
+# k3s_catch_up_timeout_seconds. A caught-up server stays within a few dozen.
+# See templates/k3s-caught-up.j2.
+k3s_catch_up_max_behind: 1000
+k3s_catch_up_steady_seconds: 90
+k3s_catch_up_timeout_seconds: 600
+
 # ---- Starting after an outage (servers) ----------------------------------
 # A k3s server that starts while its datastore is down retries for a few
 # minutes, then logs "Shutdown request received" and hangs without exiting,

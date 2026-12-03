@@ -1,6 +1,22 @@
 # Changelog
 
-## v0.24.3
+## v0.25.0
+
+- **k3s-patroni, role `k3s`: a server must catch up before the next
+  restarts.** After restarting a server for a config change, the role used to
+  wait only for its node to be Ready, which takes seconds. Now it also waits
+  (new `/usr/local/bin/k3s-caught-up`) until the server's API watch cache is
+  within `k3s_catch_up_max_behind` (1000) revisions of the datastore for
+  `k3s_catch_up_steady_seconds` (90), and fails the play after
+  `k3s_catch_up_timeout_seconds` (600) so no other server restarts. Five
+  servers restarted 30 s apart once left kine on every one of them behind its
+  compaction, which it never recovers from: hours of stale reads and
+  crash-looping controllers.
+- **monitoring: `KubeAPIServerCacheBehind`** (new `apiserver` group, on by
+  default; `apiserver.rules: false` drops it). Critical when, for 15 minutes,
+  over half of an API server's watch-cache consistency checks fail or its
+  consistent reads fall back to storage. Both stay under 10% normally and sat
+  at 100% through that outage; backtested over a week, it fires only then.
 
 - **longhorn-config: replica counts from git** (`replicaCount.followStorageClass`,
   off by default). An hourly CronJob sets each Longhorn volume's replica count

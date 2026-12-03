@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# Managed by balsa (modules/k3s-patroni, role k3s). The role runs it after
+# restarting k3s on a server, before it restarts the next one; you can run it
+# by hand too: sudo k3s-caught-up
+#
+# Waits until this server's API watch cache has caught up with the datastore
+# and stays caught up for {{ k3s_catch_up_steady_seconds }}s. kine (k3s's
+# SQL datastore layer) feeds the cache by reading new rows in order; a server
+# whose reader falls behind kine's compaction finds only deleted rows, fills
+# each as a "gap" (about one a second), and never catches up. Every
+# controller then times out waiting for its caches. Restarting that server
+# fixes it; restarting the next one before this one is caught up is how a
+# rolling restart starts it.
+#
+# Behind = the datastore's current revision (a consistent read) minus the
+# cache's (a resourceVersion=0 read, served from the cache). Exits 0 once
+# caught up, 1 after {{ k3s_catch_up_timeout_seconds }}s.
+import json
+import subprocess
+import sys
+import time
+
+MAX_BEHIND = {{ k3s_catch_up_max_behind | int }}
+STEADY = {{ k3s_catch_up_steady_seconds | int }}
+TIMEOUT = {{ k3s_catch_up_timeout_seconds | int }}
+INTERVAL = 10
+
+
+def revision(query):
+    try:
+        out = subprocess.run(
+            ["k3s", "kubectl", "get", "--raw", "/api/v1/namespaces?limit=1" + query,
+             "--request-timeout=20s"],
+            capture_output=True, text=True, timeout=30)
+        return int(json.loads(out.stdout)["metadata"]["resourceVersion"]) if out.returncode == 0 else None
+    except (subprocess.SubprocessError, ValueError, KeyError):
+        return None
+
+
+start = time.monotonic()
+caught_up_since = None
+behind = None
+while True:
+    cache = revision("&resourceVersion=0")
+    head = revision("")
+    now = time.monotonic()
+    if cache is not None and head is not None:
+        behind = head - cache
+        if behind <= MAX_BEHIND:
+            caught_up_since = caught_up_since or now
+            if now - caught_up_since >= STEADY:
+                print(f"caught up: {behind} revisions behind the datastore, steady for {STEADY}s")
+                sys.exit(0)
+        else:
+            caught_up_since = None
+    else:
+        caught_up_since = None
+    if now - start >= TIMEOUT:
+        print(f"not caught up after {TIMEOUT}s (last: {behind} revisions behind, at most {MAX_BEHIND} allowed). "
+              "If it keeps growing, restart k3s on this server again.", file=sys.stderr)
+        sys.exit(1)
+    print(f"{int(now - start)}s: {'API not answering' if behind is None else f'{behind} revisions behind'}", flush=True)
+    time.sleep(INTERVAL)
