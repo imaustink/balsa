@@ -4,6 +4,16 @@ because Prometheus's own {{ $labels }} templates would clash with Helm's; the
 few cluster-specific bits are __PLACEHOLDERS__ replaced here.
 */ -}}
 {{- $d := .Values.balsa.domain }}
+{{- if .Values.apiserver.rules }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: apiserver
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/apiserver.yaml" | indent 2 }}
+{{- end }}
 {{- if and .Values.argocd.enabled .Values.argocd.rules }}
 {{- $exclude := "" }}
 {{- with .Values.argocd.excludeApps }}{{ $exclude = printf ", name!~%q" . }}{{ end }}

@@ -13,6 +13,11 @@ grafana:
     remoteKey: grafana/admin
     refreshInterval: 1h
 
+# The Kubernetes API servers: an alert when one's watch cache falls behind
+# its storage (stale reads, controllers timing out on their caches).
+apiserver:
+  rules: true
+
 # Argo CD sync failures and unhealthy apps (metrics from the argocd
 # component's application controller).
 argocd:
