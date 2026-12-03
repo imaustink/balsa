@@ -1,0 +1,112 @@
+{{- /*
+Keeps every Longhorn volume's replica count equal to its StorageClass's
+numberOfReplicas. Longhorn copies the count from the class only when it
+creates the volume, so a class change, or a count edited by hand, would
+otherwise never reach existing volumes. Lowering the count only changes the
+Volume's spec; Longhorn deletes the extra replica itself when the setting
+replica-auto-balance isn't `disabled` (it never removes the last healthy
+ones). Raising it makes Longhorn build a new replica.
+*/}}
+{{- $r := .Values.replicaCount | default dict }}
+{{- if $r.followStorageClass }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: replica-count
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: longhorn-config-replica-count
+rules:
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [persistentvolumes, persistentvolumeclaims]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: longhorn-config-replica-count
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: longhorn-config-replica-count }
+subjects:
+  - { kind: ServiceAccount, name: replica-count, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: replica-count
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [longhorn.io]
+    resources: [volumes]
+    verbs: [get, list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: replica-count
+  namespace: {{ .Release.Namespace }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: replica-count }
+subjects:
+  - { kind: ServiceAccount, name: replica-count, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: replica-count
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ $r.schedule | default "23 * * * *" | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          serviceAccountName: replica-count
+          restartPolicy: Never
+          containers:
+            - name: reconcile
+              image: {{ $r.image | default "alpine/k8s:1.37.1" }}
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { memory: 192Mi }
+              env:
+                - { name: NAMESPACE, value: {{ .Release.Namespace | quote }} }
+                - { name: OPT_OUT, value: {{ $r.optOutAnnotation | default "longhorn-config.balsa/replicas" | quote }} }
+              command: [sh, -ec]
+              args:
+                - |
+                  # Desired count per volume: its PV's StorageClass's
+                  # numberOfReplicas, for Longhorn classes that set one. A PVC
+                  # annotated "$OPT_OUT: manual" is left alone.
+                  kubectl get storageclass -o json > /tmp/sc.json
+                  kubectl get pv -o json > /tmp/pv.json
+                  kubectl get pvc -A -o json > /tmp/pvc.json
+                  kubectl -n "$NAMESPACE" get volumes.longhorn.io -o json > /tmp/vol.json
+                  jq -r --slurpfile sc /tmp/sc.json --slurpfile pv /tmp/pv.json --slurpfile pvc /tmp/pvc.json --arg optout "$OPT_OUT" '
+                    ($sc[0].items | map(select(.provisioner == "driver.longhorn.io" and .parameters.numberOfReplicas != null)
+                                        | {key: .metadata.name, value: (.parameters.numberOfReplicas | tonumber)}) | from_entries) as $want
+                    | ($pv[0].items | map({key: .metadata.name, value: .}) | from_entries) as $pvs
+                    | ($pvc[0].items | map({key: "\(.metadata.namespace)/\(.metadata.name)", value: (.metadata.annotations[$optout] // "")}) | from_entries) as $opt
+                    | .items[]
+                    | . as $v | $pvs[$v.metadata.name] as $p
+                    | select($p != null and $want[$p.spec.storageClassName] != null)
+                    | select(($opt["\($p.spec.claimRef.namespace)/\($p.spec.claimRef.name)"] // "") != "manual")
+                    | select($v.spec.numberOfReplicas != $want[$p.spec.storageClassName])
+                    | "\($v.metadata.name) \($v.spec.numberOfReplicas) \($want[$p.spec.storageClassName]) \($p.spec.claimRef.namespace)/\($p.spec.claimRef.name)"
+                  ' /tmp/vol.json > /tmp/changes
+                  if [ ! -s /tmp/changes ]; then echo "every volume matches its StorageClass"; exit 0; fi
+                  while read -r vol have want pvc; do
+                    echo "$pvc ($vol): $have -> $want replicas"
+                    kubectl -n "$NAMESPACE" patch volumes.longhorn.io "$vol" --type=merge \
+                      -p "{\"spec\":{\"numberOfReplicas\":$want}}"
+                  done < /tmp/changes
+{{- end }}
