@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.25.1
+
+- **gitops-drift: a scan that couldn't finish is retried.** A scan that fails
+  (exit 2, e.g. the API restarting) now gets up to 3 more tries, 10 s, 20 s
+  and 40 s later; one that finds something (exit 1) still fails at once
+  (`podFailurePolicy`), and a pod evicted by a drain doesn't count. Before, a
+  single refused connection failed the day's scan: the Argo CD app showed
+  Degraded and `GitOpsDrift` would fire a day later with nothing drifted.
+
 ## v0.25.0
 
 - **k3s-patroni, role `k3s`: a server must catch up before the next

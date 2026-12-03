@@ -94,4 +94,6 @@ runtime types (events, pods, Jobs, Longhorn's volumes, ...).
 - `list` on Secrets could read their data; the scan asks for metadata only,
   and nothing else runs in the namespace or gets the ServiceAccount's token.
 - Run it now: `kubectl -n gitops-drift create job --from=cronjob/gitops-drift now`.
-- Exit status: 0 nothing found, 1 something found, 2 the scan failed.
+- Exit status: 0 nothing found, 1 something found, 2 the scan failed. A
+  failed scan is retried up to 3 times (10 s, 20 s, 40 s later), so one API
+  blip doesn't cost a day; a scan that found something isn't.
