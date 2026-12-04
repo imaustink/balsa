@@ -12,10 +12,46 @@ host: ""
 # ntfy's server.yml. base-url is set from the host.
 config:
   upstreamBaseUrl: https://ntfy.sh
-  # Nobody can read or write a topic without an account: create users and
-  # grant topics with `ntfy user add` / `ntfy access` in the pod.
+  # Nobody can read or write a topic without an account: declare them in
+  # `auth` below (or create them with `ntfy user add` / `ntfy access` in the
+  # pod).
   authDefaultAccess: deny-all
   visitorSubscriptionLimit: 120
+
+# Accounts, topic access and tokens from git and the secret store, which
+# ntfy provisions every time it starts (auth-users, auth-access, auth-tokens;
+# https://docs.ntfy.sh/config/#users-via-the-config). Every start makes the
+# database match: a password hash or role differing from here is reset, and a
+# provisioned user, access entry or token removed from here is deleted.
+# Provisioned ones can't be changed with the CLI or the web app. Accounts made
+# by hand in the pod are left alone.
+#
+# The pod restarts on a change here (a checksum), and on a change in the
+# secret store when the reloader component (or any Reloader) runs.
+#
+# Empty, nothing is provisioned. Careful: emptying lists that were set
+# deletes everything they provisioned at the next start.
+auth:
+  # name, role (user or admin), and where its bcrypt password hash is in the
+  # secret store (`ntfy user hash` makes one).
+  users: []
+  # - name: alice
+  #   role: user
+  #   passwordHash: { remoteKey: ntfy/users, property: alice }
+  # Topic access for `user` accounts (admins can do everything) or
+  # `everyone` (anonymous). topic may end in `*`. permission: read-write,
+  # read-only, write-only or deny-all.
+  access: []
+  # - { user: alice, topic: alerts, permission: read-only }
+  # Access tokens (tk_ + 29 characters, `ntfy token generate` makes one) in the
+  # secret store, for a user above. The label shows in `ntfy token list`.
+  tokens: []
+  # - user: alice
+  #   label: phone
+  #   token: { remoteKey: ntfy/tokens, property: alice-phone }
+  # The Secret External Secrets writes users and tokens to.
+  secretName: ntfy-auth
+  refreshInterval: 1h
 
 # The user database and message cache. One pod mounts it (Recreate on
 # rollout).

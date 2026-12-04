@@ -1,0 +1,24 @@
+description: Restarts a workload when a Secret or ConfigMap it uses changes, so a value changed in the secret store reaches the pods. Opt-in per workload.
+enabled: false
+apps:
+  reloader:
+    namespace: reloader
+    chart:
+      repoURL: https://stakater.github.io/stakater-charts
+      name: reloader
+      version: 2.2.20
+    releaseName: reloader
+    defaults: components/reloader/values/reloader.yaml
+    values: |
+      {{- with include "balsa.priorityClassName" . }}
+      reloader:
+        deployment:
+          priorityClassName: {{ . }}
+      {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          # No CRDs and no data: prune what the chart stops rendering.
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

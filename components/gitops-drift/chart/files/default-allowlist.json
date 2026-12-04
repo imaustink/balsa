@@ -61,6 +61,7 @@
     {"namespace": "argocd", "resource": "secrets", "name": "argocd-redis", "reason": "Argo CD's redis password, made by its init Job"},
     {"namespace": "argocd", "resource": "appprojects\\.argoproj\\.io", "name": "default", "reason": "Argo CD's built-in project"},
     {"namespace": ".*", "resource": "configmaps", "name": "cnpg-default-monitoring", "reason": "CloudNativePG's default metrics queries, copied into each cluster's namespace by the operator"},
-    {"resource": "(clusterroles|clusterrolebindings)\\.rbac\\.authorization\\.k8s\\.io", "label": "rbac\\.authorization\\.k8s\\.io/aggregate-to-.*", "reason": "aggregated roles (their content is filled by the API server)"}
+    {"resource": "(clusterroles|clusterrolebindings)\\.rbac\\.authorization\\.k8s\\.io", "label": "rbac\\.authorization\\.k8s\\.io/aggregate-to-.*", "reason": "aggregated roles (their content is filled by the API server)"},
+    {"namespace": "reloader", "resource": "configmaps", "name": "reloader-meta-info", "reason": "Reloader's own state (reloader component)"}
   ]
 }
