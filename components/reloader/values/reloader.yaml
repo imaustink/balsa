@@ -1,0 +1,29 @@
+# balsa's defaults for the Reloader chart (https://github.com/stakater/Reloader).
+# Your overrides: <config.path>/reloader/values.yaml, or
+# components.reloader.apps.reloader.values in the cluster config.
+reloader:
+  # Opt-in: only workloads that ask are restarted (an annotation on the
+  # Deployment/StatefulSet/DaemonSet, see the README). true restarts every
+  # workload in the watched namespaces when anything it uses changes.
+  autoReloadAll: false
+
+  # Every namespace, with a ClusterRole. To watch only some, set
+  # watchGlobally: false and list them in namespaces: the chart then makes a
+  # Role per namespace and no ClusterRole.
+  watchGlobally: true
+  namespaces: []
+
+  # Jobs and CronJobs run to completion; restarting them isn't a reload.
+  ignoreJobs: true
+  ignoreCronJobs: true
+
+  # Restart by bumping a pod-template annotation, not by injecting an env
+  # var: Argo CD's server-side diff ignores fields it doesn't manage, so a
+  # reload doesn't show up as drift or get reverted by self-heal.
+  reloadStrategy: annotations
+
+  deployment:
+    # ~20Mi on a Raspberry Pi.
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }

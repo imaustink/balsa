@@ -1,4 +1,29 @@
 {{- $host := .Values.host | default (printf "ntfy.%s" .Values.balsa.domain) }}
+{{- /* Declarative accounts (values auth). ntfy refuses to start on a bad
+       entry, so check here what would only show as a crash loop. */}}
+{{- $auth := .Values.auth | default dict }}
+{{- $roles := dict }}
+{{- range $auth.users }}
+{{- $name := required "ntfy: auth.users[].name is required" .name }}
+{{- if not (regexMatch "^[-_.+@a-zA-Z0-9]+$" $name) }}{{ fail (printf "ntfy: auth.users: invalid name %q" $name) }}{{ end }}
+{{- if hasKey $roles $name }}{{ fail (printf "ntfy: auth.users: %s is listed twice" $name) }}{{ end }}
+{{- if not (has .role (list "user" "admin")) }}{{ fail (printf "ntfy: auth.users: %s: role must be user or admin" $name) }}{{ end }}
+{{- if not (and .passwordHash .passwordHash.remoteKey .passwordHash.property) }}{{ fail (printf "ntfy: auth.users: %s: passwordHash.remoteKey and .property are required" $name) }}{{ end }}
+{{- $_ := set $roles $name .role }}
+{{- end }}
+{{- range $auth.access }}
+{{- if not (and .user .topic .permission) }}{{ fail (printf "ntfy: auth.access: user, topic and permission are required: %v" .) }}{{ end }}
+{{- if not (has .user (list "everyone" "*")) }}
+{{- if ne (get $roles .user) "user" }}{{ fail (printf "ntfy: auth.access: %s must be in auth.users with role user (admins can't have access entries)" .user) }}{{ end }}
+{{- end }}
+{{- if not (has .permission (list "read-write" "rw" "read-only" "read" "ro" "write-only" "write" "wo" "deny-all" "deny" "none")) }}{{ fail (printf "ntfy: auth.access: %s %s: invalid permission %s" .user .topic .permission) }}{{ end }}
+{{- end }}
+{{- range $auth.tokens }}
+{{- if not (hasKey $roles (.user | default "")) }}{{ fail (printf "ntfy: auth.tokens: user %v must be in auth.users" .user) }}{{ end }}
+{{- if not (and .token .token.remoteKey .token.property) }}{{ fail (printf "ntfy: auth.tokens: %s: token.remoteKey and .property are required" .user) }}{{ end }}
+{{- if regexMatch "[:,]" (.label | default "") }}{{ fail (printf "ntfy: auth.tokens: %s: label can't contain : or ," .user) }}{{ end }}
+{{- end }}
+{{- $authSecret := or $auth.users $auth.tokens }}
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -45,12 +70,62 @@ data:
     auth-file: /var/lib/ntfy/user.db
     auth-default-access: {{ .Values.config.authDefaultAccess }}
     visitor-subscription-limit: {{ .Values.config.visitorSubscriptionLimit }}
+    {{- with $auth.access }}
+    # Provisioned at every start (values auth.access). Users and tokens come
+    # from the Secret {{ $auth.secretName }} (NTFY_AUTH_USERS, NTFY_AUTH_TOKENS).
+    auth-access:
+      {{- range . }}
+      - {{ printf "%s:%s:%s" .user .topic .permission | quote }}
+      {{- end }}
+    {{- end }}
 ---
+{{- if $authSecret }}
+# The provisioned users' password hashes and tokens, from the secret store, as
+# ntfy's NTFY_AUTH_USERS / NTFY_AUTH_TOKENS (comma-separated entries).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $auth.secretName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: {{ $auth.refreshInterval }}
+  secretStoreRef:
+    kind: {{ .Values.balsa.secretStore.kind }}
+    name: {{ .Values.balsa.secretStore.name }}
+  target:
+    name: {{ $auth.secretName }}
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        {{- with $auth.users }}
+        NTFY_AUTH_USERS: {{ $entries := list }}{{ range $i, $u := . }}{{ $entries = append $entries (printf "%s:{{ .user_%d }}:%s" $u.name $i $u.role) }}{{ end }}{{ join "," $entries | quote }}
+        {{- end }}
+        {{- with $auth.tokens }}
+        NTFY_AUTH_TOKENS: {{ $entries := list }}{{ range $i, $t := . }}{{ $entries = append $entries (printf "%s:{{ .token_%d }}%s" $t.user $i (ternary (printf ":%s" $t.label) "" (not (empty $t.label)))) }}{{ end }}{{ join "," $entries | quote }}
+        {{- end }}
+  data:
+    {{- range $i, $u := $auth.users }}
+    - secretKey: user_{{ $i }}
+      remoteRef: { key: {{ $u.passwordHash.remoteKey }}, property: {{ $u.passwordHash.property }} }
+    {{- end }}
+    {{- range $i, $t := $auth.tokens }}
+    - secretKey: token_{{ $i }}
+      remoteRef: { key: {{ $t.token.remoteKey }}, property: {{ $t.token.property }} }
+    {{- end }}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: service
   namespace: {{ .Release.Namespace }}
+  {{- if $authSecret }}
+  annotations:
+    # ntfy reads users and tokens only when it starts: a Reloader (the
+    # reloader component) restarts it when the secret store changes them.
+    secret.reloader.stakater.com/reload: {{ $auth.secretName }}
+  {{- end }}
 spec:
   replicas: 1
   # RWO volume: stop the old pod before starting the new one.
@@ -63,6 +138,9 @@ spec:
     metadata:
       labels:
         app: ntfy
+      annotations:
+        # ntfy reads server.yml only when it starts: roll it on a change.
+        checksum/config: {{ printf "%s|%s|%s" $host (toJson .Values.config) (toJson $auth.access) | sha256sum }}
     spec:
       {{- with (.Values.balsa).priorityClass }}{{ if .enabled }}
       # The platform PriorityClass (cluster config `priorityClass`).
@@ -72,6 +150,13 @@ spec:
       - name: ntfy
         image: {{ .Values.image }}
         args: ["serve"]
+        {{- if $authSecret }}
+        # Not optional: ntfy started without them would delete every
+        # provisioned user.
+        envFrom:
+        - secretRef:
+            name: {{ $auth.secretName }}
+        {{- end }}
         resources:
           {{- toYaml .Values.resources | nindent 10 }}
         ports:

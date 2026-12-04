@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.26.0
+
+- **New component `reloader`** (off by default): Stakater Reloader, which
+  restarts a workload when a Secret or ConfigMap it uses changes, so a value
+  changed in the secret store reaches pods that read it only at start.
+  Opt-in per workload (`reloader.stakater.com/auto` or
+  `secret.reloader.stakater.com/reload` on the Deployment); watches every
+  namespace by default, or only `reloader.namespaces` with
+  `watchGlobally: false` (a Role per namespace, no ClusterRole). Restarts
+  bump a pod-template annotation, so Argo CD doesn't see them as drift.
+  gitops-drift allowlists its `reloader-meta-info` ConfigMap.
+- **ntfy: accounts from git** (`auth`, empty by default). `auth.users`
+  (name, role, password hash in the secret store), `auth.access` and
+  `auth.tokens` (in the secret store) are provisioned by ntfy at every start:
+  the user database follows git, a removed entry is deleted, and provisioned
+  accounts can't be changed by hand. Hashes and tokens come through an
+  ExternalSecret; the Deployment asks a Reloader to restart it when they
+  change. Hand-made accounts are left alone; see the component README for
+  moving them over without changing anyone's password.
+- **ntfy restarts when its config changes.** A `checksum/config` pod
+  annotation: before, a `config` change updated the ConfigMap but ntfy kept
+  the old settings until something restarted it. Upgrading restarts ntfy
+  once.
+
 ## v0.25.1
 
 - **gitops-drift: a scan that couldn't finish is retried.** A scan that fails
