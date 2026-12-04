@@ -11,7 +11,17 @@ spec:
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
-      backoffLimit: 0
+      # A scan that couldn't finish (exit 2: the API was down or restarting)
+      # is retried, 10 s, 20 s, 40 s later; one that found something (exit 1)
+      # isn't: the same list again wouldn't help. A pod evicted by a drain
+      # doesn't count as a try.
+      backoffLimit: 3
+      podFailurePolicy:
+        rules:
+          - action: FailJob
+            onExitCodes: { containerName: scan, operator: In, values: [1] }
+          - action: Ignore
+            onPodConditions: [{ type: DisruptionTarget }]
       activeDeadlineSeconds: 900
       template:
         metadata:
