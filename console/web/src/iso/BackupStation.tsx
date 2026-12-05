@@ -1,11 +1,11 @@
 import type { BackupTarget } from '../lib/api'
 import { ago } from '../lib/model'
 import { controllerLabel, describeSchedule, jobState, jobWhat, lastSuccess, stateHue, stateWord, worst, type Uplink } from '../lib/backups'
-import { IsoCloud, IsoSlab, LabelStack, P } from './iso'
+import { arcPath, IsoCloud, IsoSlab, LabelStack, P, wirePath } from './iso'
 
 export interface StationPlace { t: BackupTarget; x: number; y: number; w: number; top: [number, number, number] }
 
-/** A bucket at a provider, out past the ring: stacked disks on a pad, lit
+/** A bucket at a provider, outside the plate: stacked disks on a pad, lit
  *  by how its backups are doing, and a line per controller that writes to it. */
 export function BackupStation({ st, links, now, onHover, onLeave, onClick }: {
   st: StationPlace; links: Uplink[]; now: number
@@ -61,20 +61,18 @@ function count(l: Uplink) {
 
 /** A link a backup travels along: dashes flowing toward the bucket. A feed
  *  (data to its controller) is fainter than an uplink (controller out). */
-export function BackupLink({ from, to, state, active, feed, lift = 1.2, hue: ownHue, className = '' }: {
+export function BackupLink({ from, to, state, active, feed, lift = 1.2, hue: ownHue, className = '', wire }: {
   from: [number, number, number]; to: [number, number, number]; state: ReturnType<typeof jobState>; active?: boolean; feed?: boolean; lift?: number
   /** A color of its own while it's fine (a provider's). */
-  hue?: number; className?: string
+  hue?: number; className?: string; wire?: 'x' | 'y'
 }) {
-  const a = P(...from), b = P(...to)
-  const mid = P((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + lift)
-  const d = `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`
+  const b = P(...to)
+  const d = wire ? wirePath(from, to, wire) : arcPath(from, to, lift)
   const hue = state === 'ok' && ownHue !== undefined ? ownHue : stateHue(state)
   return (
-    <g className={`bk-link ${feed ? 'feed' : 'up'} ${active ? 'active' : ''} bk-${state} ${className}`}>
-      {active && <path d={d} fill="none" stroke={`hsl(${hue} 100% 60%)`} strokeWidth={5} opacity={0.16} />}
-      <path d={d} fill="none" stroke={`hsl(${hue} 100% 70%)`} className="bk-flow" />
-      <circle cx={b[0]} cy={b[1]} r={active ? 2.6 : 1.8} fill={`hsl(${hue} 100% 78%)`} />
+    <g className={`bk-link ${feed ? 'feed' : 'up'} ${active ? 'active' : ''} bk-${state} ${wire ? 'wire' : ''} ${className}`}>
+      <path d={d} fill="none" stroke={`hsl(${hue} 90% 70%)`} strokeLinejoin="round" className="bk-flow" />
+      {(active || !wire) && <circle cx={b[0]} cy={b[1]} r={active ? 2.6 : 1.8} fill={`hsl(${hue} 100% 78%)`} />}
     </g>
   )
 }

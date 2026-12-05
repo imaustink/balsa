@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.30.0
+
+- **console: the grid is a floor plan.** The network the nodes are on is
+  one rectangular plate, its name, VLAN and zone along its front edge,
+  replacing the dashed ellipse. The router stands on its back corner. Nodes
+  stand on it in a grid instead of a ring. The cells nearest the router are
+  the yard, where sites and Services stand in rows; it grows to hold them,
+  so the plate stays filled however many nodes and sites there are. Gates
+  are doorways in the plate's back walls. The datastore, providers and
+  backup buckets line up along its left wall, and staged changes sit along
+  its right.
+- **console: wires instead of beams.** Traffic, backup and datastore links
+  run along the floor at right angles to the plan, under the nodes. They're
+  faint until something is hovered or picked, which lights its whole way in.
+  Requests still travel along them. Before, every link arced across the
+  scene at the same brightness.
+- **console: a calmer grid.** No glows on the node slabs, softer pod
+  colors, square pads instead of round ones, and labels in the display
+  face. The router lists only the port forwards that are off, failing or
+  leave the cluster; hover it for all of them.
+- Console image 0.10.0.
+
 ## v0.29.0
 
 - **New component: aktis** (off by default). Deploys
