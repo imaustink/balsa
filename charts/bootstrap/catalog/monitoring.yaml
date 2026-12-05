@@ -13,17 +13,25 @@ apps:
     # other components: Longhorn's longhorn-single StorageClass when longhorn
     # is enabled, a Pocket ID sign-in for Grafana when pocket-id is, the
     # oauth2-proxy sign-in in front of Prometheus and Alertmanager when
-    # oauth2-proxy is, and alerts to ntfy when ntfy is.
+    # oauth2-proxy is, alerts to ntfy when ntfy is, and the node alerts
+    # without Macs when managed-macs is.
     values: |
       {{- $cat := include "balsa.catalog" . | fromYaml }}
       {{- $on := dict }}
-      {{- range $n := list "longhorn" "pocket-id" "oauth2-proxy" "ntfy" }}
+      {{- range $n := list "longhorn" "pocket-id" "oauth2-proxy" "ntfy" "managed-macs" }}
       {{- $_ := set $on $n (include "balsa.enabled" (dict "root" $ "name" $n "entry" (index $cat $n | default dict))) }}
       {{- end }}
       {{- $d := .Values.domain }}
       {{- $mw := "default-redirect-https@kubernetescrd,kube-system-lan-only@kubernetescrd" }}
       {{- if index $on "oauth2-proxy" }}{{ $mw = printf "%s,oauth2-proxy-forward-auth@kubernetescrd" $mw }}{{ end }}
       {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" $d) }}
+      {{- if index $on "managed-macs" }}
+      # managed-macs ships these two without the Macs (a closed lid is normal).
+      defaultRules:
+        disabled:
+          KubeNodeNotReady: true
+          KubeNodeUnreachable: true
+      {{- end }}
       prometheus:
         ingress:
           ingressClassName: {{ .Values.ingress.className }}

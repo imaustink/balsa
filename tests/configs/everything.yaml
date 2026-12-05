@@ -49,6 +49,11 @@ components:
       # needs settings this test doesn't have.
       aktis-catalog:
         values: { recipePublisher: { enabled: false } }
+  managed-macs:
+    enabled: true
+    apps:
+      managed-macs:
+        values: { secretReaders: [mac-example] }
   ack: { enabled: true }
   vault:
     apps:

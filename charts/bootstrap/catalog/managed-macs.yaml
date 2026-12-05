@@ -1,0 +1,58 @@
+description: Manage Macs from the cluster with skiff. Homebrew, defaults, files, launchd, SSH and system settings are custom resources that a root daemon on each Mac reconciles and reports on. Optional.
+enabled: false
+# The CRDs and what every Mac needs come from skiff's repo, at the same
+# revision as each other (main by default; pin with targetRevision on both),
+# so they always match the kinds a skiff binary knows. The cluster's own
+# choices (who may join, which Macs read Secrets, alerts) are this
+# component's chart.
+apps:
+  # First: everything else, and the Mac resources in git, need the kinds.
+  # Never pruned: removing a CRD deletes every object of its kind.
+  skiff-crds:
+    namespace: mac-system
+    source:
+      repoURL: https://github.com/imaustink/skiff.git
+      path: deploy/crds
+      targetRevision: main
+    helm: false
+    application:
+      metadata:
+        annotations:
+          argocd.argoproj.io/sync-wave: "-1"
+      spec:
+        syncPolicy:
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
+  # The namespace, the Macs' read access to the resources (and the Role a
+  # Mac is bound to for Secrets), and the policy that keeps each Mac to its
+  # own entry in status.
+  skiff-access:
+    namespace: mac-system
+    source:
+      repoURL: https://github.com/imaustink/skiff.git
+      path: deploy/access
+      targetRevision: main
+    helm: false
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]
+  managed-macs:
+    namespace: mac-system
+    path: components/managed-macs/chart
+    # The alerts when monitoring is enabled.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $mon := include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+      monitoring:
+        enabled: {{ ternary "true" "false" (not (empty $mon)) }}
+    application:
+      metadata:
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]

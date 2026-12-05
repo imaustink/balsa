@@ -1,0 +1,5 @@
+apiVersion: v2
+name: managed-macs
+description: The cluster side of managing Macs with skiff that the cluster decides, not skiff's repo - who may join, which Macs read Secrets, and alerts that know a closed lid is normal.
+type: application
+version: 0.1.0

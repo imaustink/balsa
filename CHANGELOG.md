@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.35.0
+
+- **New component: managed-macs** (off by default). Manage Macs from the
+  cluster with [skiff](https://github.com/imaustink/skiff). Homebrew
+  packages, `defaults`, files, launchd services, scripts, SSH, WireGuard
+  tunnels and system settings are custom resources in `mac-system`, and a
+  root daemon on each Mac applies the ones that select it and reports back
+  per Mac. Three
+  Applications: `skiff-crds` and `skiff-access` from skiff's repo (`main`;
+  pin with `targetRevision`), and this component's chart. The chart covers
+  who may join with a bootstrap token (k3s's group by default, approved
+  automatically), which Macs may read Secrets (`secretReaders`), and alerts.
+- **With managed-macs on, monitoring leaves Macs out of `KubeNodeNotReady`
+  and `KubeNodeUnreachable`**: a closed lid is normal. Nothing changes when
+  it's off. `MacNotSeen` (info) fires for a Mac not seen in 7 days.
+- **With managed-macs on, Argo CD gets a health check for skiff's kinds**:
+  Degraded when a Mac failed a resource, Progressing until every reporting
+  Mac has applied it.
+
 ## v0.34.0
 
 - **aktis installs aktis's published charts**
