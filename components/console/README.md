@@ -34,10 +34,11 @@ that stays GitOps. Optional (`enabled: false` by default).
   somewhere else) above the router, each CNAME wired to the A record it
   points at; the ones for a LoadBalancer's LAN address on that gate, inside
   the network, marked LAN only, since only the LAN can follow them. Hover
-  one for its whole way in. What's outside the network (the k3s datastore,
-  the services controllers talk to, backup buckets) stands in a row along
-  the plate's left wall; open pull requests float beside its right wall as
-  holograms. Failing pods flash red.
+  one for its whole way in. The k3s datastore stands on the plate when its
+  hosts are on the nodes' network (see [the datastore](#the-datastore)).
+  What's outside the network (the services controllers talk to, backup
+  buckets) stands in a row along the plate's left wall; open pull requests
+  float beside its right wall as holograms. Failing pods flash red.
 - **Apps**: every namespace, with its Argo CD sync and health, endpoints,
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
@@ -526,12 +527,16 @@ from says so.
 ### The datastore
 
 With the k3s-patroni component, k3s keeps the cluster in PostgreSQL on hosts
-outside it (through kine), and the grid draws that database first in the
-row outside the cluster: **K3S DATASTORE**, a cylinder per host, the
-primary taller, with a link from each k3s server (control-plane node) to
-the primary. Each host's line says its role (primary, replica, sync
-replica) and anything wrong: stopped, not answering, or how far it's behind
-the primary. Hover it for every host's address, state and lag. Blue is
+outside it (through kine), and the grid draws that database: a cylinder per
+host, all the same height (height means memory elsewhere in the grid), the
+primary standing on a lit square, with a link from each k3s server
+(control-plane node) to the primary. When every host's address is on the
+nodes' network (known from the router's firewall), it stands on the plate
+in a cell of its own, named **DATASTORE** on its slab like a node.
+Otherwise it's **K3S DATASTORE**, first in the row outside the plate, and
+each host's line says its role (primary, replica, sync replica) and
+anything wrong: stopped, not answering, or how far it's behind the
+primary. Hover it for every host's address, state and lag. Blue is
 fine; amber, a replica down or starting; red, no primary (a failover under
 way) or no host answering.
 

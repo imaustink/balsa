@@ -20,6 +20,12 @@
   colors, square pads instead of round ones, and labels in the display
   face. The router lists only the port forwards that are off, failing or
   leave the cluster; hover it for all of them.
+- **console: the k3s datastore stands on the plate when its hosts are on the
+  nodes' network** (known from the router's firewall), in a cell of its own
+  and named on its slab like a node. Otherwise it stays outside, along the
+  left wall. Its hosts are now all the same height, since height means
+  memory everywhere else in the grid, and the primary stands on a lit
+  square. Before, the primary was drawn taller.
 - Console image 0.10.0.
 
 ## v0.29.0
