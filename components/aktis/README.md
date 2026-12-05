@@ -7,17 +7,16 @@ and optionally Open WebUI, integration-gateway and SearXNG. Its catalog is a
 second chart of `Tool`, `Skill` and `Agent` objects that the operator
 reconciles. Optional (`enabled: false` by default).
 
-| App | What | Source | Sync |
+| App | What | Chart | Sync |
 |---|---|---|---|
-| `aktis-crds` (wave -1) | the core-controller CRDs | aktis repo, `orchestrator/controllers/core-controller/config/crd/bases` (plain manifests) | never pruned |
-| `aktis-platform` | the system chart, release `agent-controller` | aktis repo, `orchestrator/charts/aktis` | prune |
-| `aktis-catalog` (wave 1) | the catalog chart, release `community-components` | aktis repo, `orchestrator/charts/community-components` | prune |
+| `aktis-platform` | the system chart and the core-controller CRDs, release `agent-controller` | `oci://ghcr.io/imaustink/charts/aktis` | prune (never the CRDs) |
+| `aktis-catalog` (wave 1) | the catalog chart, release `community-components` | `oci://ghcr.io/imaustink/charts/community-components` | prune |
 
-All three render aktis's git repo at the same revision, by default its
-**`production`** branch. aktis's CI moves `production` forward only after it
-has tagged every platform image (`ghcr.io/imaustink/agent-controller/*`) with
-that commit, and `aktis-platform` runs them at `:$ARGOCD_APP_REVISION`. So
-the cluster follows aktis's releases, and the images always match the chart.
+Both install the charts aktis publishes after every release. A published
+`aktis` chart pins the platform images (`ghcr.io/imaustink/agent-controller/*`)
+to that release's commit, so the images always match the chart. balsa pins a
+version of each; to follow aktis's releases, give both apps a semver range
+(below).
 
 ## Enable it
 
@@ -37,6 +36,9 @@ repo, one file per app (the usual place, see
 <config.path>/aktis-catalog/values.yaml    # which Tools, Skills and Agents to install
 ```
 
+Leave the platform images' `tag` out of your values: a tag there overrides
+the one the chart pins.
+
 What the charts expect to exist first is yours to provide, usually as a
 tenant app in the same namespace: the Secrets your values name (API keys,
 OIDC client secrets), a Temporal server the engine can reach, and a Postgres
@@ -45,35 +47,32 @@ for Open WebUI if you turn it on. The values reference is in the aktis repo's
 
 ## Bend it
 
-- **Pin a revision.** Set the same commit on all three apps, so the CRDs, the
-  platform and the catalog stay in step:
+- **Follow aktis's releases.** A semver range on both apps; Argo CD installs
+  the newest published version that matches, within a few minutes of its
+  release:
 
   ```yaml
   components:
     aktis:
       enabled: true
       apps:
-        aktis-crds:     { targetRevision: <sha> }
-        aktis-platform: { targetRevision: <sha> }
-        aktis-catalog:  { targetRevision: <sha> }
+        aktis-platform: { targetRevision: "0.*" }
+        aktis-catalog:  { targetRevision: "0.*" }
   ```
 
-  The images follow (they run at the rendered commit), so any commit
-  `production` has been at works.
-- **Images from your own registry or a fixed tag:** the image tags are Helm
-  `parameters` (they need Argo CD's `$ARGOCD_APP_REVISION`), which beat value
-  files. Override them with
-  `components.aktis.apps.aktis-platform.parameters`, e.g.
-  `[{ name: core-controller.image.tag, value: v1.2.3 }]`; later parameters
-  win.
+  An exact version pins it instead.
+- **Images from your own registry or a fixed tag:** set `image.repository` /
+  `image.tag` per component in your values.
 - **Without the catalog:** `components.aktis.apps.aktis-catalog.enabled: false`.
 - Anything else in the Applications (sync policy, ignoreDifferences):
   `components.aktis.apps.<app>.application`.
 
 ## Notes
 
-- `aktis-crds` never prunes: deleting a CRD deletes every object of its
-  kind, and with it the catalog and every run.
+- The CRDs ship in the aktis chart, annotated
+  `argocd.argoproj.io/sync-options: Prune=false,Delete=false`: deleting a CRD
+  deletes every object of its kind, and with it the catalog and every run.
+  Argo CD never removes them, even if a chart drops one or the app goes.
 - The release names (`agent-controller`, `community-components`) are aktis's
   own; its object and PVC names are built from them, so don't change them on
   a running install.
@@ -81,3 +80,9 @@ for Open WebUI if you turn it on. The values reference is in the aktis repo's
   workloads carry `reloader.stakater.com/auto`, so turn on the
   [reloader](../reloader/) component (and leave the chart's bundled
   `reloader.enabled` off).
+
+## History
+
+- v0.29.0 added the component as three Applications rendered from aktis's
+  git repo (`production` branch), with a separate `aktis-crds` app. v0.34.0
+  moved it to the published charts; the CRDs moved into `aktis-platform`.

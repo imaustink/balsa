@@ -1,58 +1,40 @@
 description: Aktis, a Kubernetes-native agent platform (orchestrator, core-controller operator, Temporal agent engine, optional Open WebUI), and its catalog of Tools, Skills and Agents. Optional.
 enabled: false
-# All three apps deploy from aktis's git repo at the same revision: its
-# `production` branch by default, which aktis's CI fast-forwards only after it
-# has tagged every platform image with that commit. The platform images run at
-# :$ARGOCD_APP_REVISION, so any commit on `production` (a pinned SHA too) gets
-# images built from it. To pin, set the same targetRevision on all three apps.
+# Both apps install the charts aktis publishes after every release
+# (oci://ghcr.io/imaustink/charts). A published aktis chart pins the platform
+# images to its release's commit and carries the core-controller CRDs, marked
+# never pruned or deleted. To follow aktis's releases, set targetRevision to a
+# semver range (e.g. "0.*") on both apps.
 apps:
-  # The core-controller CRDs, first: the catalog's Tool/Skill/Agent objects
-  # need them. Never pruned: removing a CRD deletes every object of its kind.
-  aktis-crds:
-    namespace: aktis
-    source:
-      repoURL: https://github.com/imaustink/aktis.git
-      path: orchestrator/controllers/core-controller/config/crd/bases
-      targetRevision: production
-    helm: false
-    application:
-      metadata:
-        annotations:
-          argocd.argoproj.io/sync-wave: "-1"
-      spec:
-        syncPolicy:
-          automated: { prune: false, selfHeal: true }
-          syncOptions: [ServerSideApply=true]
-          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
-  # The system chart. Release name agent-controller: aktis's own name for it,
-  # which its object names (and PVC names) are built from.
+  # The system chart, with the CRDs. Release name agent-controller: aktis's own
+  # name for it, which its object names (and PVC names) are built from.
   aktis-platform:
     namespace: aktis
-    source:
-      repoURL: https://github.com/imaustink/aktis.git
-      path: orchestrator/charts/aktis
-      targetRevision: production
+    chart:
+      repoURL: ghcr.io/imaustink/charts
+      name: aktis
+      version: 0.8.42
+      oci:
+        secretName: repo-aktis-oci
+        name: aktis-charts
     releaseName: agent-controller
-    parameters:
-      - { name: agent-orchestrator.image.tag, value: $ARGOCD_APP_REVISION }
-      - { name: core-controller.image.tag, value: $ARGOCD_APP_REVISION }
-      - { name: integration-gateway.image.tag, value: $ARGOCD_APP_REVISION }
-      - { name: temporal-engine.worker.image.tag, value: $ARGOCD_APP_REVISION }
-      - { name: temporal-engine.gateway.image.tag, value: $ARGOCD_APP_REVISION }
-      - { name: temporal-engine.catalogSync.image.tag, value: $ARGOCD_APP_REVISION }
     application:
       spec:
         syncPolicy:
           automated: { prune: true, selfHeal: true }
           syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
   # The catalog: Tool, Skill and Agent objects the core-controller reconciles.
   # After the platform: it needs the CRDs and the operator.
   aktis-catalog:
     namespace: aktis
-    source:
-      repoURL: https://github.com/imaustink/aktis.git
-      path: orchestrator/charts/community-components
-      targetRevision: production
+    chart:
+      repoURL: ghcr.io/imaustink/charts
+      name: community-components
+      version: 0.3.47
+      oci:
+        secretName: repo-aktis-oci
+        name: aktis-charts
     releaseName: community-components
     application:
       metadata:
