@@ -138,6 +138,37 @@ groups:
   # Hosts that apply their own config from git (modules/k3s-patroni, role
   # host_pull). The metrics come from node_exporter's textfile collector on
   # each host; hosts without host_pull have none, and these never fire.
+  # patroni-guard (modules/k3s-patroni, role patroni_guard): its metrics come
+  # from node_exporter's textfile collector on the db hosts. No metrics, no
+  # alerts: these stay quiet where it isn't installed.
+  - name: patroni-guard
+    rules:
+      - alert: K3sDatastorePrimaryWalUnreadable
+        expr: max by (instance) (balsa_patroni_guard_wal_unreadable) == 1
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore: the primary {{ $labels.instance }} can't read its own WAL back"
+          description: "patroni-guard found the WAL that a standby is stuck on unreadable on the primary: its disk is handing back wrong bytes. It fails over by itself unless that would lose more than its limit (then it notifies and stops). If this lasts, recover by hand from the primary's memory: see the k3s-patroni README, \"When the primary's disk goes bad\". Check: ssh {{ $labels.instance }} journalctl -u patroni-guard -n 50"
+      - alert: K3sDatastoreHostFenced
+        expr: max by (instance) (balsa_patroni_guard_fenced) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: patroni-guard fenced {{ $labels.instance }}"
+          description: "patroni-guard failed over away from {{ $labels.instance }} because its disk returned bad WAL, and keeps its Patroni stopped. Replace the storage, then rebuild it as a standby and remove the fence file (k3s-patroni README, \"When the primary's disk goes bad\"). Why: ssh {{ $labels.instance }} sudo cat /var/lib/patroni-guard/fenced"
+      - alert: K3sDatastoreGuardNotRunning
+        expr: time() - max by (instance) (balsa_patroni_guard_last_run_timestamp_seconds) > 600
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: patroni-guard hasn't run on {{ $labels.instance }} for 10 minutes"
+          description: "Its timer runs it every 30 seconds; without it, a primary whose disk returns bad WAL isn't failed over. Check: ssh {{ $labels.instance }} systemctl status patroni-guard.timer patroni-guard"
+      - alert: K3sDatastoreGuardFailing
+        expr: max by (instance) (balsa_patroni_guard_up) == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s datastore: patroni-guard is failing on {{ $labels.instance }}"
+          description: "Its checks have ended in an error for 10 minutes (Patroni's REST API or PostgreSQL not answering it, say), so it isn't guarding this host. Check: ssh {{ $labels.instance }} journalctl -u patroni-guard -n 50"
   - name: balsa-pull
     rules:
       - alert: BalsaPullDrift

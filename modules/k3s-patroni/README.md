@@ -27,7 +27,7 @@ What's here:
 | [`datastore.yml`](datastore.yml) | db hosts: PostgreSQL + Patroni + a 3-member etcd (role `postgres_ha`), node_exporter (`db_monitoring`), nightly backup to S3 (`datastore_backup`) |
 | [`k3s.yml`](k3s.yml) | OS prep (`node_base`), then k3s servers on the datastore and agents (`k3s`) |
 | [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
-| [`db-base.yml`](db-base.yml) | the db hosts' settings that are safe to run on a schedule: their OS (`db_base`: SSH hardening, an exact `authorized_keys`, a journal cap, etcd/Patroni/PostgreSQL held back from unattended-upgrades and never restarted by needrestart, leftovers that stay gone) and per-role connection limits (`pg_role_connection_limits`) |
+| [`db-base.yml`](db-base.yml) | the db hosts' settings that are safe to run on a schedule: their OS (`db_base`: SSH hardening, an exact `authorized_keys`, a journal cap, etcd/Patroni/PostgreSQL held back from unattended-upgrades and never restarted by needrestart, leftovers that stay gone), patroni-guard (`patroni_guard`, off by default: fails over away from a primary whose disk returns bad WAL) and per-role connection limits (`pg_role_connection_limits`) |
 | [`site.yml`](site.yml) | all of it, in order |
 | [`host-pull.yml`](host-pull.yml) | lets hosts apply their own config from git on a timer, in check or apply mode (`host_pull`) |
 | [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
@@ -173,7 +173,7 @@ something), failures and a timer that stopped (`BalsaPullDrift`,
 `BalsaPullFailing`, `BalsaPullStale`).
 
 A typical db host runs `db-base.yml` (SSH, journal, held packages,
-leftovers, role connection limits) in `apply`, and `datastore.yml` in
+leftovers, patroni-guard, role connection limits) in `apply`, and `datastore.yml` in
 `check`. **k3s nodes** can run
 it too: `{ playbook: k3s.yml, mode: check }` checks a node's k3s flags and
 config against git every 15 minutes and alerts on drift through the same
@@ -213,18 +213,68 @@ of writes.
 `failsafe_mode` is on: if etcd is unreachable but the primary can still reach
 every member's REST API, it stays primary instead of demoting itself.
 
-**What failover doesn't cover: a primary that is sick but up.** Patroni
-promotes a standby only when the primary stops renewing its lock. A primary
-on a failing disk keeps renewing it while it serves slow I/O or hands its
-standbys bad WAL; they stop replaying, fall behind, and become ineligible
-(`maximum_lag_on_failover`), and promoting one anyway would throw away
-everything since it stopped. So the cluster stays on the sick primary with no
-way out. `K3sDatastoreNoFailoverCandidate` (critical) fires when no standby
-is streaming and close behind. Then:
+#### When the primary's disk goes bad
 
-1. Find out why the standbys stopped (`journalctl -u patroni` on each; "unexpected
-   pageaddr" or "invalid record" at the same LSN on all of them points at the
-   primary's WAL) and check the primary's disk (`K3sDatastoreEtcdSlowDisk`).
+Patroni promotes a standby only when the primary stops renewing its lock. A
+primary on a failing disk can keep renewing it while it hands its standbys
+WAL that its disk returned wrong (an SD card that silently loses writes does
+exactly this). The standbys stop at the bad record ("unexpected pageaddr" or
+"invalid record" at the same LSN on every one), fall further behind every
+minute, and soon none is close enough to promote: the cluster stays on the
+bad disk with no way out.
+
+**patroni-guard** handles that (role `patroni_guard`, in `db-base.yml`; set
+`patroni_guard_enabled: true`). It runs on every db host every 30 seconds
+(`patroni_guard_interval`):
+
+- **On the primary**, for each standby that is behind, it reads this host's
+  WAL from that standby's replay position with `pg_waldump`: the same bytes
+  the walsender streams. A healthy primary reads them back. If it can't,
+  twice, while the standby hasn't moved, the primary's WAL is bad, and the
+  guard:
+  1. picks the standby that has replayed the most. Everything after that
+     point exists only on the failing disk and is lost; if that's more than
+     `patroni_guard_max_loss_bytes` (64 MiB, about ten minutes of a small
+     cluster's writes), it notifies and does nothing more;
+  2. raises `maximum_lag_on_failover` just enough and switches over to it.
+     If the switchover doesn't finish, it stops Patroni here instead, so the
+     leader key goes and the standbys fail over by themselves;
+  3. fences this host: writes `/var/lib/patroni-guard/fenced`, stops Patroni
+     and makes sure PostgreSQL is down. `patroni.service` doesn't start while
+     that file exists (a drop-in condition), so the bad disk never serves or
+     becomes a failover candidate again;
+  4. puts `maximum_lag_on_failover` back once there's a new leader.
+- **On a standby**, one that is on an older timeline than the leader and
+  hasn't replayed anything for a minute restarts its PostgreSQL. After such a
+  failover a standby can still hold the old primary's bad WAL in its own
+  `pg_wal` and keep re-reading it; the restart makes it follow the new
+  primary's timeline.
+
+It does nothing while the cluster is paused, posts each step to ntfy (if
+`ntfy_url` is set), and logs to `journalctl -u patroni-guard`. Alerts:
+`K3sDatastorePrimaryWalUnreadable` (critical), `K3sDatastoreHostFenced`,
+`K3sDatastoreGuardNotRunning`, `K3sDatastoreGuardFailing`. Try it without
+acting: `patroni_guard_dry_run: true`, or `sudo patroni-guard --dry-run -v`
+on the primary.
+
+The cost of failing over is the writes between the bad record and the check:
+seconds to a minute at the default interval, so the Kubernetes API can go
+back that far. Restart the k3s servers afterwards if anything looks stale.
+
+**After a fence:** replace the host's storage, reinstall it (`datastore.yml`),
+`sudo rm /var/lib/patroni-guard/fenced`, then rebuild it as a standby
+(`patronictl reinit`). Verify it with a full scan before relying on it (see
+below).
+
+**By hand**, when the guard didn't act (it's off, the loss was over the
+limit, or no standby could take over): `K3sDatastoreNoFailoverCandidate`
+(critical) fires when no standby is streaming and close behind.
+
+1. Find out why the standbys stopped (`journalctl -u patroni` on each; the
+   same "unexpected pageaddr" or "invalid record" LSN on all of them points at
+   the primary's WAL; `sudo -u postgres pg_waldump -t <tli> -p <data>/pg_wal -s
+   <that LSN>` on the primary confirms it) and check the primary's disk
+   (`K3sDatastoreEtcdSlowDisk`).
 2. If the primary's disk is suspect, **don't `reinit` standbys from it**:
    pg_basebackup copies whatever the disk returns, bad pages included (data
    checksums make it fail instead, see below). Take a logical dump through the
@@ -233,6 +283,7 @@ is streaming and close behind. Then:
    old primary's Patroni stopped), restore the dump into it, start k3s, and
    rebuild the rest from the new primary. Verify a rebuilt standby with a full
    scan (`select count(*) from kine` with index scans off) before trusting it.
+   This loses nothing, but takes the API down for a while.
 
 ### Backups
 

@@ -2,6 +2,8 @@
 # mode apply); it never restarts the datastore:
 # - the OS: SSH, the journal, which packages unattended-upgrades may touch,
 #   leftovers that stay gone (role db_base);
+# - patroni-guard, which fails over away from a primary whose disk hands back
+#   bad WAL (role patroni_guard; off unless patroni_guard_enabled);
 # - per-role connection limits, on the primary (postgres_ha's
 #   pg_role_connection_limits; nothing when it's empty).
 #
@@ -11,6 +13,7 @@
   become: true
   roles:
     - db_base
+    - patroni_guard
 
 - name: Role connection limits (postgres_ha, on the primary)
   hosts: "{{ db_group | default('dbs') }}"

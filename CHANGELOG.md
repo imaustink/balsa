@@ -5,6 +5,22 @@
 Lessons from a datastore primary on a failing SD card, which ran for ten
 hours with no standby able to take over.
 
+- **k3s-patroni: patroni-guard fails over away from a primary whose disk
+  returns bad WAL** (role `patroni_guard` in `db-base.yml`, off by default:
+  `patroni_guard_enabled`). Patroni fails over only when the primary stops
+  renewing its lock; a primary on a failing disk keeps renewing it while its
+  standbys sit stuck on a WAL record it handed them wrong. Every 30 seconds,
+  on the primary, the guard reads its own WAL from each lagging standby's
+  replay position (`pg_waldump`). If it can't read it back, it switches over
+  to the standby that has replayed the most (falling back to stopping Patroni
+  when the switchover can't finish), fences the host so its Patroni doesn't
+  start again, and puts `maximum_lag_on_failover` back. It loses the writes
+  since the bad record, so it won't fail over past
+  `patroni_guard_max_loss_bytes` (64 MiB). On a standby, one stuck on an old
+  timeline after a failover restarts itself to follow the new primary.
+  Metrics `balsa_patroni_guard_*`; alerts `K3sDatastorePrimaryWalUnreadable`
+  (critical), `K3sDatastoreHostFenced`, `K3sDatastoreGuardNotRunning`,
+  `K3sDatastoreGuardFailing`.
 - **k3s-patroni: needrestart never restarts patroni, etcd or postgresql**
   (`db_base`, `db_no_auto_restart_datastore`, on by default). Holding the
   packages back wasn't enough: an update to a library they use (python3,
@@ -28,8 +44,8 @@ hours with no standby able to take over.
   and clones a checkout again when git can't use it (a corrupt index or pack)
   and the remote answers. Before, a zeroed `.git/index` failed every run until
   someone deleted the directory.
-- Module README: what failover doesn't cover (a sick primary), how to recover
-  without copying a bad disk, and turning on checksums.
+- Module README: when the primary's disk goes bad (patroni-guard, and
+  recovering by hand without copying a bad disk), and turning on checksums.
 
 ## v0.26.0
 

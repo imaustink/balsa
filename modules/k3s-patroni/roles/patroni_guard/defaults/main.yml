@@ -1,0 +1,42 @@
+# patroni-guard: fail over away from a primary whose disk hands back bad WAL.
+#
+# Patroni fails over only when the primary stops renewing its leader lock. A
+# primary on a failing disk can keep renewing it while every standby is stuck
+# on a WAL record it can't read, falling further behind until none is close
+# enough to promote: no failover, and the cluster runs on the bad disk. The
+# guard runs on every db host on a timer. On the primary, for a standby that
+# is behind, it reads this host's WAL from that standby's replay position
+# (pg_waldump: the same bytes the walsender sends). If the primary can't read
+# its own WAL back, twice, while the standby hasn't moved, it fails over to
+# the standby that has replayed the most and fences this host (Patroni stopped
+# and kept from starting). The writes after that standby's position are lost:
+# they exist only on the failing disk. On a standby, one left on an old
+# timeline after a failover, stuck on bad WAL from the old primary, restarts
+# its PostgreSQL so it follows the new primary.
+# See the README, "When the primary's disk goes bad".
+patroni_guard_enabled: false
+
+# Log and notify what it would do, without doing it.
+patroni_guard_dry_run: false
+
+# How often it checks. The writes lost in a failover are roughly what the
+# primary wrote between the bad record and the check.
+patroni_guard_interval: 30s
+
+# Don't fail over if that would lose more than this many bytes of WAL (alert
+# instead, and recover by hand). The default is about ten minutes of a small
+# cluster's writes; a guard that runs every 30 s catches a bad record long
+# before that.
+patroni_guard_max_loss_bytes: 67108864
+
+# Where node_exporter's textfile collector reads (balsa_patroni_guard_*
+# metrics, for the alerts in components/monitoring). Empty: no metrics.
+patroni_guard_textfile_dir: "{{ host_pull_textfile_dir | default('/var/lib/prometheus/node-exporter') }}"
+
+# More arguments for /usr/local/sbin/patroni-guard (see its --help), e.g.
+# ["--stuck-standby-seconds", "120"].
+patroni_guard_extra_args: []
+
+# Its state, and the fence file: while it exists, patroni.service doesn't
+# start on this host. Remove it by hand once the host's storage is replaced.
+patroni_guard_state_dir: /var/lib/patroni-guard

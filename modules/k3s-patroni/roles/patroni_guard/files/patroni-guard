@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""patroni-guard: fail over away from a primary whose WAL can't be read back.
+
+Patroni fails over only when the primary stops renewing its leader lock. A
+primary on a failing disk can keep renewing it while the WAL it hands its
+standbys is garbage: the standbys stop replaying at the bad record, fall
+further behind every minute, and become too far behind to promote. Nothing
+fails over, and the primary keeps going on a disk that is losing writes.
+
+Run on every member, on a timer. On the primary, for each standby that is
+behind:
+
+1. Read this host's WAL from the standby's replay position with pg_waldump,
+   the same bytes the walsender streams. A healthy primary reads it back
+   cleanly; if it can't, twice, while the standby hasn't moved, the primary's
+   WAL is bad.
+2. Pick the standby that has replayed the most. The writes after its replay
+   position exist only on this host's failing disk and are lost: if that's
+   more than --max-loss-bytes, don't fail over (alerts page a human).
+3. Raise maximum_lag_on_failover just enough and switch over to that standby.
+   If the switchover doesn't finish (a shutdown checkpoint that hangs on the
+   failing disk), stop Patroni here instead: the leader key goes and the
+   standbys fail over by themselves under the raised limit.
+4. Fence this host: write the fence file (patroni.service doesn't start while
+   it exists), stop Patroni and make sure PostgreSQL is down, so a disk that
+   lost writes never serves or becomes a failover candidate again. Remove the
+   file by hand once the host's storage is replaced.
+5. Put maximum_lag_on_failover back once there's a new leader (through any
+   member; a later run retries).
+
+On a standby: after such a failover, a standby can hold the old primary's bad
+WAL in its own pg_wal and keep re-reading it instead of following the new
+timeline. One that is on an older timeline than the leader and hasn't
+replayed anything for --stuck-standby-seconds restarts its PostgreSQL, which
+makes it follow.
+
+Does nothing while the cluster is paused (patronictl pause).
+
+Needs: root, /etc/patroni/config.yml (REST API credentials), pg_waldump.
+"""
+import argparse
+import base64
+import json
+import os
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import yaml
+
+MIB = 1024 * 1024
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def lsn_int(text):
+    hi, lo = text.split("/")
+    return (int(hi, 16) << 32) | int(lo, 16)
+
+
+def lsn_str(n):
+    return "%X/%X" % (n >> 32, n & 0xFFFFFFFF)
+
+
+class Api:
+    def __init__(self, cfg, timeout=10):
+        rest = cfg.get("restapi", {})
+        port = rest.get("listen", "0.0.0.0:8008").rsplit(":", 1)[1]
+        self.tls = bool(rest.get("certfile"))
+        self.base = "%s://127.0.0.1:%s" % ("https" if self.tls else "http", port)
+        auth = rest.get("authentication") or {}
+        self.auth = None
+        if auth.get("username"):
+            raw = "%s:%s" % (auth["username"], auth.get("password", ""))
+            self.auth = "Basic " + base64.b64encode(raw.encode()).decode()
+        self.timeout = timeout
+        # Members' certificates are usually self-signed; this only reads
+        # state and talks to the cluster's own members.
+        self.ctx = ssl._create_unverified_context()
+
+    def call(self, method, url, body=None, timeout=None):
+        if not url.startswith("http"):
+            url = self.base + url
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Content-Type", "application/json")
+        if self.auth and method != "GET":
+            req.add_header("Authorization", self.auth)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout, context=self.ctx) as r:
+                status, text = r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            status, text = e.code, e.read().decode()
+        except (OSError, urllib.error.URLError) as e:
+            # Unreachable (a member that's down, or Patroni here just stopped).
+            return 0, str(e)
+        try:
+            return status, json.loads(text)
+        except ValueError:
+            return status, text
+
+
+class Guard:
+    def __init__(self, args):
+        self.args = args
+        with open(args.config) as f:
+            self.cfg = yaml.safe_load(f)
+        self.api = Api(self.cfg)
+        pg = self.cfg.get("postgresql", {})
+        self.bin_dir = pg.get("bin_dir") or ""
+        self.pg_wal = os.path.join(pg["data_dir"], "pg_wal")
+        self.pg_port = str(pg.get("listen", "5432").rsplit(":", 1)[-1])
+        os.makedirs(args.state_dir, exist_ok=True)
+        self.fence_file = os.path.join(args.state_dir, "fenced")
+        self.state_file = os.path.join(args.state_dir, "state.json")
+        self.metrics = {"up": 1, "primary": 0, "wal_unreadable": 0,
+                        "fenced": int(os.path.exists(self.fence_file))}
+
+    # ---- helpers -----------------------------------------------------------
+    def as_postgres(self, cmd):
+        if self.args.run_as and os.geteuid() == 0:
+            cmd = ["runuser", "-u", self.args.run_as, "--"] + cmd
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+
+    def psql(self, sql):
+        r = self.as_postgres([os.path.join(self.bin_dir, "psql") if self.bin_dir else "psql",
+                              "-XAtq", "-p", self.pg_port, "-d", "postgres", "-c", sql])
+        if r.returncode:
+            raise RuntimeError("psql: " + r.stderr.strip())
+        return r.stdout.strip()
+
+    def load_state(self):
+        try:
+            with open(self.state_file) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(self, state):
+        tmp = self.state_file + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, self.state_file)
+
+    def notify(self, title, body):
+        log("%s: %s" % (title, body))
+        env = {}
+        try:
+            with open(self.args.notify_env) as f:
+                for line in f:
+                    if "=" in line and not line.startswith("#"):
+                        k, v = line.rstrip("\n").split("=", 1)
+                        env[k] = v
+        except OSError:
+            return
+        if not env.get("NTFY_URL"):
+            return
+        cmd = ["curl", "-fsS", "--max-time", "10", "-H", "Title: " + title,
+               "-H", "Priority: urgent", "-H", "Tags: elephant,rotating_light"]
+        if env.get("NTFY_RESOLVE"):
+            cmd += ["--resolve", env["NTFY_RESOLVE"]]
+        if env.get("NTFY_TOKEN"):
+            cmd += ["-H", "Authorization: Bearer " + env["NTFY_TOKEN"]]
+        subprocess.run(cmd + ["--data-binary", body, env["NTFY_URL"]],
+                       capture_output=True, timeout=20)
+
+    def write_metrics(self):
+        if not self.args.textfile_dir or not os.path.isdir(self.args.textfile_dir):
+            return
+        m = self.metrics
+        lines = [
+            "# HELP balsa_patroni_guard_last_run_timestamp_seconds When patroni-guard last finished a check.",
+            "# TYPE balsa_patroni_guard_last_run_timestamp_seconds gauge",
+            "balsa_patroni_guard_last_run_timestamp_seconds %d" % time.time(),
+            "# HELP balsa_patroni_guard_up 0 if the last check failed with an error.",
+            "# TYPE balsa_patroni_guard_up gauge",
+            "balsa_patroni_guard_up %d" % m["up"],
+            "# HELP balsa_patroni_guard_primary 1 if this host was the primary at the last check.",
+            "# TYPE balsa_patroni_guard_primary gauge",
+            "balsa_patroni_guard_primary %d" % m["primary"],
+            "# HELP balsa_patroni_guard_wal_unreadable 1 if this primary couldn't read its own WAL back at a standby's replay position.",
+            "# TYPE balsa_patroni_guard_wal_unreadable gauge",
+            "balsa_patroni_guard_wal_unreadable %d" % m["wal_unreadable"],
+            "# HELP balsa_patroni_guard_fenced 1 if patroni-guard fenced this host (its fence file exists).",
+            "# TYPE balsa_patroni_guard_fenced gauge",
+            "balsa_patroni_guard_fenced %d" % m["fenced"],
+        ]
+        path = os.path.join(self.args.textfile_dir, "balsa_patroni_guard.prom")
+        with open(path + ".tmp", "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(path + ".tmp", 0o644)
+        os.replace(path + ".tmp", path)
+
+    # ---- the check -------------------------------------------------------
+    def waldump(self, tli, start, end):
+        """'ok', 'bad' (with the error) or 'unknown' for [start, end) of this host's WAL."""
+        r = self.as_postgres([os.path.join(self.bin_dir, "pg_waldump"), "-q", "-t", str(tli),
+                              "-p", self.pg_wal, "-s", lsn_str(start), "-e", lsn_str(end)])
+        err = r.stderr.strip().replace("\n", " ")
+        if r.returncode == 0:
+            return "ok", ""
+        if "error in WAL record" in err or "could not find a valid record" in err:
+            return "bad", err
+        # Missing or recycled segments, a timeline switch in the range:
+        # nothing that says the bytes are wrong.
+        return "unknown", err
+
+    def standbys(self, cluster, me):
+        out = []
+        for m in cluster.get("members", []):
+            if m.get("name") == me or m.get("role") not in ("replica", "sync_standby", "quorum_standby"):
+                continue
+            st, info = self.api.call("GET", m["api_url"], timeout=5)
+            if st != 200 or not isinstance(info, dict):
+                continue
+            xlog = info.get("xlog") or {}
+            if "replayed_location" not in xlog:
+                continue
+            out.append({
+                "name": m["name"],
+                "api_url": m["api_url"],
+                "state": m.get("state"),
+                "replayed": int(xlog["replayed_location"]),
+                "paused": bool(xlog.get("paused")),
+                "nofailover": bool((m.get("tags") or {}).get("nofailover")),
+            })
+        return out
+
+    def replayed(self, sb):
+        st, info = self.api.call("GET", sb["api_url"], timeout=5)
+        if st == 200 and isinstance(info, dict):
+            return int((info.get("xlog") or {}).get("replayed_location", -1))
+        return -1
+
+    def leader_of(self, urls, exclude=None):
+        """The leader's name as the first member that answers sees it (None if none)."""
+        for url in urls:
+            st, cl = self.api.call("GET", url + "/cluster", timeout=5)
+            if st == 200 and isinstance(cl, dict):
+                leader = next((m["name"] for m in cl.get("members", []) if m.get("role") in ("leader", "standby_leader")), None)
+                if leader and leader != exclude:
+                    return leader
+        return None
+
+    def wait_for_leader(self, urls, exclude, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            leader = self.leader_of(urls, exclude)
+            if leader:
+                return leader
+            time.sleep(3)
+        return None
+
+    def restore_max_lag(self, state):
+        """Put maximum_lag_on_failover back, through any member, once there's a leader.
+
+        Not before: with no leader yet, the standbys need the raised limit to
+        promote."""
+        if "orig_max_lag" not in state:
+            return True
+        urls = [self.api.base] + state.get("member_urls", [])
+        if not self.leader_of(urls):
+            log("no leader yet; leaving maximum_lag_on_failover raised")
+            return False
+        for url in urls:
+            st, _ = self.api.call("PATCH", url + "/config", {"maximum_lag_on_failover": state["orig_max_lag"]})
+            if st == 200:
+                log("maximum_lag_on_failover back to %d" % state["orig_max_lag"])
+                state.pop("orig_max_lag")
+                self.save_state(state)
+                return True
+        log("couldn't restore maximum_lag_on_failover; will retry")
+        return False
+
+    def fence(self, summary):
+        """Stop Patroni here and make sure PostgreSQL is down, for good."""
+        with open(self.fence_file, "w") as f:
+            f.write("%s\n%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), summary))
+        self.metrics["fenced"] = 1
+        subprocess.run(self.args.fence_command, shell=True, timeout=120)
+        # Patroni stops PostgreSQL when it exits, but with systemd's
+        # KillMode=process a Patroni killed at the stop timeout leaves it running.
+        pg_ctl = os.path.join(self.bin_dir, "pg_ctl")
+        data_dir = self.cfg["postgresql"]["data_dir"]
+        for mode in ("fast", "immediate"):
+            if self.as_postgres([pg_ctl, "status", "-D", data_dir]).returncode != 0:
+                return
+            log("PostgreSQL still running after Patroni stopped; pg_ctl stop -m " + mode)
+            try:
+                self.as_postgres([pg_ctl, "stop", "-D", data_dir, "-m", mode, "-t", "60"])
+            except subprocess.TimeoutExpired:
+                pass
+
+    def standby_checks(self, me, state):
+        """On a standby: a standby that has fallen off the timeline restarts itself.
+
+        After a failover away from a primary that streamed bad WAL, a standby
+        can hold that bad WAL in its own pg_wal and keep re-reading it instead
+        of following the new primary's timeline: it stays on the old timeline,
+        stuck. A restart makes it read the new timeline's history and follow.
+        """
+        tl = me.get("timeline")
+        replayed = int((me.get("xlog") or {}).get("replayed_location", -1))
+        st, cl = self.api.call("GET", "/cluster", timeout=5)
+        if st != 200 or tl is None:
+            return 0
+        leader_tl = next((m.get("timeline") for m in cl.get("members", [])
+                          if m.get("role") == "leader"), None)
+        stuck = state.get("standby_stuck") or {}
+        if leader_tl is None or tl >= leader_tl or replayed < 0:
+            if stuck:
+                state.pop("standby_stuck", None)
+                self.save_state(state)
+            return 0
+        if stuck.get("replayed") != replayed or stuck.get("timeline") != tl:
+            state["standby_stuck"] = {"replayed": replayed, "timeline": tl, "since": time.time()}
+            self.save_state(state)
+            return 0
+        if time.time() - stuck["since"] < self.args.stuck_standby_seconds:
+            return 0
+        if time.time() - state.get("last_restart", 0) < self.args.cooldown_seconds:
+            return 0
+        state["last_restart"] = time.time()
+        self.save_state(state)
+        msg = ("standby %s is on timeline %s, the leader on %s, and hasn't replayed past %s for %d s: "
+               "restarting PostgreSQL so it follows the new timeline"
+               % (me["patroni"]["name"], tl, leader_tl, lsn_str(replayed), time.time() - stuck["since"]))
+        log(msg)
+        if not self.args.dry_run:
+            st, body = self.api.call("POST", "/restart", {}, timeout=120)
+            log("restart: HTTP %s %s" % (st, body))
+        return 0
+
+    def run(self):
+        a = self.args
+        state = self.load_state()
+        # A run that raised the lag limit and died: put it back first.
+        self.restore_max_lag(state)
+
+        st, me = self.api.call("GET", "/patroni", timeout=5)
+        if st not in (200, 503) or not isinstance(me, dict) or "role" not in me:
+            return 0  # Patroni isn't running here (K3sDatastoreMemberDown's job)
+        if me.get("role") not in ("primary", "master"):
+            if me.get("role") == "replica" and not me.get("pause"):
+                return self.standby_checks(me, state)
+            return 0
+        self.metrics["primary"] = 1
+        if me.get("pause"):
+            log("cluster is paused (maintenance mode); not checking")
+            return 0
+        name = me["patroni"]["name"]
+        st, cluster = self.api.call("GET", "/cluster", timeout=5)
+        if st != 200:
+            raise RuntimeError("GET /cluster: HTTP %s %s" % (st, cluster))
+
+        flush, walfile = self.psql(
+            "SELECT pg_current_wal_flush_lsn(), pg_walfile_name(pg_current_wal_flush_lsn())").split("|")
+        flush, tli = lsn_int(flush), int(walfile[:8], 16)
+
+        bad = None
+        sbs = self.standbys(cluster, name)
+        for sb in sbs:
+            # Close behind (or paused on purpose): nothing to judge. Stop a
+            # margin short of the flush position so a record that's still being
+            # written never reads as broken.
+            if sb["paused"] or flush - sb["replayed"] < a.min_gap_bytes:
+                if a.verbose:
+                    log("%s: %d bytes behind%s; nothing to check" % (
+                        sb["name"], flush - sb["replayed"], ", paused" if sb["paused"] else ""))
+                continue
+            start = sb["replayed"]
+            end = min(start + a.window_bytes, flush - a.min_gap_bytes // 2)
+            verdict, err = self.waldump(tli, start, end)
+            if verdict != "bad":
+                if a.verbose and verdict == "ok":
+                    log("%s at %s: WAL to %s reads back cleanly" % (sb["name"], lsn_str(start), lsn_str(end)))
+                if verdict == "unknown":
+                    log("%s at %s: can't judge this WAL (%s)" % (sb["name"], lsn_str(start), err))
+                continue
+            # Confirm: the standby hasn't moved, and a second read agrees.
+            time.sleep(a.confirm_seconds)
+            if self.replayed(sb) != start:
+                log("%s moved past %s; not stuck" % (sb["name"], lsn_str(start)))
+                continue
+            verdict2, err2 = self.waldump(tli, start, end)
+            if verdict2 == "bad":
+                bad = (sb, err2)
+                break
+
+        if not bad:
+            return 0
+
+        sb, err = bad
+        self.metrics["wal_unreadable"] = 1
+        detail = ("This primary (%s) can't read its own WAL at %s, where standby %s stopped: %s"
+                  % (name, lsn_str(sb["replayed"]), sb["name"], err))
+        log(detail)
+
+        candidates = [s for s in sbs if not s["nofailover"] and s["state"] in ("running", "streaming")]
+        if not candidates:
+            self.notify("patroni-guard: %s WAL is unreadable, no standby to fail over to" % name, detail)
+            return 2
+        best = max(candidates, key=lambda s: s["replayed"])
+        loss = max(0, flush - best["replayed"])
+        summary = ("%s\nBest standby: %s, replayed to %s; failing over loses %.1f MiB of writes."
+                   % (detail, best["name"], lsn_str(best["replayed"]), loss / MIB))
+        if loss > a.max_loss_bytes:
+            if time.time() - state.get("last_notice", 0) > a.cooldown_seconds:
+                state["last_notice"] = time.time()
+                self.save_state(state)
+                self.notify("patroni-guard: %s WAL is unreadable; NOT failing over" % name,
+                            summary + "\nThat's more than --max-loss-bytes (%.0f MiB): recover by hand."
+                            % (a.max_loss_bytes / MIB))
+            return 2
+        if a.dry_run:
+            self.notify("patroni-guard (dry run): would switch %s over to %s" % (name, best["name"]), summary)
+            return 2
+        if time.time() - state.get("last_attempt", 0) < a.cooldown_seconds:
+            log("tried a switchover %d s ago; waiting" % (time.time() - state["last_attempt"]))
+            return 2
+
+        st, dyn = self.api.call("GET", "/config")
+        orig = int(dyn.get("maximum_lag_on_failover", 1048576)) if st == 200 else 1048576
+        urls = [x["api_url"].rsplit("/", 1)[0] for x in sbs]
+        state.update(last_attempt=time.time(), orig_max_lag=orig, member_urls=urls)
+        self.save_state(state)
+        self.notify("patroni-guard: switching %s over to %s" % (name, best["name"]), summary)
+        st, body = self.api.call("PATCH", "/config",
+                                 {"maximum_lag_on_failover": max(orig, loss + a.lag_margin_bytes)})
+        if st != 200:
+            self.restore_max_lag(state)
+            self.notify("patroni-guard: couldn't fail over from %s" % name,
+                        "Raising maximum_lag_on_failover failed: HTTP %s %s" % (st, body))
+            return 1
+        # A switchover first: the quickest, and the old primary checkpoints.
+        leader = None
+        if not a.no_switchover:
+            st, body = self.api.call("POST", "/switchover", {"leader": name, "candidate": best["name"]},
+                                     timeout=a.switchover_timeout)
+            log("switchover: HTTP %s %s" % (st, body))
+            leader = self.wait_for_leader(urls, exclude=name, timeout=30 if st == 200 else a.switchover_timeout)
+        how = "switched over"
+        if not leader:
+            # The switchover didn't finish (a shutdown checkpoint that hangs on
+            # the failing disk, say). Step down hard: with Patroni stopped here
+            # the leader key goes, and the standbys fail over by themselves
+            # under the raised lag limit.
+            log("switchover didn't finish; stopping Patroni here so the standbys fail over")
+            how = "failed over (switchover didn't finish; Patroni stopped)"
+        self.fence(summary)
+        if not leader:
+            leader = self.wait_for_leader(urls, exclude=name, timeout=a.switchover_timeout)
+        self.restore_max_lag(state)
+        self.metrics["primary"] = 0
+        if not leader:
+            self.notify("patroni-guard: %s stepped down, but no standby took over" % name,
+                        summary + "\n%s is fenced (its Patroni is stopped). maximum_lag_on_failover is still "
+                        "raised so a standby can promote. Check: patronictl list" % name)
+            return 1
+        self.notify("patroni-guard: %s is now primary; %s fenced" % (leader, name),
+                    summary + "\n%s %s. %s's Patroni is stopped and won't start while %s exists. Replace "
+                    "its storage, then rebuild it as a standby." % (name, how, name, self.fence_file))
+        return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", default="/etc/patroni/config.yml")
+    p.add_argument("--state-dir", default="/var/lib/patroni-guard")
+    p.add_argument("--textfile-dir", default="")
+    p.add_argument("--notify-env", default="/etc/patroni/notify.env")
+    p.add_argument("--run-as", default="postgres", help="user to run psql/pg_waldump as when root")
+    p.add_argument("--max-loss-bytes", type=int, default=64 * MIB)
+    p.add_argument("--min-gap-bytes", type=int, default=2 * MIB)
+    p.add_argument("--window-bytes", type=int, default=16 * MIB)
+    p.add_argument("--lag-margin-bytes", type=int, default=64 * MIB)
+    p.add_argument("--confirm-seconds", type=float, default=5)
+    p.add_argument("--cooldown-seconds", type=int, default=300)
+    p.add_argument("--switchover-timeout", type=int, default=180)
+    p.add_argument("--fence-command", default="systemctl stop patroni.service")
+    p.add_argument("--stuck-standby-seconds", type=int, default=60)
+    p.add_argument("--no-switchover", action="store_true",
+                   help="step down at once (stop Patroni) instead of trying a switchover first")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--verbose", "-v", action="store_true")
+    g = Guard(p.parse_args())
+    try:
+        return g.run()
+    except Exception as e:  # report, never crash-loop silently
+        g.metrics["up"] = 0
+        log("patroni-guard: %s: %s" % (type(e).__name__, e))
+        return 1
+    finally:
+        g.write_metrics()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
