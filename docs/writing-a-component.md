@@ -40,10 +40,18 @@ apps:
     values: |            # optional: values derived from the cluster config, a template
       global:
         domain: argocd.{{ .Values.domain }}
+    # ...or a path in another git repo, for a project that ships its chart
+    # (or manifests) in git rather than a Helm repository...
+    source:
+      repoURL: https://github.com/example/project.git
+      path: charts/project
+      targetRevision: main   # a branch, tag or commit; users override per app
     # ...or a path in this repo: a chart (gets values) or plain manifests.
     path: components/cert-manager/config
-    helm: true           # false for plain manifests or a kustomization
+    helm: true           # path and source: false for plain manifests or a kustomization
     directory: { recurse: true }   # only with helm: false
+    parameters:          # optional Helm parameters; Argo CD substitutes
+      - { name: image.tag, value: $ARGOCD_APP_REVISION }   # its build env in them
     application:         # merged into the Application as is
       metadata:
         annotations: {}
@@ -71,8 +79,13 @@ Each app's Helm values come from, lowest precedence first:
    - the user's `components.<c>.apps.<app>.values`, from `cluster.yaml` or
      any file in `config.files`: always last
 
-Upstream charts don't get `balsa`: their values are passed straight to the
-chart, and many charts use the `global` key themselves.
+Upstream charts (`chart` or `source`) don't get `balsa`: their values are
+passed straight to the chart, and many charts use the `global` key themselves.
+
+5. Helm `parameters`: the catalog entry's, then the user's
+   `components.<c>.apps.<app>.parameters`. Use them for what needs Argo CD's
+   build environment, such as `$ARGOCD_APP_REVISION` (the commit of the app's
+   own source, even with the `ref` sources beside it).
 
 Argo CD always ranks `valuesObject` above value files, so a value the
 catalog derives (step 4) beats the per-app value files of step 3. The user's

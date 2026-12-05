@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.29.0
+
+- **New component: aktis** (off by default). Deploys
+  [Aktis](https://github.com/imaustink/aktis), a Kubernetes-native agent
+  platform, as three Applications from its git repo: `aktis-crds` (the
+  core-controller CRDs, never pruned), `aktis-platform` (the system chart,
+  release `agent-controller`) and `aktis-catalog` (the Tool/Skill/Agent
+  catalog, release `community-components`). They follow aktis's `production`
+  branch, with the platform images at the rendered commit; pin a commit with
+  each app's `targetRevision`. Your values go in
+  `<config.path>/aktis-platform/values.yaml` and `.../aktis-catalog/values.yaml`.
+- **Catalog entries can deploy from another git repo** (`source: {repoURL,
+  path, targetRevision}`), a Helm chart unless `helm: false`, and can set Helm
+  `parameters` (Argo CD substitutes `$ARGOCD_APP_REVISION` in them). Users
+  can add `components.<c>.apps.<app>.parameters`. Nothing changes for
+  existing components.
+- **tenants: deleting an app file no longer deletes the app's objects.** The
+  README promised this, but Argo CD's ApplicationSet controller adds a
+  resources-finalizer to every Application it generates unless
+  `preserveResourcesOnDeletion` is set, so deleting an app file deleted
+  everything the app had deployed, its PVCs included unless they carried
+  `Delete=false`. The ApplicationSet now sets it, and on upgrade the controller
+  removes the finalizer from existing tenant Applications.
+
 ## v0.28.0
 
 - **console: the forge draws an app the way traffic reaches it.** Left to

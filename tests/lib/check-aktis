@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Check the aktis component's Applications in a rendered APPS.yaml: three,
+all from aktis's repo at one revision, the CRDs plain and never pruned, the
+platform images at the rendered commit."""
+import sys
+
+import yaml
+
+apps = {
+    d["metadata"]["name"]: d
+    for d in yaml.safe_load_all(open(sys.argv[1]))
+    if d and d.get("kind") == "Application" and d["metadata"].get("labels", {}).get("balsa/component") == "aktis"
+}
+assert sorted(apps) == ["aktis-catalog", "aktis-crds", "aktis-platform"], sorted(apps)
+for a in apps.values():
+    main = a["spec"]["sources"][0]
+    assert main["repoURL"] == "https://github.com/imaustink/aktis.git", main
+    assert main["targetRevision"] == "production", main
+
+crds = apps["aktis-crds"]["spec"]
+assert len(crds["sources"]) == 1 and "helm" not in crds["sources"][0], crds["sources"]
+assert crds["syncPolicy"]["automated"]["prune"] is False
+
+helm = apps["aktis-platform"]["spec"]["sources"][0]["helm"]
+assert helm["releaseName"] == "agent-controller"
+assert "balsa" not in helm.get("valuesObject", {}), "an upstream source must not get the cluster config"
+tags = {p["name"]: p["value"] for p in helm["parameters"]}
+assert tags["core-controller.image.tag"] == "$ARGOCD_APP_REVISION", tags
+
+assert apps["aktis-catalog"]["spec"]["sources"][0]["helm"]["releaseName"] == "community-components"
