@@ -1,0 +1,116 @@
+# Installs patroni-guard and its timer (see defaults/main.yml). Never restarts
+# Patroni or PostgreSQL: the drop-in below only adds a start condition, which
+# takes effect with a daemon-reload.
+- name: patroni-guard
+  when: patroni_guard_enabled | bool
+  block:
+    - name: patroni-guard script
+      ansible.builtin.copy:
+        src: patroni-guard
+        dest: /usr/local/sbin/patroni-guard
+        mode: "0755"
+
+    - name: patroni-guard state directory
+      ansible.builtin.file:
+        path: "{{ patroni_guard_state_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: patroni-guard service and timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: patroni-guard.service
+          content: |
+            # Managed by balsa (role patroni_guard).
+            [Unit]
+            Description=Fail over away from a primary whose WAL can't be read back
+            ConditionPathExists=/etc/patroni/config.yml
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/patroni-guard --state-dir {{ patroni_guard_state_dir }} --max-loss-bytes {{ patroni_guard_max_loss_bytes }}{% if patroni_guard_textfile_dir %} --textfile-dir {{ patroni_guard_textfile_dir }}{% endif %}{% if patroni_guard_dry_run | bool %} --dry-run{% endif %}{% for a in patroni_guard_extra_args %} {{ a | quote }}{% endfor %}
+
+            # A failover waits up to a few minutes for the new primary.
+            TimeoutStartSec=15min
+        - name: patroni-guard.timer
+          content: |
+            # Managed by balsa (role patroni_guard).
+            [Unit]
+            Description=Run patroni-guard every {{ patroni_guard_interval }}
+
+            [Timer]
+            OnBootSec=1min
+            OnUnitActiveSec={{ patroni_guard_interval }}
+            AccuracySec=1s
+
+            [Install]
+            WantedBy=timers.target
+      register: guard_units
+
+    - name: patroni.service drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/patroni.service.d
+        state: directory
+        mode: "0755"
+
+    # A fenced host's disk lost writes: it must not serve, or become a
+    # failover candidate, again until someone has replaced it.
+    - name: Patroni doesn't start on a fenced host
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/patroni.service.d/patroni-guard.conf
+        mode: "0644"
+        content: |
+          # Managed by balsa (role patroni_guard). patroni-guard fenced this
+          # host while that file exists; see the file and the k3s-patroni README.
+          [Unit]
+          ConditionPathExists=!{{ patroni_guard_state_dir }}/fenced
+      register: guard_dropin
+
+    - name: Reload systemd for patroni-guard
+      when: guard_units.changed or guard_dropin.changed
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    # In check mode a timer that's about to be installed doesn't exist yet.
+    - name: patroni-guard timer runs
+      when: not (ansible_check_mode and guard_units.changed)
+      ansible.builtin.systemd:
+        name: patroni-guard.timer
+        state: started
+        enabled: true
+
+- name: patroni-guard removed
+  when: not (patroni_guard_enabled | bool)
+  block:
+    - name: Stop the patroni-guard timer
+      ansible.builtin.systemd:
+        name: patroni-guard.timer
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    # The state directory (and a fence file in it) stays.
+    - name: Remove patroni-guard
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/patroni-guard.timer
+        - /etc/systemd/system/patroni-guard.service
+        - /etc/systemd/system/patroni.service.d/patroni-guard.conf
+        - /usr/local/sbin/patroni-guard
+      register: guard_removed
+
+    - name: Reload systemd after removing patroni-guard
+      when: guard_removed.changed
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: No patroni-guard metrics left behind
+      when: patroni_guard_textfile_dir | length > 0
+      ansible.builtin.file:
+        path: "{{ patroni_guard_textfile_dir }}/balsa_patroni_guard.prom"
+        state: absent

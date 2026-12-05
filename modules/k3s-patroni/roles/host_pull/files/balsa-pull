@@ -77,13 +77,30 @@ write_metrics() {
 trap write_metrics EXIT
 
 # ---- Fetch the config repo and balsa ---------------------------------------
-fetch() {
-  if [ ! -d "$repo/.git" ]; then
-    rm -rf "$repo"
-    git clone -q --no-checkout "$REPO" "$repo"
+# Check out REF of URL in DIR. The checkouts live on the host's disk, which
+# can damage them (an SD card that loses writes zeroed .git/index and pack
+# files, and the timer then failed every run). So: re-read every tracked file
+# before checking out, so files changed on disk are rewritten even when their
+# cached stat info still matches; and if the checkout can't be used but the
+# remote answers, clone it again. If the remote doesn't answer, fail as before.
+sync_checkout() {
+  local dir=$1 url=$2 ref=$3
+  if [ -d "$dir/.git" ] \
+    && git -C "$dir" fetch -q origin "$ref" \
+    && { git -C "$dir" update-index -q --really-refresh >/dev/null 2>&1 || true; } \
+    && git -C "$dir" checkout -q --force --detach FETCH_HEAD; then
+    return 0
   fi
-  git -C "$repo" fetch -q origin "$REF"
-  git -C "$repo" checkout -q --force --detach FETCH_HEAD
+  git ls-remote -q "$url" "$ref" > /dev/null || return 1
+  [ ! -e "$dir" ] || echo "$dir: the local checkout is unusable; cloning it again" >&2
+  rm -rf "$dir"
+  git clone -q --no-checkout "$url" "$dir"
+  git -C "$dir" fetch -q origin "$ref"
+  git -C "$dir" checkout -q --force --detach FETCH_HEAD
+}
+
+fetch() {
+  sync_checkout "$repo" "$REPO" "$REF"
   git -C "$repo" clean -fdq -e "/$BALSA_DIR"
   config_sha=$(git -C "$repo" rev-parse HEAD)
 
@@ -96,12 +113,7 @@ fetch() {
     END { print u, r }' "$repo/$CLUSTER_CONFIG")
   [ -n "$url" ] && [ -n "$balsa_rev" ] || { echo "no balsa.repoURL/targetRevision in $CLUSTER_CONFIG" >&2; return 1; }
   local b="$repo/$BALSA_DIR"
-  if [ ! -d "$b/.git" ]; then
-    rm -rf "$b"
-    git clone -q --no-checkout "$url" "$b"
-  fi
-  git -C "$b" fetch -q origin "$balsa_rev"
-  git -C "$b" checkout -q --force --detach FETCH_HEAD
+  sync_checkout "$b" "$url" "$balsa_rev"
   balsa_sha=$(git -C "$b" rev-parse HEAD)
 }
 # Called on its own (not in an `if`), so set -e stops at the first failed

@@ -34,6 +34,10 @@ bootstrap:
 {% for k, v in patroni_bootstrap_parameters.items() %}
         {{ k }}: {{ v | to_json }}
 {% endfor %}
+{% if patroni_data_checksums %}
+  initdb:
+    - data-checksums
+{% endif %}
 
 postgresql:
   listen: 0.0.0.0:{{ pg_port }}
