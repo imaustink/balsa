@@ -61,12 +61,30 @@ describe('the graph: the datastore', () => {
   it('a station with a cylinder per host, the primary marked, a link from each server', () => {
     scene()
     const st = document.querySelector('.datastore-station')!
-    expect(st.textContent).toContain('K3S DATASTORE')
-    expect(st.textContent).toContain('db-c · replica · 16 KiB behind')
     expect([...st.querySelectorAll('.ds-member')].map(e => e.getAttribute('data-member'))).toEqual(['db-a', 'db-b', 'db-c'])
     expect(st.querySelector('.ds-member.primary')?.getAttribute('data-member')).toBe('db-a')
+    // the primary stands on a lit square, not taller: height is memory elsewhere
+    expect(st.querySelectorAll('.ds-mark')).toHaveLength(1)
+    expect(st.querySelector('.ds-member.primary .ds-mark')).not.toBeNull()
+    const tops = [...st.querySelectorAll('.ds-member ellipse')].map(e => Number(e.getAttribute('cy')) - Number(e.parentElement!.querySelector('path')!.getAttribute('d')!.match(/L[\d.-]+,([\d.-]+)/)![1]))
+    expect(new Set(tops.map(t => t.toFixed(1))).size).toBe(1)
     expect(st.classList).toContain('ds-ok')
     expect(document.querySelectorAll('.kine-link')).toHaveLength(3)
+  })
+  it('its hosts on the nodes\' network: on the plate, named on its slab like a node', () => {
+    scene()
+    const st = document.querySelector('.datastore-station')!
+    expect(st.textContent).toContain('DATASTORE')
+    expect(st.textContent).toContain('Patroni · 3 hosts')
+    expect(st.textContent).not.toContain('K3S DATASTORE') // the left-wall label
+  })
+  it('its hosts elsewhere: outside the plate, along its left wall, every host listed', () => {
+    const s = demoSnap()
+    s.datastore!.members = s.datastore!.members.map((m, i) => ({ ...m, address: `198.51.100.${10 + i}` }))
+    scene(s)
+    const st = document.querySelector('.datastore-station')!
+    expect(st.textContent).toContain('K3S DATASTORE')
+    expect(st.textContent).toContain('db-c · replica · 16 KiB behind')
   })
   it('hover: its links light, and it lists every host', () => {
     scene()

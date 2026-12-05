@@ -277,11 +277,11 @@ button.link:hover { text-decoration: underline; }
 .scene svg { display: block; }
 .floor line { stroke: rgba(160, 200, 230, .07); stroke-width: 1; }
 
-.node-name { font: 700 13px var(--display); letter-spacing: .26em; fill: hsl(190 100% 80%); paint-order: stroke; }
+.node-name { font: 700 13px var(--display); letter-spacing: .12em; fill: hsl(190 60% 82%); paint-order: stroke; }
 .node-meta { font: 8.5px var(--mono); fill: hsl(200 40% 62%); letter-spacing: .04em; }
 .node-bar-label { font: 7.5px var(--mono); fill: hsl(200 40% 70%); }
 .loadbar { transition: width .8s ease; }
-.zone-label { font: 600 10px var(--mono); letter-spacing: .24em; fill: hsl(190 100% 75%); }
+.zone-label { font: 600 11px var(--display); letter-spacing: .1em; fill: hsl(190 70% 72%); }
 .lb-label { font: 600 10.5px var(--mono); fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, .6); stroke-width: 3px; text-anchor: middle; }
 .lb-sub { font: 8.5px var(--mono); fill: hsl(190 60% 70%); text-anchor: middle; }
 .lb-sub.start { text-anchor: end; }
@@ -947,9 +947,6 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .zone-label.lit { fill: hsl(190 100% 88%); }
 
 /* The network the nodes are on: a dashed edge on the floor */
-.net-edge { fill: none; stroke: hsl(190 70% 62% / .32); stroke-width: 1.2; stroke-dasharray: 7 6; }
-.net-edge.top { stroke: hsl(190 70% 62% / .12); stroke-width: 1; stroke-dasharray: 2 6; }
-.net-label { fill: hsl(190 70% 72%); }
 
 /* ---------- DNS and firewall pages ---------- */
 .count { font: 12px var(--mono); font-style: normal; color: var(--dim); margin-left: 4px; }
@@ -1393,3 +1390,18 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 @media (max-width: 640px) { .net-fw-line { flex-wrap: wrap; } }
 /* a record column's title, over whatever is behind it */
 .rec-title text { paint-order: stroke; stroke: rgba(0, 0, 0, .7); stroke-width: 3px; }
+
+/* The plan's plate: the network the nodes are on. */
+.plate-top { fill: hsl(205 32% 12% / .78); stroke: hsl(192 55% 58% / .55); stroke-width: 1.2; }
+.plate-side { fill: hsl(205 34% 9%); stroke: hsl(192 55% 58% / .35); stroke-width: 1; }
+.plate-side.dark { fill: hsl(205 36% 6%); }
+.plate-grid line { stroke: hsl(195 50% 70% / .045); stroke-width: 1; }
+.plate-name { font: 600 13px var(--display); letter-spacing: .14em; fill: hsl(192 60% 66%); text-transform: uppercase; }
+.plate-sub { font: 9px var(--mono); fill: hsl(200 20% 56%); }
+
+/* Wires: faint until something lights them; requests still travel them. */
+.beam-idle { opacity: .16; }
+.beam.wire .beam-idle { opacity: .12; }
+.bk-link.wire .bk-flow { opacity: .3; }
+.bk-link.wire.feed .bk-flow { opacity: .14; }
+.bk-link.wire.active .bk-flow { opacity: 1; }

@@ -5,33 +5,40 @@ that stays GitOps. Optional (`enabled: false` by default).
 
 ![The grid](screenshots/grid.png)
 
-- **Grid**: the nodes stand in a ring around the ingress; every pod is a
-  tower, colored by app. A tower's height is its memory, banded by container;
-  a dashed cage above it reaches its memory limit, and a strip on its side
-  fills up to its CPU limit (or requests). Per-node agents (DaemonSets) are
-  low gray tiles, so a drained node reads as empty. Every address traffic
-  comes in by (each LoadBalancer IP) is a gate on the hub in the middle,
-  lined up along its back edges toward the router: the ingress addresses
-  first (the one the router forwards to at the point), then the other
-  LoadBalancers. Ingress gates are wired to Traefik at the hub's center;
-  the others go straight to their app's pods. Beams run from each gate to
-  the pods behind it, public sites from the internet's gate and LAN-only
-  ones from the LAN's. Requests run along them (Traefik's metrics): a
-  pulse per request when they're few, a stream of dots that speeds up with
-  the traffic when they're many. The router sits at the back,
-  with its port forwards if an operator keeps them in the cluster (see
-  [the router](#the-router)). Each site's beam reaches its app's Service,
-  then the pods behind it, the way a request goes. The DNS
+- **Grid**: a floor plan. The network the nodes are on is one plate, the
+  router on its back corner, its name, VLAN and zone along its front edge
+  (when the router's firewall is in the cluster; see
+  [the firewall](#the-firewall)). Nodes stand on it in a grid, one to a
+  cell; every pod is a tower, colored by app. A tower's height is its
+  memory, banded by container; a dashed cage above it reaches its memory
+  limit, and a strip on its side fills up to its CPU limit (or requests).
+  Per-node agents (DaemonSets) are low gray tiles, so a drained node reads
+  as empty. The cells nearest the router are the yard: each site (an
+  Ingress host) and the Service it sends to stand there in rows, and the
+  yard grows a row of cells at a time to hold them. Every address traffic
+  comes in by (each LoadBalancer IP) is a gate in the plate's back walls,
+  beside the router: the internet's ingress first, then the LAN's, then
+  the other LoadBalancers. Wires run along the floor, square to the plan,
+  from each gate to its sites, on to their Services, then under the nodes
+  to the pods, the way a request goes; public sites from the internet's
+  gate and LAN-only ones from the LAN's. They're faint until you hover or
+  pick something, which lights its whole way in. Requests run along them
+  (Traefik's metrics): a pulse per request when they're few, a stream of
+  dots that speeds up with the traffic when they're many. The router lists
+  only its port forwards that are off, failing or leave the cluster, if an
+  operator keeps them in the cluster (see [the router](#the-router)); hover
+  it for all of them. The DNS
   records the cluster keeps (external-dns's `DNSEndpoint`s, with the
   [external-dns](../external-dns/) component) stand where they lead: the
   ones the internet uses (the home's address, the CNAMEs to it, names
   somewhere else) above the router, each CNAME wired to the A record it
   points at; the ones for a LoadBalancer's LAN address on that gate, inside
   the network, marked LAN only, since only the LAN can follow them. Hover
-  one for its whole way in. If the router's firewall is
-  in the cluster (see [the firewall](#the-firewall)), a dashed boundary
-  marks the network (VLAN) the nodes are on, and its zone. Failing pods
-  flash red; open pull requests float beside the cluster as holograms.
+  one for its whole way in. The k3s datastore stands on the plate when its
+  hosts are on the nodes' network (see [the datastore](#the-datastore)).
+  What's outside the network (the services controllers talk to, backup
+  buckets) stands in a row along the plate's left wall; open pull requests
+  float beside its right wall as holograms. Failing pods flash red.
 - **Apps**: every namespace, with its Argo CD sync and health, endpoints,
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
@@ -463,7 +470,7 @@ blocklists and client groups are shown, and edited in the file itself.
 
 ## Backups
 
-The grid draws the backup bucket out past the ring, named after its
+The grid draws the backup bucket outside the plate, named after its
 provider (Cloudflare R2, AWS S3, Backblaze B2, MinIO, ... from
 `backups.s3.endpoint`). Links run from each backed-up pod to the controller
 that copies it out, and from the controller to the bucket, colored by how
@@ -520,12 +527,16 @@ from says so.
 ### The datastore
 
 With the k3s-patroni component, k3s keeps the cluster in PostgreSQL on hosts
-outside it (through kine), and the grid draws that database first in the
-row outside the cluster: **K3S DATASTORE**, a cylinder per host, the
-primary taller, with a link from each k3s server (control-plane node) to
-the primary. Each host's line says its role (primary, replica, sync
-replica) and anything wrong: stopped, not answering, or how far it's behind
-the primary. Hover it for every host's address, state and lag. Blue is
+outside it (through kine), and the grid draws that database: a cylinder per
+host, all the same height (height means memory elsewhere in the grid), the
+primary standing on a lit square, with a link from each k3s server
+(control-plane node) to the primary. When every host's address is on the
+nodes' network (known from the router's firewall), it stands on the plate
+in a cell of its own, named **DATASTORE** on its slab like a node.
+Otherwise it's **K3S DATASTORE**, first in the row outside the plate, and
+each host's line says its role (primary, replica, sync replica) and
+anything wrong: stopped, not answering, or how far it's behind the
+primary. Hover it for every host's address, state and lag. Blue is
 fine; amber, a replica down or starting; red, no primary (a failover under
 way) or no host answering.
 
