@@ -18,7 +18,22 @@ spec:
     - apiVersion: source.toolkit.fluxcd.io/v1
       kind: GitRepository
       name: {{ .Values.source.name }}
-{{- if $r.token.remoteKey }}
+{{- if or $r.token.generate $r.token.remoteKey }}
+{{- if $r.token.generate }}
+---
+# The token's source: 48 random letters and digits, generated once.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: {{ $r.token.secretName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  length: 48
+  digits: 12
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+{{- end }}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -26,16 +41,40 @@ metadata:
   name: {{ $r.token.secretName }}
   namespace: {{ .Release.Namespace }}
 spec:
+  {{- if $r.token.generate }}
+  # Made once and kept: a refresh would make a new token (and a new webhook
+  # path). Delete the Secret to make a new one.
+  refreshPolicy: CreatedOnce
+  {{- else }}
   refreshInterval: {{ $r.token.refreshInterval }}
   secretStoreRef:
     kind: {{ .Values.balsa.secretStore.kind }}
     name: {{ .Values.balsa.secretStore.name }}
+  {{- end }}
   target:
     name: {{ $r.token.secretName }}
     creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        token: {{ "'{{ .token }}'" }}
+        {{- with $r.token.extraData }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+  {{- if $r.token.generate }}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: {{ $r.token.secretName }}
+      rewrite:
+        - regexp: { source: "^password$", target: token }
+  {{- else }}
   data:
     - secretKey: token
       remoteRef: { key: {{ $r.token.remoteKey }}, property: {{ $r.token.property }} }
+  {{- end }}
 {{- end }}
 {{- if $r.ingress.enabled }}
 ---

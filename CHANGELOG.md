@@ -8,10 +8,12 @@
   cluster-admin binding), serves a GitHub `Receiver` for the stacks'
   `GitRepository`: a push is fetched at once, not at the next
   `source.interval`, and the stacks it changed run. tofu-stacks renders the
-  `Receiver`, an `ExternalSecret` for its token (`tofu/receiver`, property
-  `token`), an Ingress for `tofu-hooks.<domain>` routing only `/hook/`, and
-  a `DNSEndpoint` to `dns.publicTarget`; see the component README for the
-  webhook to add on GitHub. Off, nothing renders differently.
+  `Receiver`; its token, generated once in the cluster (External Secrets'
+  Password generator; or from the secret store, `receiver.token`), with
+  `extraData` to hand it to a stack that manages the webhook; an Ingress for
+  `tofu-hooks.<domain>` routing only `/hook/`; and a `DNSEndpoint` to
+  `dns.publicTarget`. See the component README for the webhook on GitHub.
+  Off, nothing renders differently.
 
 ## v0.32.0
 

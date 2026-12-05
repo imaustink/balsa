@@ -31,23 +31,33 @@ perStackArtifacts: false
 # files changed runs. Set by the catalog with components.tofu-controller.
 # receiver, which also deploys Flux's notification-controller to serve it.
 #
-# The webhook itself is GitHub's side: a repository (or App) webhook for
-# `push`, content type JSON, with the URL from the Receiver's status
-# (`kubectl -n <ns> get receiver <source.name>`: https://<host><webhookPath>;
-# the path is a digest of the token, name and namespace) and the token as its
-# secret. GitHub signs every delivery with it, and anything unsigned is
-# refused.
+# The webhook itself is GitHub's side: a repository webhook for `push`,
+# content type JSON, URL https://<host>/hook/<sha256(token + source.name +
+# namespace)> (the Receiver's .status.webhookPath), the token as its secret;
+# best managed by a stack (token.extraData). GitHub signs every delivery with
+# the token, and anything unsigned is refused.
 receiver:
   enabled: false
   host: ""               # default tofu-hooks.<domain>
   events: [ping, push]
-  # The token, in a Secret in this namespace (key `token`): from the secret
-  # store when remoteKey is set, or a Secret you make yourself when it's "".
+  # The token, in a Secret in this namespace (key `token`).
   token:
     secretName: tofu-receiver
-    remoteKey: tofu/receiver
+    # true: made in the cluster, once (External Secrets' Password generator,
+    # 48 letters and digits), so there's nothing to store anywhere. Whatever
+    # sets the webhook up on GitHub reads it from the Secret. Deleting the
+    # Secret makes a new one, and a new webhook path.
+    generate: true
+    # generate: false: from the secret store when remoteKey is set, or a
+    # Secret you make yourself when it's "".
+    remoteKey: ""
     property: token
     refreshInterval: 1h
+    # More keys for the same Secret, as External Secrets template data in
+    # which `.token` is the token: say, the token in the shape a stack that
+    # manages the webhook wants as a variable (spec.varsFrom).
+    #   webhook_secrets: '{{ dict "receiver" .token | toJson }}'
+    extraData: {}
   # Only /hook/ is routed. Your own Traefik middlewares, cert-manager
   # settings and so on go in annotations.
   ingress:

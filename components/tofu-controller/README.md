@@ -86,14 +86,35 @@ installs `flux-notification-controller` and adds a GitHub `Receiver` for the
 reach it, so it's public; every delivery is signed with the token, and
 notification-controller refuses one that isn't.
 
-1. Put a random token in the secret store at `tofu/receiver`, property
-   `token` (`receiver.token` changes where; `remoteKey: ""` uses a Secret
-   `tofu-receiver` you make yourself).
-2. The URL's path is `sha256(token + "stacks" + "tofu-system")`, also in
-   `kubectl -n tofu-system get receiver stacks -o jsonpath='{.status.webhookPath}'`.
-3. On the repository, add a webhook: that URL, content type JSON, the token
-   as its secret, the `push` event. (Managing the repository with a stack?
-   The webhook can be one of its resources.)
+The token is generated in the cluster, once (External Secrets' Password
+generator, into Secret `tofu-receiver`, key `token`), so there's nothing to
+store or copy. To bring your own instead: `receiver.token.generate: false`
+and `remoteKey` (secret store), or neither (a Secret you make).
+
+On the repository, add a webhook: `https://<host>/hook/<sha256(token +
+"stacks" + "tofu-system")>` (also the Receiver's
+`.status.webhookPath`), content type JSON, the token as its secret, the
+`push` event. Better, if a stack manages the repository: make the webhook one
+of its resources, and hand the stack the token through `receiver.token.
+extraData`, extra keys for the same Secret (External Secrets template data,
+`.token` being the token), read with `spec.varsFrom`:
+
+```yaml
+receiver:
+  token:
+    extraData:
+      webhook_secrets: '{{ dict "receiver" .token | toJson }}'
+stacks:
+  github:
+    spec:
+      varsFrom:
+        - { kind: Secret, name: tofu-receiver, varsKeys: [webhook_secrets], optional: true }
+```
+
+The stack can work out the URL itself (`sha256(...)`), and replace the hook
+when the token changes. A generated token is kept: deleting the Secret makes
+a new one (a new path), and so does changing `extraData`, which only takes
+effect for a new Secret.
 
 Then raise `source.interval` (an hour, say): it's only the fallback for a
 missed delivery. A stack's own `interval` is separate: that's how often it
