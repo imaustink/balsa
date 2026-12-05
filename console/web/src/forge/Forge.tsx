@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { parse } from 'yaml'
 import type { AppFile, ProposeResult, RepoState, Snapshot } from '../lib/api'
+import { ingressAddress } from '../lib/dns'
 import { canWriteForwards } from '../lib/forwards'
 import { unitHue } from '../lib/model'
 import { Diff, YamlView } from '../ui/Diff'
@@ -9,8 +10,11 @@ import { StageModal } from '../ui/StageModal'
 import { Blueprint } from './Blueprint'
 import { Canvas, type Preset } from './Canvas'
 import {
-  addTo, buildTree, forwardChanges, inetRows, nodeOfIssue, removalNote, removeNode, walk, type Inet, type Kind, type Node,
+  addTo, buildTree, forwardChanges, inetRows, nodeOfIssue, reloaderOn, removalNote, removeNode, walk, type Inet, type Kind, type Node,
 } from './components'
+import { canWriteDNS, canWriteRules, looseChanges, looseDest, looseId, looseIssues, looseNode, newLoose, ruleOn, type Loose } from './loose'
+import { cutOff, reachOf, sourceZones, type Endpoint } from './reach'
+import { LoosePrompt } from './LoosePrompt'
 import { Prompt } from './Prompt'
 import { effHost, emptySpec, fromValues, render, validate, type Spec } from './spec'
 
@@ -40,7 +44,8 @@ const TAB = { blueprint: 'Blueprint', yaml: 'YAML', diff: 'Diff', file: 'File' }
 /** The forge: an app drawn as components on a grid. Drag them from the
  *  palette onto what they belong to, or click + on a component; each new
  *  one asks for its settings. It all becomes one app file, and a pull
- *  request. */
+ *  request. A router forward or a DNS record can also stand on its own,
+ *  with or without an app: each is staged in the same pull request. */
 export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, onStaged }: Props) {
   const domain = snap.cluster.domain || 'example.com'
   const initial = useMemo<Spec>(() => {
@@ -55,6 +60,8 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
   const [raw, setRaw] = useState<string | null>(null)
   const [rawBase, setRawBase] = useState<string | undefined>(editing?.content)
   const [confirm, setConfirm] = useState(false)
+  const [loose, setLoose] = useState<Loose[]>([])
+  const [loosePrompt, setLoosePrompt] = useState<{ mode: 'add' | 'edit'; item: Loose } | null>(null)
   useEffect(() => { setSpec(initial); setRawBase(editing?.content); setRaw(null); setPlaced(!!editing); setInet({}) }, [initial, editing])
 
   const hosts = useMemo(() => {
@@ -62,7 +69,8 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
     for (const i of snap.ingresses ?? []) for (const h of i.hosts ?? []) m.set(h, i.namespace)
     return m
   }, [snap.ingresses])
-  const vctx = useMemo(() => ({ editing: !!editing, takenNames, domain, hosts, pools: snap.pools ?? [], services: snap.services ?? [] }), [editing, takenNames, domain, hosts, snap.pools, snap.services])
+  const reloader = reloaderOn(snap)
+  const vctx = useMemo(() => ({ editing: !!editing, takenNames, domain, hosts, pools: snap.pools ?? [], services: snap.services ?? [], reloader }), [editing, takenNames, domain, hosts, snap.pools, snap.services, reloader])
 
   // Router forwards to the load balancer, staged with the app.
   const canForward = canWriteForwards(snap.cluster.repo, snap.router)
@@ -79,7 +87,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
   const fw = useMemo(() => fwdFor(spec, inet), [fwdFor, spec, inet])
   const tree = useMemo(() => (placed ? buildTree(spec, rows, domain) : null), [placed, spec, rows, domain])
   const issues = useMemo(() => validate(spec, vctx), [spec, vctx])
-  const byNode = useMemo(() => {
+  const appByNode = useMemo(() => {
     const m = new Map<string, { errors: number; warns: number; first?: string }>()
     for (const i of issues) {
       const id = nodeOfIssue(i, spec)
@@ -90,8 +98,37 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
     }
     return m
   }, [issues, spec])
-  const errors = issues.filter(i => i.level === 'error')
-  const ctx = { placed, canForward }
+  const canDNS = canWriteDNS(snap, repo)
+  const lIssues = useMemo(() => looseIssues(loose, snap), [loose, snap])
+  const lc = useMemo(() => looseChanges(loose, snap, repo), [loose, snap, repo])
+  // The firewall: who reaches the load balancer and a LAN website now, and
+  // the rules on them. A rule whose component is gone stands on its own.
+  const fwall = snap.router?.firewall
+  const canPolicy = canWriteRules(snap)
+  const lbEnd = useMemo<Endpoint>(() => ({ ip: lbIPOf(spec), ports: rows.map(r => ({ port: r.port, protocol: r.proto })) }), [lbIPOf, spec, rows])
+  const webEnd = useMemo<Endpoint>(() => ({ ip: ingressAddress(snap) ?? '', ports: [{ port: 443, protocol: 'tcp' }] }), [snap])
+  const onTree = useCallback((on: 'lb' | 'website') => !!tree?.children.some(c => c.kind === on), [tree])
+  const attached = useCallback((l: Loose) => l.kind === 'policy' && !!l.on && onTree(l.on), [onTree])
+  const extras = useMemo(() => ({
+    reach: (n: Node) => (n.kind === 'lb' ? reachOf(fwall, lbEnd) : n.kind === 'website' ? reachOf(fwall, webEnd) : undefined),
+    rules: loose.flatMap(l => (l.kind === 'policy' && l.on && attached(l) ? [{ node: looseNode(l), on: l.on, from: l.d.src.zone || '?', block: l.d.action !== 'ALLOW' }] : [])),
+  }), [fwall, lbEnd, webEnd, loose, attached])
+  const looseDrawn = useMemo(() => loose.filter(l => !attached(l)).map(l => ({
+    node: looseNode(l), dest: looseDest(l, snap),
+    ...(l.kind === 'policy' ? { from: { label: l.d.src.zone || '?', block: l.d.action !== 'ALLOW' } } : {}),
+  })), [loose, snap, attached])
+  const byNode = useMemo(() => {
+    const m = new Map(appByNode)
+    for (const l of loose) {
+      const iss = lIssues.get(l.key) ?? []
+      if (iss.length) m.set(looseId(l), { errors: iss.length, warns: 0, first: iss[0] })
+    }
+    return m
+  }, [appByNode, loose, lIssues])
+  const looseErrors = [...lIssues.values()].flat()
+  // Without an app, its fields aren't anything to fix.
+  const errors = placed ? issues.filter(i => i.level === 'error') : []
+  const ctx = { placed, canForward, canDNS, canPolicy }
 
   const yamlText = useMemo(() => raw ?? (placed ? render(spec, rawBase) : ''), [raw, spec, rawBase, placed])
   const before = editing?.content ?? ''
@@ -101,6 +138,17 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
   const path = `${snap.cluster.repo.appsPath || 'apps'}/${name || '<name>'}.yaml`
 
   const onAdd = (kind: Kind, target: Node | null) => {
+    if (!target && (kind === 'forward' || kind === 'dns' || kind === 'policy')) {
+      setLoosePrompt({ mode: 'add', item: newLoose(kind) })
+      return
+    }
+    if (kind === 'policy' && (target?.kind === 'lb' || target?.kind === 'website')) {
+      // An allow from the first zone that can't get in now.
+      const e = target.kind === 'lb' ? lbEnd : webEnd
+      const from = cutOff(fwall, e)[0] ?? (fwall ? sourceZones(fwall)[0] : undefined) ?? ''
+      setLoosePrompt({ mode: 'add', item: ruleOn(target.kind, name, e.ip, e.ports, from, fwall) })
+      return
+    }
     if (kind === 'app') {
       // A bare app: no website until one is added.
       const s: Spec = { ...emptySpec(), hostMode: 'none' }
@@ -116,7 +164,11 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
     setSpec(s); setPlaced(true)
     setPrompt({ mode: 'add', nodeId: 'app', spec: s, inet: {}, unplace: true })
   }
-  const onEdit = (n: Node) => setPrompt({ mode: 'edit', nodeId: n.id, spec, inet })
+  const onEdit = (n: Node) => {
+    const l = loose.find(x => looseId(x) === n.id)
+    if (l) setLoosePrompt({ mode: 'edit', item: l })
+    else setPrompt({ mode: 'edit', nodeId: n.id, spec, inet })
+  }
   const findNode = (id: string) => { let f: Node | undefined; if (tree) walk(tree, n => { if (n.id === id) f = n }); return f }
 
   // "Expose a port", from the inspector: straight to a new port.
@@ -145,21 +197,23 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
     } catch (e) { alert('That YAML doesn’t parse: ' + (e as Error).message) }
   }
 
-  const blocked = !!errors.length || !!fw.issues.length || (!changed && !fw.changes.length) || !snap.cluster.repo.writable
+  const blocked = !!errors.length || !!fw.issues.length || !!looseErrors.length || (!changed && !fw.changes.length && !lc.changes.length) || !snap.cluster.repo.writable
+  const firstLoose = loose.find(l => lIssues.get(l.key)?.length)
   return (
     <div className="forge2">
       <header className="forge-head">
         <div>
-          <div className="eyebrow">{editing ? 'Reconfigure' : 'Forge'} · {path}</div>
-          <h1>{editing ? <>Edit <span style={{ color: `hsl(${hue} 100% 70%)` }}>{editing.name}</span></> : 'Provision an app'}</h1>
+          <div className="eyebrow">{editing ? 'Reconfigure' : 'Forge'}{placed ? ` · ${path}` : ''}{loose.length ? ` · ${loose.length} on ${loose.length === 1 ? 'its' : 'their'} own` : ''}</div>
+          <h1>{editing ? <>Edit <span style={{ color: `hsl(${hue} 100% 70%)` }}>{editing.name}</span></> : placed || !loose.length ? 'Provision an app' : 'Open the network'}</h1>
         </div>
         <span className="grow" />
         <div className="forge-status issues">
-          {!placed ? <span className="dim">Start with an app</span>
+          {!placed && !loose.length ? <span className="dim">Start with an app</span>
             : errors.length ? <button className="link bad" onClick={() => onEdit(findNode(nodeOfIssue(errors[0], spec)) ?? tree!)}><IconWarn width={14} /> {errors.length} to fix · {errors[0].msg}</button>
               : fw.issues.length ? <span className="bad"><IconWarn width={14} /> {fw.issues[0]}</span>
-                : issues.length ? <span className="warn"><IconWarn width={14} /> {issues[0].msg}</span>
-                  : changed || fw.changes.length ? <span className="ok">● Ready to stage</span> : <span className="dim">No changes yet</span>}
+                : firstLoose ? <button className="link bad" onClick={() => setLoosePrompt({ mode: 'edit', item: firstLoose })}><IconWarn width={14} /> {looseErrors.length} to fix · {lIssues.get(firstLoose.key)![0]}</button>
+                  : placed && issues.length ? <span className="warn"><IconWarn width={14} /> {issues[0].msg}</span>
+                    : changed || fw.changes.length || lc.changes.length ? <span className="ok">● Ready to stage</span> : <span className="dim">No changes yet</span>}
         </div>
         <div className="seg small">
           {(['blueprint', 'yaml', 'diff'] as const).map(t => (
@@ -173,7 +227,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
       </header>
 
       <div className="forge-main">
-        <Canvas tree={tree} spec={spec} ctx={ctx} issues={byNode} locked={raw !== null} presets={PRESETS} onPreset={onPreset} onAdd={onAdd} onEdit={onEdit} />
+        <Canvas tree={tree} spec={spec} ctx={ctx} issues={byNode} locked={raw !== null} presets={PRESETS} onPreset={onPreset} onAdd={onAdd} onEdit={onEdit} loose={looseDrawn} extras={extras} />
 
         {drawer && placed && (
           <aside className="forge-drawer">
@@ -200,7 +254,7 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
 
       {prompt && (
         <Prompt key={prompt.nodeId + prompt.mode} mode={prompt.mode} nodeId={prompt.nodeId} spec={prompt.spec} inet={prompt.inet}
-          snap={snap} vctx={vctx} editingApp={!!editing} rowsFor={rowsFor} fwdIssues={fwdIssues}
+          snap={snap} vctx={vctx} editingApp={!!editing} rowsFor={rowsFor} fwdIssues={fwdIssues} canForward={canForward}
           removeNote={(() => { const n = findNode(prompt.nodeId); return n ? removalNote(n) : '' })()}
           onCancel={() => { if (prompt.unplace) { setPlaced(false); setSpec(initial) } setPrompt(null) }}
           onSave={(s, i) => { setSpec(s); setInet(i); setPrompt(null) }}
@@ -211,11 +265,18 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
           }} />
       )}
 
+      {loosePrompt && (
+        <LoosePrompt key={loosePrompt.item.key + loosePrompt.mode} mode={loosePrompt.mode} item={loosePrompt.item} all={loose} snap={snap} repo={repo}
+          onCancel={() => setLoosePrompt(null)}
+          onSave={l => { setLoose(ls => (ls.some(x => x.key === l.key) ? ls.map(x => (x.key === l.key ? l : x)) : [...ls, l])); setLoosePrompt(null) }}
+          onRemove={() => { setLoose(ls => ls.filter(x => x.key !== loosePrompt.item.key)); setLoosePrompt(null) }} />
+      )}
+
       {confirm && (
         <StageModal
-          title={editing ? `Update ${name}` : `Add ${name}`}
-          body={summarize(spec, domain, !!editing) + (fw.lines.length ? '\n' + fw.lines.join('\n') : '')}
-          changes={[...(changed ? [{ path, content: yamlText, before }] : []), ...fw.changes]}
+          title={changed ? (editing ? `Update ${name}` : `Add ${name}`) : looseTitle(loose)}
+          body={[changed ? summarize(spec, domain, !!editing) : '', fw.lines.join('\n'), lc.lines.join('\n')].filter(Boolean).join('\n')}
+          changes={[...(changed ? [{ path, content: yamlText, before }] : []), ...fw.changes, ...lc.changes]}
           before={before}
           demo={snap.cluster.demo}
           onClose={() => setConfirm(false)}
@@ -224,6 +285,12 @@ export function Forge({ snap, repo, editing, focusSection, takenNames, onDone, o
       )}
     </div>
   )
+}
+
+function looseTitle(ls: Loose[]) {
+  if (ls.length !== 1) return `${ls.length} network changes`
+  const l = ls[0]
+  return l.kind === 'forward' ? `Forward :${l.d.wanPort} to ${l.d.forwardIP}` : l.kind === 'policy' ? `Firewall: ${l.d.name || l.d.id}` : `DNS record ${l.name}`
 }
 
 function summarize(sp: Spec, domain: string, editing: boolean) {
@@ -238,5 +305,6 @@ function summarize(sp: Spec, domain: string, editing: boolean) {
   if (sp.database.enabled) lines.push(`- Postgres, ${sp.database.size}`)
   for (const v of sp.volumes) lines.push(`- Volume ${v.name}: ${v.size} at ${v.mountPath}`)
   if (sp.secretEnv.length) lines.push(`- Secrets from: ${sp.secretEnv.map(k => '`' + k + '`').join(', ')} (write them before merging)`)
+  if (sp.reload) lines.push('- Restarts when a secret it reads changes (Reloader)')
   return lines.join('\n')
 }

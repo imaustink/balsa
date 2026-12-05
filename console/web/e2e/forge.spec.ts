@@ -215,9 +215,13 @@ test.describe('a new app', () => {
     await expect(prompt(page)).toHaveCount(0)
   })
 
-  test('a forward goes only on a port that\'s on the load balancer', async ({ page }) => {
+  test('a forward goes on a port that\'s on the load balancer, or on the grid by itself', async ({ page }) => {
     await newApp(page)
-    await expect(paletteItem(page, 'Internet forward')).toBeDisabled()
+    // No load balancer: the grid is the one place it goes, on its own.
+    await paletteItem(page, 'Internet forward').click()
+    await expect(prompt(page)).toContainText('Internet forward · on its own')
+    await prompt(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.locator('.fnode')).toHaveCount(1)
     await drop(page, 'Load balancer', fnode(page, 'App'))
     await confirm(page)
     // The app's own port is on it: a forward can go there.
@@ -363,9 +367,88 @@ test.describe('a new app', () => {
     await expect(page.locator('.at-row', { hasText: 'wiki' })).toBeVisible()
     await expect(page.locator('.pr', { hasText: 'Add wiki' })).toHaveCount(0)
   })
+
+  test('with no app: a forward to a NAS and its DNS record, staged and merged', async ({ page }) => {
+    await open(page, '#/forge')
+    await drop(page, 'Internet forward', page.locator('.fempty'))
+    let p = prompt(page)
+    await p.getByRole('combobox', { name: 'To', exact: true }).selectOption('__custom')
+    await p.getByRole('textbox', { name: 'Address' }).fill('192.0.2.50')
+    await p.getByRole('textbox', { name: 'WAN port' }).fill('5001')
+    await p.getByRole('textbox', { name: 'Name', exact: true }).fill('NAS')
+    await expect(p.locator('.route')).toContainText('internet :5001')
+    await confirm(page)
+    await expect(fnode(page, 'Internet forward')).toContainText('WAN :5001')
+    await expect(page.locator('.fdest')).toContainText('192.0.2.50:5001')
+    // in an empty corner of the grid: a component that can't take it refuses the drop
+    await paletteItem(page, 'DNS record').dragTo(page.locator('.fgrid'), { targetPosition: { x: 30, y: 30 } })
+    p = prompt(page)
+    await p.getByRole('textbox', { name: 'Name', exact: true }).fill('nas.example.com')
+    await p.getByRole('textbox', { name: 'Answer' }).fill('192.0.2.50')
+    await confirm(page)
+    await expect(page.locator('.forge-status')).toContainText('Ready to stage')
+    await page.getByRole('button', { name: /Stage pull request/ }).click()
+    const modal = page.locator('.modal')
+    await expect(modal).toContainText('portforward-nas-5001.yaml')
+    await expect(modal).toContainText('balsa/blocky/values.yaml')
+    await stagePR(page)
+    await afterMerge(page)
+    await page.goto('/#/dns')
+    await expect(page.locator('.dns-records .dt-row', { hasText: 'nas.example.com' })).toBeVisible()
+  })
+})
+
+test.describe('firewall rules', () => {
+  const zone = (page: Page, label: string) => page.locator('.fzone').filter({ has: page.locator('b', { hasText: new RegExp(`^${label}$`) }) })
+
+  test('on the load balancer: who reaches it, and a zone let in, staged and merged', async ({ page }) => {
+    await open(page, '#/forge/minecraft')
+    await expect(zone(page, 'Internal')).toContainText('internal-to-cluster')
+    await expect(zone(page, 'IoT')).toHaveCount(0)
+    await drop(page, 'Firewall rule', fnode(page, 'Load balancer'))
+    const p = prompt(page)
+    await expect(p.getByRole('combobox', { name: 'From zone' })).toHaveValue('IoT')
+    await expect(p.locator('.route')).toContainText('with this rule allowed')
+    await confirm(page)
+    await expect(fnode(page, 'Firewall rule')).toContainText('Allow IoT')
+    await expect(zone(page, 'IoT')).toContainText('by a new rule')
+    await page.getByRole('button', { name: /Stage pull request/ }).click()
+    await expect(page.locator('.modal')).toContainText('firewall-iot-to-minecraft.yaml')
+    await stagePR(page)
+    await afterMerge(page)
+    await open(page, '#/firewall')
+    await expect(page.locator('.fw-row.pol', { hasText: 'iot-to-minecraft' })).toBeVisible()
+  })
+
+  test('on its own: a zone kept out, drawn blocked', async ({ page }) => {
+    await open(page, '#/forge')
+    await drop(page, 'Firewall rule', page.locator('.fempty'))
+    const p = prompt(page)
+    await p.getByRole('button', { name: 'block' }).click()
+    await p.getByRole('combobox', { name: 'From zone' }).selectOption('Hotspot')
+    await p.getByRole('textbox', { name: 'To addresses' }).fill('192.0.2.200')
+    await expect(p.getByRole('combobox', { name: 'To zone' })).toHaveValue('Servers')
+    await expect(p.getByRole('textbox', { name: 'Object name' })).toHaveValue('hotspot-to-servers')
+    await confirm(page)
+    await expect(fnode(page, 'Firewall rule')).toContainText('Block Hotspot')
+    await expect(page.locator('.fedges path.blocked')).toHaveCount(1)
+    await expect(page.locator('.fcol-head')).toContainText(['Firewall'])
+  })
 })
 
 test.describe('an existing app', () => {
+  test('Reloader: the app restarts when its secret changes', async ({ page }) => {
+    await open(page, '#/forge/dashboard')
+    await drop(page, 'Reloader', fnode(page, 'App'))
+    const p = prompt(page)
+    await expect(p.locator('.reload-list li')).toContainText([/^secret\//])
+    await confirm(page)
+    await expect(fnode(page, 'Reloader')).toContainText('1 secret watched')
+    await page.getByRole('button', { name: /Stage pull request/ }).click()
+    await expect(page.locator('.modal .dl-add')).toContainText(['reload: true'])
+    await stagePR(page)
+  })
+
   test('draws its components from its file', async ({ page }) => {
     await open(page, '#/forge/minecraft')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit minecraft')
@@ -410,7 +493,7 @@ test.describe('an existing app', () => {
     await open(page, '#/forge/minecraft')
     await fnode(page, 'Port', 'bedrock').click()
     const p = prompt(page)
-    await expect(p.locator('.toggle-row')).toContainText('On the load balancer')
+    await expect(p.locator('label.toggle-row')).toContainText('On the load balancer')
     await field(p, 'Name').fill('pe')
     await p.getByRole('button', { name: 'Done' }).click()
     await expect(fnode(page, 'Port', 'pe')).toBeVisible()

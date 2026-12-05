@@ -433,6 +433,7 @@ var demoPlatformApps = []struct{ name, component, ns string }{
 	{"kube-prometheus-stack", "monitoring", "monitoring"},
 	{"monitoring-config", "monitoring", "monitoring"},
 	{"kured", "kured", "kured"},
+	{"reloader", "reloader", "reloader"},
 	{"blocky", "blocky", "blocky-system"},
 	{"tenants", "tenants", "argocd"},
 }
@@ -634,6 +635,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	demoUpgrades(s)
 	s.Events = d.events(now)
 	s.Network = demoLAN(now)
+	s.Datastore = demoDatastore()
 	s.Records = demoRecords(s)
 	s.Sites = demoSites(s, now)
 	fw := deviceFirmware(d.devices.Content)
@@ -1026,4 +1028,15 @@ func demoProviders(s *Snapshot) []Provider {
 			{Namespace: "cert-manager", Controller: "cert-manager", Pods: cm, Service: "ACME", What: "certificates (letsencrypt-dns01); certificates (letsencrypt-prod)", Ready: true},
 		}},
 	}
+}
+
+// demoDatastore: k3s on a Patroni cluster of three hosts (k3s-patroni), one
+// replica a little behind.
+func demoDatastore() *Datastore {
+	lag := func(n int64) *int64 { return &n }
+	return &Datastore{Name: "k3s-datastore", Members: []DatastoreMember{
+		{Name: "db-a", Address: "192.0.2.31", Role: "leader", State: "running", Timeline: 4},
+		{Name: "db-b", Address: "192.0.2.32", Role: "sync_standby", State: "streaming", Timeline: 4, Lag: lag(0)},
+		{Name: "db-c", Address: "192.0.2.33", Role: "replica", State: "streaming", Timeline: 4, Lag: lag(16384)},
+	}}
 }

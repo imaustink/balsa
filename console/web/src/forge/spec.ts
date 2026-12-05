@@ -31,6 +31,8 @@ export interface Spec {
   healthPath: string
   env: EnvSpec[]
   secretEnv: string[]
+  /** Restart when what it reads changes (Reloader). */
+  reload: boolean
   ports: PortSpec[]
   lb: { enabled: boolean; address: string; pool: string; ports: string[]; preserveSourceIP: boolean }
   database: { enabled: boolean; instances: number; size: string; backup: DBBackup }
@@ -44,7 +46,7 @@ export const emptySpec = (): Spec => ({
   name: '', image: '', port: 8080, replicas: 1,
   hostMode: 'sub', host: '', hostname: '', exposure: 'public', sso: 'none',
   oidcCallbacks: '/auth/callback', oidcGroups: '', healthPath: '',
-  env: [], secretEnv: [], ports: [],
+  env: [], secretEnv: [], reload: false, ports: [],
   lb: { enabled: false, address: '', pool: '', ports: [], preserveSourceIP: false },
   database: { enabled: false, instances: 1, size: '5Gi', backup: { ...DB_BACKUP } },
   volumes: [], cpu: '', memory: '', memoryLimit: '',
@@ -72,6 +74,7 @@ export function fromValues(v: Obj): Spec {
   sp.healthPath = s(obj(v.health).path)
   sp.env = Object.entries(obj(v.env)).map(([key, value]) => ({ key, value: s(value) }))
   sp.secretEnv = Array.isArray(v.secretEnv) ? v.secretEnv.map(String) : []
+  sp.reload = v.reload === true
   sp.ports = (Array.isArray(v.ports) ? v.ports : []).map(p => {
     const { name, port, protocol, servicePort, ...extra } = obj(p)
     return { name: s(name), port: n(port, 0) || '', protocol: protocol === 'UDP' ? 'UDP' : 'TCP', servicePort: servicePort === undefined ? '' : n(servicePort, 0) || '', extra } as PortSpec
@@ -125,6 +128,7 @@ export function toValues(sp: Spec): Obj {
     health: sp.healthPath.trim() ? { path: sp.healthPath.trim() } : undefined,
     env: sp.env.filter(e => e.key.trim()).length ? Object.fromEntries(sp.env.filter(e => e.key.trim()).map(e => [e.key.trim(), e.value])) : undefined,
     secretEnv: sp.secretEnv.filter(x => x.trim()).length ? sp.secretEnv.map(x => x.trim()).filter(Boolean) : undefined,
+    reload: sp.reload || undefined,
     ports: sp.ports.length ? sp.ports.map(p => prune({
       ...(p.extra ?? {}), name: p.name.trim(), port: p.port === '' ? undefined : p.port,
       protocol: p.protocol !== 'TCP' ? p.protocol : undefined,
@@ -166,7 +170,7 @@ type Owned = true | { [k: string]: Owned }
 const OWNED: { [k: string]: Owned } = {
   name: true, image: true, port: true, replicas: true, host: true, hostname: true,
   exposure: true, sso: true, oidc: { callbackPaths: true, groups: true }, health: { path: true },
-  env: true, secretEnv: true, ports: true,
+  env: true, secretEnv: true, reload: true, ports: true,
   loadBalancer: { enabled: true, address: true, pool: true, ports: true, preserveSourceIP: true },
   database: { enabled: true, instances: true, size: true, backup: { enabled: true, schedule: true, retention: true } }, volumes: true,
   resources: { requests: { cpu: true, memory: true }, limits: { memory: true } },
@@ -277,6 +281,8 @@ export interface Ctx {
   hosts: Map<string, string> // host -> namespace using it
   pools: Pool[]
   services: Service[]
+  /** The cluster runs the reloader component. undefined: can't tell. */
+  reloader?: boolean
 }
 
 const DNS = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
@@ -335,6 +341,10 @@ export function validate(sp: Spec, ctx: Ctx): Issue[] {
     if (/(secret|password|token|api_?key)/i.test(e.key) && e.value) warn(`env.${i}`, `${e.key} looks secret: put it in the secret store and use secretEnv, not git.`)
   })
   sp.secretEnv.forEach((k, i) => { if (k.trim() && !/^[\w\-./]+$/.test(k.trim())) err(`secretEnv.${i}`, 'A secret store key, e.g. myapp/config') })
+  if (sp.reload) {
+    if (ctx.reloader === false) warn('reload', 'The reloader component isn’t on in this cluster: nothing restarts the app until it is (components.reloader.enabled).')
+    if (!reloadWatches(sp).length) warn('reload', 'The app reads no secrets yet: nothing would restart it.')
+  }
 
   const portNames = new Set(['http'])
   sp.ports.forEach((p, i) => {
@@ -395,4 +405,13 @@ export function suggestAddress(pools: Pool[], services: Service[], pool?: string
     for (const a of poolAddresses(p)) if (!used.has(a)) return a
   }
   return ''
+}
+
+/** What a reload restarts the app for: the Secrets it reads. */
+export function reloadWatches(sp: Spec): string[] {
+  return [
+    ...sp.secretEnv.map(k => k.trim()).filter(Boolean).map(k => `secret/${k}`),
+    ...(sp.database.enabled ? ['its database credentials'] : []),
+    ...(sp.sso === 'oidc' ? ['its OIDC client'] : []),
+  ]
 }

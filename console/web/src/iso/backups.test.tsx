@@ -38,7 +38,7 @@ describe('the graph: backups', () => {
     // Up: Longhorn's and CloudNativePG's controllers to the bucket, and
     // vault's pod (a CronJob is its own controller). Feeds: the volumes'
     // and the database's pods to their controllers.
-    expect(document.querySelectorAll('.bk-link.up:not(.prov-link)')).toHaveLength(3)
+    expect(document.querySelectorAll('.bk-link.up:not(.prov-link):not(.kine-link)')).toHaveLength(3)
     expect(document.querySelectorAll('.bk-link.feed')).toHaveLength(3)
     expect(document.querySelectorAll('.bk-link.active')).toHaveLength(0)
   })

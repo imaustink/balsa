@@ -4,10 +4,10 @@ import type { Snapshot } from '../lib/api'
 import { poolAddresses, usedAddresses } from '../lib/ip'
 import { Copy } from '../ui/hud'
 import { IconPlus, IconTrash } from '../ui/icons'
-import { buildTree, KINDS, lbPorts, nodeOfIssue, walk, type Inet, type InetRow, type Node } from './components'
+import { buildTree, KINDS, lbPorts, nodeOfIssue, unique, walk, type Inet, type InetRow, type Node } from './components'
 import { Field, IssueLine, Seg, Stepper, Toggle } from './controls'
 import { KindIcon } from './icons'
-import { DB_BACKUP, VOLUME_GROUP, effHost, suggestAddress, validate, type Ctx as VCtx, type Spec } from './spec'
+import { DB_BACKUP, VOLUME_GROUP, effHost, reloadWatches, suggestAddress, validate, type Ctx as VCtx, type PortSpec, type Spec } from './spec'
 import { describeSchedule } from '../lib/backups'
 
 interface Props {
@@ -26,10 +26,12 @@ interface Props {
   onRemove?: () => void
   /** What removing it means, shown before it goes. */
   removeNote?: string
+  /** The console can write router forwards. */
+  canForward?: boolean
 }
 
 /** Configures one component: when it's added, and when it's clicked. */
-export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsFor, fwdIssues, onSave, onCancel, onRemove, removeNote }: Props) {
+export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsFor, fwdIssues, onSave, onCancel, onRemove, removeNote, canForward = false }: Props) {
   const [removing, setRemoving] = useState(false)
   const [d, setD] = useState<Spec>(spec)
   const [di, setDi] = useState<Inet>(inet)
@@ -43,8 +45,9 @@ export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsF
   }, [d, rows, domain, nodeId])
   const kind = node?.kind ?? (nodeId.split(':')[0] as Node['kind'])
   const info = KINDS[kind]
-  const issues = validate(d, vctx).filter(i => nodeOfIssue(i, d) === nodeId)
-  const fwd = kind === 'forward' || kind === 'lb' ? fwdIssues(d, di) : []
+  // The load balancer sets up its ports too: their issues are its own.
+  const issues = validate(d, vctx).filter(i => nodeOfIssue(i, d) === nodeId || (kind === 'lb' && nodeOfIssue(i, d).startsWith('port:')))
+  const fwd = kind === 'forward' || kind === 'lb' || kind === 'port' ? fwdIssues(d, di) : []
   const errors = [...issues.filter(i => i.level === 'error'), ...fwd]
   // A new component's errors wait until it's added: an empty field isn't
   // wrong yet.
@@ -67,7 +70,6 @@ export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsF
     <div className="modal-back" onClick={onCancel}>
       <div className="modal prompt" style={{ '--hue': info.hue } as React.CSSProperties} onClick={e => e.stopPropagation()}
         onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && !locked) attempt() }}>
-        <i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" />
         <div className="prompt-head">
           <span className="prompt-icon"><KindIcon kind={kind} width={22} /></span>
           <div>
@@ -79,9 +81,9 @@ export function Prompt({ mode, nodeId, spec, inet, snap, vctx, editingApp, rowsF
 
         <div className="prompt-body">
           {locked ? <p className="sec-note">This forward is {locked}: the console shows it but doesn't change it.</p> : (
-            <Editor kind={kind} node={node} d={d} set={set} setD={setD} di={di} setDi={setDi} rows={rows} snap={snap} domain={domain} editingApp={editingApp} issues={shown} />
+            <Editor kind={kind} node={node} d={d} set={set} setD={setD} di={di} setDi={setDi} rows={rows} snap={snap} domain={domain} editingApp={editingApp} issues={shown} canForward={canForward} />
           )}
-          {shown.filter(i => !FIELD_SHOWN.has(i.field.split('.')[0])).map((x, i) => <IssueLine key={i} i={x} />)}
+          {shown.filter(i => !FIELD_SHOWN.has(i.field.split('.')[0]) && !(kind === 'lb' && i.field.startsWith('ports.'))).map((x, i) => <IssueLine key={i} i={x} />)}
           {(tried ? fwd : []).map(m => <div key={m} className="issue error">✕ {m}</div>)}
         </div>
 
@@ -107,10 +109,56 @@ interface EditorProps {
   kind: Node['kind']; node?: Node
   d: Spec; set: <K extends keyof Spec>(k: K, v: Spec[K]) => void; setD: (f: (s: Spec) => Spec) => void
   di: Inet; setDi: (f: (i: Inet) => Inet) => void; rows: InetRow[]
-  snap: Snapshot; domain: string; editingApp: boolean; issues: ReturnType<typeof validate>
+  snap: Snapshot; domain: string; editingApp: boolean; issues: ReturnType<typeof validate>; canForward: boolean
 }
 
-function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editingApp, issues }: EditorProps) {
+/** A change to one of the app's extra ports; a rename follows it onto the
+ *  load balancer. */
+function patchPort(s: Spec, i: number, patch: Partial<PortSpec>): Spec {
+  const old = s.ports[i].name
+  const ports = s.ports.map((x, j) => j === i ? { ...x, ...patch } : x)
+  const lb = patch.name !== undefined && s.lb.ports.includes(old) ? { ...s.lb, ports: s.lb.ports.map(x => x === old ? patch.name! : x) } : s.lb
+  return { ...s, ports, lb }
+}
+
+/** Puts a port on the load balancer or takes it off. The list is written
+ *  out, so what's on it is plain in the file. */
+function setOnLB(s: Spec, name: string, on: boolean): Spec {
+  const cur = lbPorts(s)
+  const want = on ? [...cur, name] : cur.filter(x => x !== name)
+  const order = ['http', ...s.ports.map(p => p.name)]
+  return { ...s, lb: { ...s.lb, ports: order.filter(x => want.includes(x)) } }
+}
+
+/** Where traffic to a port on the load balancer goes, end to end. */
+function Route({ d, row, port }: { d: Spec; row?: InetRow; port: number | '' }) {
+  const ip = d.lb.address.trim() || 'its address'
+  return (
+    <div className="route mono">
+      {row?.on && <><span className="hop inet">internet :{row.wan}</span><i>→</i><span className="hop">router</span><i>→</i></>}
+      <span className="hop lan">{ip}:{row?.port ?? (port || '?')}</span><i>→</i><span className="hop app">{d.name.trim() || 'app'} :{port || '?'}</span>
+    </div>
+  )
+}
+
+/** Opens a load-balanced port to the internet: a router forward from a WAN
+ *  port to it. */
+function InternetSwitch({ row, setDi }: { row: InetRow; setDi: (f: (i: Inet) => Inet) => void }) {
+  if (row.existing && !row.file) return <span className="inet-ctl dim small">from WAN :{row.existing.wanPort} · kept elsewhere in git</span>
+  return (
+    <span className="inet-ctl">
+      <Toggle on={row.on} label={`Open ${row.label} to the internet`} onChange={v => setDi(m => ({ ...m, [row.key]: { on: v, wan: row.wan } }))} />
+      <span className="small">Internet</span>
+      {row.on && (
+        <span className="affix wan"><span>WAN :</span>
+          <input aria-label={`${row.label} WAN port`} value={row.wan} onChange={e => setDi(m => ({ ...m, [row.key]: { on: true, wan: e.target.value.trim() } }))} />
+        </span>
+      )}
+    </span>
+  )
+}
+
+function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editingApp, issues, canForward }: EditorProps) {
   const of = (f: string) => issues.filter(i => i.field === f || i.field.startsWith(f + '.'))
   const name = d.name.trim()
   switch (kind) {
@@ -170,16 +218,21 @@ function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editi
       </Field>
     )
     case 'port': {
-      if (node?.index === undefined) return <p className="sec-note">The app's own port, :{d.port}, on the load balancer. Change the port on the App; remove this to take it off the load balancer.</p>
+      if (node?.index === undefined) {
+        const row = rows.find(r => r.label === 'http')
+        return (
+          <>
+            <p className="sec-note">The app's own port, :{d.port}, on the load balancer. Change the port on the App; remove this to take it off the load balancer.</p>
+            {canForward && row && <div className="toggle-row small"><InternetSwitch row={row} setDi={setDi} /></div>}
+            <Route d={d} row={row} port={d.port} />
+          </>
+        )
+      }
       const i = node.index, p = d.ports[i]
-      const setP = (patch: Partial<typeof p>) => setD(s => {
-        const ports = s.ports.map((x, j) => j === i ? { ...x, ...patch } : x)
-        // A rename follows the port onto the load balancer.
-        const lb = patch.name !== undefined && s.lb.ports.includes(p.name) ? { ...s.lb, ports: s.lb.ports.map(x => x === p.name ? patch.name! : x) } : s.lb
-        return { ...s, ports, lb }
-      })
+      const setP = (patch: Partial<typeof p>) => setD(s => patchPort(s, i, patch))
       const onLB = d.lb.enabled && lbPorts(d).includes(p.name)
       const others = lbPorts(d).filter(x => x !== p.name)
+      const row = rows.find(r => r.label === p.name)
       return (
         <>
           <div className="row2">
@@ -190,16 +243,20 @@ function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editi
             <Field label="Port" hint="the container listens on"><input type="number" value={p.port} placeholder="25565" onChange={e => setP({ port: e.target.value === '' ? '' : +e.target.value })} /></Field>
             <Field label="Service port" hint="empty: the same"><input type="number" value={p.servicePort} onChange={e => setP({ servicePort: e.target.value === '' ? '' : +e.target.value })} /></Field>
           </div>
-          {d.lb.enabled && (
-            <label className="toggle-row small">
-              <Toggle on={onLB} disabled={onLB && !others.length} onChange={v => setD(s => ({ ...s, lb: { ...s.lb, ports: v ? [...lbPorts(s), p.name] : others } }))} />
-              <div><b>On the load balancer</b><span>{onLB && !others.length ? 'its only port: the load balancer needs one' : 'reachable at its LAN address'}</span></div>
-            </label>
-          )}
+          {d.lb.enabled ? (
+            <>
+              <label className="toggle-row small">
+                <Toggle on={onLB} label="On the load balancer" disabled={onLB && !others.length} onChange={v => setD(s => setOnLB(s, p.name, v))} />
+                <div><b>On the load balancer</b><span>{onLB && !others.length ? 'its only port: the load balancer needs one' : onLB ? `your LAN reaches it at ${d.lb.address.trim() || 'its address'}` : 'only other apps in the cluster reach it'}</span></div>
+              </label>
+              {onLB && canForward && row && <div className="toggle-row small"><InternetSwitch row={row} setDi={setDi} /></div>}
+              {onLB && <Route d={d} row={row} port={p.port} />}
+            </>
+          ) : <p className="sec-note">Only other apps in the cluster reach it. To reach it from your LAN or the internet, add a load balancer to the app.</p>}
         </>
       )
     }
-    case 'lb': return <LBEditor d={d} setD={setD} snap={snap} issues={of('lb')} />
+    case 'lb': return <LBEditor d={d} setD={setD} rows={rows} setDi={setDi} snap={snap} issues={issues} canForward={canForward} />
     case 'forward': {
       const r = node?.row ?? rows.find(x => `forward:${x.key}` === (node?.id ?? ''))
       if (!r) return null
@@ -265,6 +322,21 @@ function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editi
         </>
       )
     }
+    case 'reload': {
+      const w = reloadWatches(d)
+      return (
+        <>
+          <p className="sec-note">Argo CD restarts nothing when a value changes outside git. With this, Reloader restarts the app when a Secret it reads changes, so a value rotated in the secret store reaches the pods.</p>
+          {w.length > 0 && (
+            <div className="callout">It restarts for:
+              <ul className="reload-list">{w.map(x => <li key={x} className="mono">{x}</li>)}</ul>
+            </div>
+          )}
+          {d.volumes.length > 0 && <p className="sec-note">With a volume the app restarts by Recreate: it's down for a moment each time.</p>}
+          <p className="sec-note dim">In the file: <code>reload: true</code>. For finer control, Reloader's own annotations go in <code>deploymentAnnotations</code>.</p>
+        </>
+      )
+    }
     case 'resources': return (
       <div className="row3">
         <Field label="CPU request"><input autoFocus value={d.cpu} placeholder="50m" onChange={e => set('cpu', e.target.value)} /></Field>
@@ -276,14 +348,56 @@ function Editor({ kind, node, d, set, setD, di, setDi, rows, snap, domain, editi
   return null
 }
 
-function LBEditor({ d, setD, snap, issues }: { d: Spec; setD: (f: (s: Spec) => Spec) => void; snap: Snapshot; issues: ReturnType<typeof validate> }) {
+function LBEditor({ d, setD, rows, setDi, snap, issues, canForward }: {
+  d: Spec; setD: (f: (s: Spec) => Spec) => void; rows: InetRow[]; setDi: (f: (i: Inet) => Inet) => void
+  snap: Snapshot; issues: ReturnType<typeof validate>; canForward: boolean
+}) {
   const pools = snap.pools ?? []
   const used = usedAddresses(snap.services ?? [])
   const pool = pools.find(p => p.name === d.lb.pool) ?? pools[0]
   const addrs = pool ? poolAddresses(pool, 64) : []
-  const all = ['http', ...d.ports.map(p => p.name).filter(Boolean)]
   const lb = d.lb
+  const on = lbPorts(d)
   const setLB = (patch: Partial<Spec['lb']>) => setD(s => ({ ...s, lb: { ...s.lb, ...patch } }))
+  const addPort = () => setD(s => {
+    const name = unique(s.ports.length ? 'port' : 'game', ['http', ...s.ports.map(p => p.name)])
+    // Listed: a port added here is on this load balancer, and only it.
+    const ports = lbPorts(s)
+    return { ...s, ports: [...s.ports, { name, port: '', protocol: 'TCP', servicePort: '' }], lb: { ...s.lb, ports: [...ports, name] } }
+  })
+  const removePort = (i: number) => setD(s => {
+    const name = s.ports[i].name
+    return { ...s, ports: s.ports.filter((_, j) => j !== i), lb: { ...s.lb, ports: s.lb.ports.filter(x => x !== name) } }
+  })
+  const port = (name: string, i: number | null) => {
+    const p = i === null ? null : d.ports[i]
+    const isOn = on.includes(name)
+    const only = isOn && on.length === 1
+    const row = rows.find(r => r.label === name)
+    return (
+      <div key={i ?? 'http'} className={`lb-port ${isOn ? 'on' : ''}`}>
+        <div className="lb-port-head">
+          <Toggle on={isOn} label={`${name || 'port'} on the load balancer`} disabled={only} onChange={v => setD(s => setOnLB(s, name, v))} />
+          {p === null ? (
+            <span className="lb-port-name"><b>http</b><span className="mono">{d.port || '?'}/tcp · the app's own port</span></span>
+          ) : (
+            <span className="lb-port-edit">
+              <input aria-label="Port name" className="mono" value={p.name} placeholder="game" onChange={e => setD(s => patchPort(s, i!, { name: e.target.value.toLowerCase() }))} />
+              <input aria-label={`${p.name || 'port'} number`} type="number" value={p.port} placeholder="25565" onChange={e => setD(s => patchPort(s, i!, { port: e.target.value === '' ? '' : +e.target.value }))} />
+              <select aria-label={`${p.name || 'port'} protocol`} value={p.protocol} onChange={e => setD(s => patchPort(s, i!, { protocol: e.target.value as 'TCP' | 'UDP' }))}>
+                <option>TCP</option><option>UDP</option>
+              </select>
+              <button className="icon-btn" title={`Remove ${p.name || 'the port'}`} disabled={only} onClick={() => removePort(i!)}><IconTrash width={14} /></button>
+            </span>
+          )}
+          <span className="grow" />
+          {isOn && canForward && row && <InternetSwitch row={row} setDi={setDi} />}
+        </div>
+        {isOn && <Route d={d} row={row} port={p === null ? d.port : p.port} />}
+        {i !== null && issues.filter(x => x.field === `ports.${i}`).map((x, k) => <IssueLine key={k} i={x} />)}
+      </div>
+    )
+  }
   return (
     <>
       <div className="row2">
@@ -311,17 +425,15 @@ function LBEditor({ d, setD, snap, issues }: { d: Spec; setD: (f: (s: Spec) => S
           <span className="ipmap-legend"><i className="ip used" /> taken <i className="ip mine" /> this app <i className="ip" /> free</span>
         </div>
       )}
-      <Field label="Ports on it" hint="none picked: every extra port" issues={issues}>
-        <div className="chips">
-          {all.map(p => {
-            const on = lb.ports.includes(p)
-            const auto = !lb.ports.length && p !== 'http'
-            return <button key={p} className={`chip ${on ? 'on' : auto ? 'auto' : ''}`} onClick={() => setLB({ ports: on ? lb.ports.filter(x => x !== p) : [...lb.ports, p] })}>{p}</button>
-          })}
+      <Field label="Ports" hint={canForward ? 'your LAN reaches the ones switched on; Internet adds a router forward' : 'your LAN reaches the ones switched on'} issues={issues.filter(i => i.field === 'lb')}>
+        <div className="lb-ports">
+          {port('http', null)}
+          {d.ports.map((p, i) => port(p.name, i))}
+          <button className="add-btn" onClick={addPort}><IconPlus width={14} /> Port</button>
         </div>
       </Field>
       <label className="toggle-row small">
-        <Toggle on={lb.preserveSourceIP} onChange={v => setLB({ preserveSourceIP: v })} />
+        <Toggle on={lb.preserveSourceIP} label="Keep client IPs" onChange={v => setLB({ preserveSourceIP: v })} />
         <div><b>Keep client IPs</b><span>externalTrafficPolicy: Local. Only nodes running the app announce the address.</span></div>
       </label>
     </>

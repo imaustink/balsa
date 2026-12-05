@@ -215,9 +215,19 @@ describe('canAdd and targets', () => {
     const t = tree(s)
     expect(targets(s, 'port', t, ctx).map(n => n?.id)).toEqual(['app', 'lb'])
     expect(targets(s, 'signin', t, ctx).map(n => n?.id)).toEqual(['website'])
-    expect(targets(s, 'forward', t, ctx).map(n => n?.id)).toEqual(['port:http'])
+    // on the grid by itself, or on a port on the load balancer
+    expect(targets(s, 'forward', t, ctx).map(n => n?.id)).toEqual([undefined, 'port:http'])
     expect(targets(s, 'app', null, { ...ctx, placed: false })).toEqual([null])
     expect(targets(s, 'website', t, ctx)).toEqual([])
+  })
+  it('a forward and a DNS record stand on their own, when the console can write them', () => {
+    const s = spec()
+    expect(canAdd(s, 'forward', null, ctx)).toEqual({ ok: true })
+    expect(canAdd(s, 'forward', null, { ...ctx, canForward: false }).why).toBe("the console can't write router forwards")
+    expect(canAdd(s, 'dns', null, { ...ctx, canDNS: true })).toEqual({ ok: true })
+    expect(canAdd(s, 'dns', null, ctx).why).toBe("the console can't write DNS records")
+    expect(canAdd(s, 'dns', find(tree(s), 'app'), { ...ctx, canDNS: true }).ok).toBe(false)
+    expect(canAdd(s, 'volume', null, ctx).why).toBe('goes on a component')
   })
 })
 
@@ -229,6 +239,7 @@ describe('addTo', () => {
     ['postgres', { database: { enabled: true, instances: 1, size: '5Gi', backup: { ...DB_BACKUP } } }],
     ['env', { env: [{ key: '', value: '' }] }],
     ['resources', { cpu: '50m', memory: '128Mi', memoryLimit: '256Mi' }],
+    ['reload', { reload: true }],
   ])('%s', (k, want) => {
     const r = add(spec(), k)
     expect(r.spec).toMatchObject(want)

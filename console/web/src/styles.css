@@ -581,6 +581,7 @@ button.act.bad:hover:not(:disabled), button.act.bad.on { border-color: rgba(229,
 .ep-host { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ep-tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .callout { margin-top: 12px; padding: 12px; border-radius: 8px; border: 1px dashed rgba(169, 155, 245, .35); background: transparent; font-size: 12px; color: var(--sub); }
+.reload-list { margin: 6px 0 0; padding-left: 18px; color: var(--text); }
 .callout-head { font: 500 13px var(--display); color: var(--holo); margin-bottom: 8px; }
 .callout-head span { color: var(--dim); font-weight: 400; margin-left: 6px; }
 .fwd { display: flex; align-items: center; gap: 10px; padding: 3px 0; color: var(--text); }
@@ -1068,12 +1069,32 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
   background-size: 24px 24px; background-position: -1px -1px;
 }
 .fgrid.over { background-color: rgba(69, 211, 230, .03); }
-.ftree-wrap { margin: auto; flex: none; padding: 44px 48px 56px 40px; }
+.ftree-wrap { margin: auto; flex: none; padding: 64px 48px 56px 40px; }
 .ftree { position: relative; }
 .fnode.menu-open { z-index: 30; }
 .fedges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.fedges path { fill: none; stroke: hsl(var(--hue) 60% 65% / .5); stroke-width: 1.6; stroke-dasharray: 5 5; animation: dashflow 1.4s linear infinite; }
-@keyframes dashflow { to { stroke-dashoffset: -20; } }
+.fedges path { fill: none; stroke: hsl(var(--hue) 60% 65% / .55); stroke-width: 1.6; }
+/* traffic moves toward the app; data away from it; config just connects */
+.fedges path.traffic { stroke-dasharray: 6 4; animation: dashflow 1.2s linear infinite; }
+.fedges path.data { stroke-dasharray: 2 4; }
+.fedges path.config { stroke: rgba(236, 238, 242, .16); stroke-dasharray: 2 4; }
+/* Kept out by a rule: it stops short, in red, and doesn't flow. */
+.fedges path.blocked { stroke: hsl(350 80% 62% / .7); stroke-dasharray: 3 3; }
+.fedges marker path { fill: context-stroke; stroke: none; }
+@keyframes dashflow { to { stroke-dashoffset: 20; } }
+.fcol-head { position: absolute; top: -30px; font: 500 12px var(--mono); color: var(--dim); text-align: center; white-space: nowrap; }
+.fcol-head.app { color: var(--sub); }
+.fzone {
+  --hue: 190;
+  position: absolute; display: flex; flex-direction: column; justify-content: center; padding: 0 14px; border-radius: 28px;
+  border: 1px dashed hsl(var(--hue) 50% 60% / .45); background: hsl(var(--hue) 40% 14% / .5); animation: nodeIn .35s var(--ease) both;
+}
+.fzone b { font: 500 14px var(--display); color: hsl(var(--hue) 80% 75%); }
+.fzone span { font: 12px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* where a component on its own leads: an address, maybe outside the cluster */
+.fzone.fdest { border-radius: 10px; border-style: solid; border-color: var(--line2); background: rgba(16, 17, 20, .7); }
+.fzone.fdest b { font: 500 13px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fnode.is-app { border-color: hsl(var(--hue) 60% 60% / .6); box-shadow: 0 8px 24px rgba(0, 0, 0, .35), 0 0 0 4px hsl(var(--hue) 60% 60% / .08); }
 
 .fnode {
   --hue: 190;
@@ -1103,14 +1124,15 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 }
 .fn-add:hover { transform: translateY(-50%) scale(1.15); background: hsl(var(--hue) 60% 60%); color: #001218; }
 .fn-menu {
-  position: absolute; left: calc(100% + 20px); top: -6px; z-index: 20; width: 270px; padding: 8px; cursor: default;
-  border-radius: 12px; border: 1px solid var(--line2); background: rgba(16, 17, 20, .98); box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
-  display: flex; flex-direction: column; gap: 2px; animation: fadeIn .15s; max-height: 340px; overflow-y: auto;
+  position: fixed; left: 0; top: 0; z-index: 60; width: 290px; padding: 8px; cursor: default;
+  border-radius: 12px; border: 1px solid var(--line2); background: rgb(16, 17, 20); box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
+  display: flex; flex-direction: column; gap: 2px; animation: fadeIn .15s; max-height: calc(100vh - 24px); overflow-y: auto;
 }
+.fn-menu > * { flex: none; }
 .fn-menu-head { font: 500 12px var(--mono); color: var(--dim); padding: 4px 6px 6px; }
 .fn-menu button { --hue: 190; display: flex; gap: 10px; align-items: center; text-align: left; padding: 7px 8px; border-radius: 8px; border: 0; background: transparent; color: hsl(var(--hue) 60% 72%); }
 .fn-menu button:hover:not(:disabled) { background: hsl(var(--hue) 60% 60% / .1); }
-.fn-menu button span { display: flex; flex-direction: column; min-width: 0; }
+.fn-menu button span { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.35; }
 .fn-menu button b { color: var(--text); font-weight: 500; font-size: 13px; }
 .fn-menu button i { font-style: normal; font-size: 12px; color: var(--dim); }
 
@@ -1147,6 +1169,30 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .prompt-body { display: flex; flex-direction: column; gap: 12px; }
 .prompt-remove { padding: 10px 12px; border-radius: 9px; border: 1px solid rgba(229, 72, 77, .35); background: rgba(229, 72, 77, .07); color: #ffb3c0; font-size: 13px; }
 .prompt .modal-actions { align-items: center; }
+
+/* the load balancer's ports, each with where its traffic goes */
+.lb-ports { display: flex; flex-direction: column; gap: 6px; }
+.lb-port { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: rgba(16, 17, 20, .5); }
+.lb-port.on { border-color: hsl(318 50% 60% / .35); }
+.lb-port-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 30px; }
+.lb-port-head .grow { flex: 1 0 0; }
+.lb-port-name { display: flex; flex-direction: column; }
+.lb-port-name b { font-weight: 500; font-size: 13px; }
+.lb-port-name span { font-size: 12px; color: var(--dim); }
+.lb-port-edit { display: flex; gap: 6px; align-items: center; }
+.lb-port-edit input:first-child { width: 90px; }
+.lb-port-edit input[type=number] { width: 80px; }
+.lb-port-edit select { width: 70px; }
+.inet-ctl { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.inet-ctl .wan { width: 112px; }
+.inet-ctl .wan input { width: 100%; min-width: 0; }
+.route { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); }
+.route i { font-style: normal; color: var(--dim); }
+.route .hop { padding: 1px 6px; border-radius: 6px; background: rgba(236, 238, 242, .05); }
+.route .hop.inet { color: hsl(38 90% 70%); }
+.route .hop.lan { color: hsl(318 70% 75%); }
+.route .hop.app { color: hsl(188 70% 70%); }
+.prompt-body > .route { margin-top: -4px; }
 
 @media (max-width: 760px) {
   .forge-head { padding: 12px 16px; }

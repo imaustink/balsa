@@ -34,6 +34,99 @@ describe('Forge: a new app', () => {
     expect(screen.getByText(/Drag an/)).toBeInTheDocument()
   })
 
+  it('a forward and a DNS record on their own, with no app: staged together', async () => {
+    const { user, api } = show()
+    // dropped on the empty grid
+    fireEvent.dragStart(item('Internet forward'), { dataTransfer: { setData: vi.fn() } })
+    fireEvent.drop(document.querySelector('.fgrid')!, { dataTransfer: {} })
+    expect(screen.getByText('Add · Internet forward · on its own')).toBeInTheDocument()
+    // nothing filled in: it says what's missing
+    await user.click(button('Add internet forward'))
+    expect(screen.getByText(/an IPv4 address/)).toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'To' }), '__custom')
+    await user.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50')
+    await user.type(screen.getByRole('textbox', { name: 'WAN port' }), '5001')
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'NAS')
+    expect(screen.getByRole('textbox', { name: 'Object name' })).toHaveValue('nas-5001')
+    await user.click(button('Add internet forward'))
+    expect(node('Internet forward')).toHaveTextContent('WAN :5001')
+    expect(screen.getByText('outside the cluster')).toBeInTheDocument()
+    expect(screen.getByText('Open the network')).toBeInTheDocument()
+
+    // a palette click: on its own, there's only one place for it
+    await user.click(item('DNS record'))
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'nas.example.com')
+    await user.click(screen.getByRole('button', { name: /the ingress/ }))
+    await user.click(button('Add dns record'))
+    expect(node('DNS record')).toHaveTextContent('nas.example.com')
+
+    // click one to change it
+    fireEvent.click(node('Internet forward'))
+    expect(screen.getByText('Configure · Internet forward · on its own')).toBeInTheDocument()
+    await user.click(button('Cancel'))
+
+    expect(screen.getByText('● Ready to stage')).toBeInTheDocument()
+    await user.click(button('Stage pull request'))
+    expect(screen.getByDisplayValue('2 network changes')).toBeInTheDocument()
+    await user.click(button(/Open pull request/))
+    await settle()
+    const p = api.proposed[0]
+    expect(p.changes.map(c => c.path)).toEqual(['router/forwards/portforward-nas-5001.yaml', 'balsa/blocky/values.yaml'])
+    expect(p.body).toContain('- Router port forward: WAN :5001/tcp to 192.0.2.50:5001')
+    expect(p.body).toContain('- DNS record: nas.example.com → 192.0.2.200')
+  })
+
+  it('with an app: a forward dropped on the grid stands beside it, and goes in the same pull request; removing it takes it off', async () => {
+    const { user, api } = show({ editing: 'minecraft' })
+    fireEvent.dragStart(item('Internet forward'), { dataTransfer: { setData: vi.fn() } })
+    fireEvent.drop(document.querySelector('.fgrid')!, { dataTransfer: {} })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'To' }), '__custom')
+    await user.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.60')
+    await user.type(screen.getByRole('textbox', { name: 'WAN port' }), '8443')
+    await user.click(button('Add internet forward'))
+    expect(screen.getAllByText('Internet forward', { selector: '.fn-text em' })).toHaveLength(2) // minecraft's, and this one
+    await user.click(button('Stage pull request'))
+    await user.click(button(/Open pull request/))
+    await settle()
+    expect(api.proposed[0].changes.map(c => c.path)).toEqual(['router/forwards/portforward-forward-8443.yaml'])
+
+    fireEvent.click(screen.getByText('WAN :8443', { selector: '.fn-text b' }).closest('.fnode')!)
+    await user.click(button('Remove'))
+    await user.click(button('Remove it'))
+    expect(screen.getAllByText('Internet forward', { selector: '.fn-text em' })).toHaveLength(1)
+  })
+
+  it('a firewall rule on the load balancer: the zones that reach it, and one more let in', async () => {
+    const { user, api } = show({ editing: 'minecraft' })
+    // who gets in now, by the router's policies
+    const zone = (label: string) => screen.getByText(label, { selector: '.fzone b' }).closest('.fzone')!
+    expect(zone('Internal')).toHaveTextContent('internal-to-cluster')
+    expect(zone('Servers')).toHaveTextContent('same zone')
+    expect(screen.queryByText('IoT', { selector: '.fzone b' })).toBeNull()
+
+    fireEvent.dragStart(item('Firewall rule'), { dataTransfer: { setData: vi.fn() } })
+    fireEvent.drop(node('Load balancer'), { dataTransfer: {} })
+    expect(screen.getByText('Add · Firewall rule · on the load balancer')).toBeInTheDocument()
+    // the first zone that can't get in, to its address and port
+    expect(screen.getByRole('combobox', { name: 'From zone' })).toHaveValue('IoT')
+    expect(screen.getByRole('textbox', { name: 'To addresses' })).toHaveValue('192.0.2.210')
+    // Java on TCP, Bedrock on UDP: both
+    expect(screen.getByRole('textbox', { name: 'Ports' })).toHaveValue('25565,19132')
+    expect(screen.getByRole('combobox', { name: 'Protocol' })).toHaveValue('tcp_udp')
+    expect(screen.getByText(/now blocked \(UniFi's default\); with this rule allowed/)).toBeInTheDocument()
+    await user.click(button('Add firewall rule'))
+
+    expect(node('Firewall rule')).toHaveTextContent('Allow IoT')
+    expect(zone('IoT')).toHaveTextContent('by a new rule')
+    await user.click(button('Stage pull request'))
+    await user.click(button(/Open pull request/))
+    await settle()
+    const p = api.proposed[0]
+    expect(p.changes.map(c => c.path)).toEqual(['router/forwards/firewall-iot-to-minecraft.yaml'])
+    expect(parse(p.changes[0].content!).spec).toMatchObject({ action: 'ALLOW', source: { zone: 'IoT' }, destination: { zone: 'Servers', ips: ['192.0.2.210'], port: '25565,19132' } })
+    expect(p.body).toContain('- Firewall policy: allow tcp+udp from IoT to 192.0.2.210 :25565,19132')
+  })
+
   it('builds an app from components and stages it', async () => {
     const { user, api, onStaged } = show()
     fireEvent.dragStart(item('App'), { dataTransfer: { setData: vi.fn() } })
@@ -150,6 +243,32 @@ describe('Forge: an existing app', () => {
     expect(node('Load balancer')).toBeInTheDocument()
     expect(screen.getByText('WAN :25565')).toBeInTheDocument()
     expect(button('Stage pull request')).toBeDisabled()
+  })
+
+  it('Reloader: restarts the app when its secret changes; a cluster without it says so', async () => {
+    const { user, api } = show({ editing: 'dashboard' })
+    await user.click(item('Reloader'))
+    const p = document.querySelector('.prompt') as HTMLElement
+    expect(within(p).getByText('Add · Reloader')).toBeInTheDocument()
+    expect(p.querySelector('.reload-list')!.textContent).toMatch(/^secret\//)
+    expect(within(p).queryByText(/isn’t on in this cluster/)).toBeNull()
+    await user.click(button('Add reloader'))
+    expect(node('Reloader')).toHaveTextContent('1 secret watched')
+    await user.click(button('Stage pull request'))
+    await user.click(button(/Open pull request/))
+    await settle()
+    expect(parse(api.proposed[0].changes[0].content!).reload).toBe(true)
+    expect(api.proposed[0].body).toContain('- Restarts when a secret it reads changes (Reloader)')
+  })
+
+  it('Reloader on a cluster that has none: a warning on the component', async () => {
+    const snap = demoSnap()
+    snap.apps = (snap.apps ?? []).filter(a => a.component !== 'reloader')
+    const { user } = show({ editing: 'dashboard', snap })
+    await user.click(item('Reloader'))
+    expect(screen.getByText(/The reloader component isn’t on in this cluster/)).toBeInTheDocument()
+    await user.click(button('Add reloader'))
+    expect(node('Reloader').querySelector('.fn-badge.warn')).toHaveAttribute('title', expect.stringMatching(/isn’t on in this cluster/))
   })
 
   it('a change stages only that change', async () => {

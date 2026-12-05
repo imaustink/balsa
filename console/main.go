@@ -253,6 +253,9 @@ func run(ctx context.Context, args []string, ready func(net.Addr)) error {
 			return stepError{"BALSA_POWER", err}
 		}
 		k.selfImage = os.Getenv("BALSA_SELF_IMAGE")
+		if k.datastoreSrc, err = parseDatastoreSource(os.Getenv("BALSA_DATASTORE")); err != nil {
+			return stepError{"BALSA_DATASTORE", err}
+		}
 		if k.devices != nil && k.devices.Group != "" {
 			annDevice = k.devices.Group + "/"
 		}

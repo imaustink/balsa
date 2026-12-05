@@ -53,7 +53,15 @@ apps:
              firmware updates there by pull request, spec.firmware only. */}}
       {{- $devicesPath := dig "network" "devicesPath" "" $console }}
       {{- $deviceGVR := splitList "/" $devices }}
-      {{- $image := "ghcr.io/imaustink/balsa-console:0.8.1" }}
+      {{- /* With k3s-patroni: the database k3s keeps its state in, drawn
+             on the map. The console reads the hosts from the gateway's
+             ConfigMap (get on that one object) and asks each one's Patroni
+             REST API (port 8008, read-only GETs) which is the primary.
+             components.console.datastore: false turns it off. */}}
+      {{- $patroni := include "balsa.enabled" (dict "root" . "name" "k3s-patroni" "entry" (index $cat "k3s-patroni" | default dict)) }}
+      {{- $datastoreNS := dig "apps" "postgres-gateway" "namespace" "postgres" (index $cat "k3s-patroni" | default dict) }}
+      {{- $datastore := and $patroni (ne (toString $console.datastore) "false") }}
+      {{- $image := "ghcr.io/imaustink/balsa-console:0.9.0" }}
       name: balsa-console
       image: {{ $image }}
       port: 8080
@@ -106,6 +114,9 @@ apps:
         {{- with $devicesPath }}
         BALSA_NETWORK_DEVICES_PATH: {{ . | quote }}
         {{- end }}
+        {{- end }}
+        {{- if $datastore }}
+        BALSA_DATASTORE: {{ printf "%s/postgres-gateway" $datastoreNS | quote }}
         {{- end }}
         {{- if $powerActions }}
         {{- /* Wake-on-LAN runs this image (`/console wol <mac>`). */}}
@@ -277,6 +288,32 @@ apps:
             apiGroup: rbac.authorization.k8s.io
             kind: Role
             name: balsa-console-host-jobs
+          subjects:
+            - kind: ServiceAccount
+              name: balsa-console
+              namespace: balsa-console
+        {{- end }}
+        {{- if $datastore }}
+        # The datastore's hosts: the k3s-patroni gateway's ConfigMap, only.
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: balsa-console-datastore
+            namespace: {{ $datastoreNS }}
+          rules:
+            - apiGroups: [""]
+              resources: [configmaps]
+              resourceNames: [postgres-gateway]
+              verbs: [get]
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: balsa-console-datastore
+            namespace: {{ $datastoreNS }}
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: balsa-console-datastore
           subjects:
             - kind: ServiceAccount
               name: balsa-console

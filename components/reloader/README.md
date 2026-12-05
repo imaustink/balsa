@@ -46,6 +46,12 @@ with a checksum, so a change doesn't restart them twice.
 balsa's own charts that read a Secret from the secret store carry these
 annotations already (ntfy's `auth`); they're harmless without Reloader.
 
+An app file asks with `reload: true`: its Deployment gets
+`reloader.stakater.com/auto`, so it restarts when a `secretEnv` key, its
+database credentials or its OIDC client change. `deploymentAnnotations` sets
+any other annotation as is, e.g. to watch only one Secret. The console's
+forge has a **Reloader** component for it.
+
 Restarts bump a pod-template annotation (`reloadStrategy: annotations`)
 rather than injecting an env var, so Argo CD's server-side diff doesn't see
 them as drift. Jobs and CronJobs are never restarted.

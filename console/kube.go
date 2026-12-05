@@ -56,6 +56,9 @@ type Kube struct {
 	selfImage string
 	// Fetches each site now and then. Nil: off.
 	sites *siteChecker
+	// Where the datastore's hosts are listed (BALSA_DATASTORE). Nil: not
+	// shown.
+	datastoreSrc *datastoreSource
 }
 
 // parseGVR reads "group/version/resource" ("v1/resource" for the core group).
@@ -128,6 +131,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		network *LAN
 		records []DNSRecord
 		plans   []unstructured.Unstructured
+		store   *Datastore
 		nodeUse map[string][2]int64
 		podUse  map[string]map[string][2]int64
 	)
@@ -163,6 +167,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	run("records", false, func() (err error) { records, err = k.records(ctx); return })
 	run("network", false, func() (err error) { network, err = k.network(ctx); return })
 	run("upgrades", false, func() (err error) { plans, err = k.upgrades(ctx); return })
+	run("datastore", false, func() (err error) { store, err = k.datastore(ctx); return })
 	wg.Wait()
 	if fatal != nil {
 		return nil, fatal
@@ -177,6 +182,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		Router:    router,
 		Network:   network,
 		Records:   records,
+		Datastore: store,
 		Warnings:  warnings,
 	}
 	for _, n := range nodes.Items {

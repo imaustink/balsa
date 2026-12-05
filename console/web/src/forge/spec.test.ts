@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { lb, pool, service, spec, vctx } from '../test/fixtures'
-import { effHost, emptySpec, fromValues, render, suggestAddress, toValues, validate, type Spec, DB_BACKUP } from './spec'
+import { effHost, emptySpec, fromValues, reloadWatches, render, suggestAddress, toValues, validate, type Spec, DB_BACKUP } from './spec'
 
 const FULL = {
   name: 'wiki', image: 'ghcr.io/x/wiki:2.5', port: 3000, replicas: 2, host: 'docs', exposure: 'lan', sso: 'oidc',
   oidc: { callbackPaths: ['/cb', '/cb2'], groups: ['admins'] }, health: { path: '/healthz' },
-  env: { LOG_LEVEL: 'info', N: 3 }, secretEnv: ['wiki/config'],
+  env: { LOG_LEVEL: 'info', N: 3 }, secretEnv: ['wiki/config'], reload: true,
   ports: [{ name: 'game', port: 7777, protocol: 'UDP', servicePort: 77 }, { name: 'metrics', port: 9100, appProtocol: 'http' }],
   loadBalancer: { enabled: true, address: '192.0.2.201', pool: 'p', ports: ['game'], preserveSourceIP: true },
   database: { enabled: true, instances: 2, size: '10Gi' },
@@ -20,7 +20,7 @@ describe('fromValues and toValues', () => {
     expect(s).toMatchObject({
       name: 'wiki', image: 'ghcr.io/x/wiki:2.5', port: 3000, replicas: 2, hostMode: 'sub', host: 'docs', exposure: 'lan', sso: 'oidc',
       oidcCallbacks: '/cb, /cb2', oidcGroups: 'admins', healthPath: '/healthz',
-      env: [{ key: 'LOG_LEVEL', value: 'info' }, { key: 'N', value: '3' }], secretEnv: ['wiki/config'],
+      env: [{ key: 'LOG_LEVEL', value: 'info' }, { key: 'N', value: '3' }], secretEnv: ['wiki/config'], reload: true,
       lb: { enabled: true, address: '192.0.2.201', pool: 'p', ports: ['game'], preserveSourceIP: true },
       database: { enabled: true, instances: 2, size: '10Gi', backup: { ...DB_BACKUP } }, cpu: '100m', memory: '128Mi', memoryLimit: '256Mi',
     })
@@ -41,6 +41,7 @@ describe('fromValues and toValues', () => {
     ['junk numbers', { port: 'x', replicas: '' }, { port: 8080, replicas: 1 }],
     ['an unknown sso', { sso: 'magic' }, { sso: 'none' }],
     ['proxy sso', { sso: 'proxy' }, { sso: 'proxy' }],
+    ['reload only when true', { reload: 'yes' }, { reload: false }],
     ['lists that aren’t', { ports: 'x', secretEnv: 'y', env: [1], volumes: 'z', oidc: 'q' }, { ports: [], secretEnv: [], env: [], volumes: [] }],
     ['a disabled database keeps its size', { database: { size: '3Gi' } }, { database: { enabled: false, instances: 1, size: '3Gi', backup: { ...DB_BACKUP } } }],
   ])('%s', (_, v, want) => expect(fromValues(v)).toMatchObject(want))
@@ -214,6 +215,18 @@ describe('validate', () => {
     expect(msgs(lbs('192.0.2.205'), c).join()).toContain('192.0.2.205 is already used by other/x')
     expect(msgs(lbs('192.0.2.206'), c)).toEqual([])
     expect(msgs(lbs('192.0.2.207'), vctx({ pools: [] }))).toEqual([]) // no pools known: no pool check
+  })
+  it('reload: says when the cluster has no Reloader, or the app reads no secrets', () => {
+    expect(msgs({ reload: true, secretEnv: ['web/config'] }, vctx({ reloader: true }))).toEqual([])
+    expect(msgs({ reload: true, secretEnv: ['web/config'] })).toEqual([]) // can't tell: no warning
+    expect(msgs({ reload: true, secretEnv: ['web/config'] }, vctx({ reloader: false }))).toEqual([
+      'warn reload: The reloader component isn’t on in this cluster: nothing restarts the app until it is (components.reloader.enabled).',
+    ])
+    expect(msgs({ reload: true }, vctx({ reloader: true }))).toEqual(['warn reload: The app reads no secrets yet: nothing would restart it.'])
+  })
+  it('reloadWatches: its secrets, database and OIDC client', () => {
+    expect(reloadWatches(spec({ secretEnv: ['a/b', ' '], sso: 'oidc', hostMode: 'sub', database: { ...spec().database, enabled: true } })))
+      .toEqual(['secret/a/b', 'its database credentials', 'its OIDC client'])
   })
   it('valid ports on an LB', () => {
     expect(msgs({ ports: [{ name: 'g', port: 1, protocol: 'UDP', servicePort: 2 }], lb: { enabled: true, address: '192.0.2.201', pool: 'default-pool', ports: [], preserveSourceIP: true } })).toEqual([])

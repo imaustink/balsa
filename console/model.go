@@ -37,6 +37,9 @@ type Snapshot struct {
 	// The LAN's switches, access points and gateway, and the internet
 	// link, when an operator keeps them in the cluster. Nil: unknown.
 	Network *LAN `json:"network,omitempty"`
+	// The database k3s keeps its state in (kine), when it's a Patroni
+	// cluster the console can see (BALSA_DATASTORE). Nil: unknown.
+	Datastore *Datastore `json:"datastore,omitempty"`
 	// Parts of the snapshot that couldn't be read (no metrics-server, no
 	// Argo CD, ...), by name. The rest is still good.
 	Warnings []string `json:"warnings,omitempty"`

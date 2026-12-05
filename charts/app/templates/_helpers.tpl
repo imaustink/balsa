@@ -25,6 +25,9 @@ app.kubernetes.io/name: {{ include "app.name" . }}
 {{- end -}}
 
 {{- define "app.validate" -}}
+{{- if not (kindIs "bool" .Values.reload) -}}
+{{- fail (printf "reload must be true or false, not %v" .Values.reload) -}}
+{{- end -}}
 {{- if not (has .Values.exposure (list "public" "lan")) -}}
 {{- fail (printf "exposure must be public or lan, not %q" .Values.exposure) -}}
 {{- end -}}

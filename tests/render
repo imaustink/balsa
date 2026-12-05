@@ -43,6 +43,12 @@ grep -q 'BALSA_DNS_SERVER: blocky.blocky-system.svc.cluster.local:53' "$work/app
 grep -q 'BALSA_DNS_FILE: balsa/blocky/values.yaml' "$work/apps.yaml" || { echo "everything.yaml: the console doesn't edit blocky's values file" >&2; exit 1; }
 echo "== console and blocky: ok"
 
+# With k3s-patroni, the console draws the datastore: it reads the gateway's
+# ConfigMap, and only that.
+grep -q 'BALSA_DATASTORE: postgres/postgres-gateway' "$work/apps.yaml" || { echo "everything.yaml: the console isn't pointed at the datastore" >&2; exit 1; }
+grep -q 'name: balsa-console-datastore' "$work/apps.yaml" || { echo "everything.yaml: no Role for the datastore's ConfigMap" >&2; exit 1; }
+echo "== console and k3s-patroni: ok"
+
 # The app interface: every example interface app renders with a full cluster
 # config. (Apps bringing their own chart, manifests or sources: tests/tenants.)
 globals="$work/globals.yaml"
