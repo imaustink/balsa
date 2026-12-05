@@ -308,9 +308,11 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   const { nc: NC, nr: NR } = best
   const cells: { c: number; r: number }[] = []
   for (let c = 0; c < NC; c++) for (let r = 0; r < NR; r++) if (c + r >= K) cells.push({ c, r })
-  // Nearest the yard first, a part-filled diagonal from its middle out; then
+  // Filled from the front corner back, so the cells left over are at the
+  // yard's edge (more room for it) and not a bare patch at the front; a
+  // part-filled diagonal from its middle out. Then nearest the yard first and
   // left to right on screen, so names read in order.
-  const used = cells.sort((a, b) => (a.c + a.r) - (b.c + b.r) || Math.abs(a.c - a.r) - Math.abs(b.c - b.r)).slice(0, total)
+  const used = cells.sort((a, b) => (b.c + b.r) - (a.c + a.r) || Math.abs(a.c - a.r) - Math.abs(b.c - b.r)).slice(0, total)
     .sort((a, b) => (a.c + a.r) - (b.c + b.r) || (a.c - a.r) - (b.c - b.r))
   const pitch = w + NODE_GAP
   const at = (i: number, size: number) => {
