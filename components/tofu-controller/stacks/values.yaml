@@ -26,6 +26,42 @@ source:
 # and lets tofu-controller read ExternalArtifacts.
 perStackArtifacts: false
 
+# A GitHub webhook endpoint for the source: a push fetches the repository
+# right away instead of at the next source.interval, and each stack whose
+# files changed runs. Set by the catalog with components.tofu-controller.
+# receiver, which also deploys Flux's notification-controller to serve it.
+#
+# The webhook itself is GitHub's side: a repository (or App) webhook for
+# `push`, content type JSON, with the URL from the Receiver's status
+# (`kubectl -n <ns> get receiver <source.name>`: https://<host><webhookPath>;
+# the path is a digest of the token, name and namespace) and the token as its
+# secret. GitHub signs every delivery with it, and anything unsigned is
+# refused.
+receiver:
+  enabled: false
+  host: ""               # default tofu-hooks.<domain>
+  events: [ping, push]
+  # The token, in a Secret in this namespace (key `token`): from the secret
+  # store when remoteKey is set, or a Secret you make yourself when it's "".
+  token:
+    secretName: tofu-receiver
+    remoteKey: tofu/receiver
+    property: token
+    refreshInterval: 1h
+  # Only /hook/ is routed. Your own Traefik middlewares, cert-manager
+  # settings and so on go in annotations.
+  ingress:
+    enabled: true
+    annotations: {}
+  # A DNSEndpoint for the host: a CNAME to balsa.dns.publicTarget (when set).
+  # GitHub has to reach it, so it's a public name.
+  dns: true
+  # notification-controller's webhook Service (the flux-notification-controller
+  # app).
+  service:
+    namespace: flux-system
+    name: webhook-receiver
+
 # Applied to every stack unless it sets its own.
 stackDefaults:
   # How often each stack is planned against the live systems. When the plan

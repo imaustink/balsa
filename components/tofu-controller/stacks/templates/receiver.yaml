@@ -1,0 +1,86 @@
+{{- $r := .Values.receiver }}
+{{- if $r.enabled }}
+{{- $host := $r.host | default (printf "tofu-hooks.%s" (required "balsa.domain or receiver.host is required for the receiver" .Values.balsa.domain)) }}
+{{- $tls := printf "%s-receiver-tls" .Values.source.name }}
+# GitHub's push webhook for the stacks' repository: notification-controller
+# checks the signature with the token and asks source-controller to fetch now.
+apiVersion: notification.toolkit.fluxcd.io/v1
+kind: Receiver
+metadata:
+  name: {{ .Values.source.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: github
+  events: {{ toJson $r.events }}
+  secretRef:
+    name: {{ $r.token.secretName }}
+  resources:
+    - apiVersion: source.toolkit.fluxcd.io/v1
+      kind: GitRepository
+      name: {{ .Values.source.name }}
+{{- if $r.token.remoteKey }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $r.token.secretName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: {{ $r.token.refreshInterval }}
+  secretStoreRef:
+    kind: {{ .Values.balsa.secretStore.kind }}
+    name: {{ .Values.balsa.secretStore.name }}
+  target:
+    name: {{ $r.token.secretName }}
+    creationPolicy: Owner
+  data:
+    - secretKey: token
+      remoteRef: { key: {{ $r.token.remoteKey }}, property: {{ $r.token.property }} }
+{{- end }}
+{{- if $r.ingress.enabled }}
+---
+# Only the webhook paths, in notification-controller's namespace (where its
+# Service is).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Values.source.name }}-receiver
+  namespace: {{ $r.service.namespace }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.balsa.ingress.clusterIssuer }}
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+    {{- with $r.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.balsa.ingress.className }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /hook/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $r.service.name }}
+                port: { number: 80 }
+  tls:
+    - secretName: {{ $tls }}
+      hosts: [{{ $host | quote }}]
+{{- end }}
+{{- if and $r.dns .Values.balsa.dns.publicTarget }}
+---
+# external-dns writes this record.
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: {{ .Values.source.name }}-receiver
+  namespace: {{ .Release.Namespace }}
+spec:
+  endpoints:
+    - dnsName: {{ $host }}
+      recordType: CNAME
+      recordTTL: 300
+      targets: [{{ .Values.balsa.dns.publicTarget | quote }}]
+{{- end }}
+{{- end }}

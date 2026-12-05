@@ -1,0 +1,72 @@
+# notification-controller's own identity, instead of upstream's cluster-admin
+# binding: it reads its own objects and their Secrets (a Receiver's token),
+# annotates the sources a Receiver names so they're fetched now, and records
+# events.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: notification-controller
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: balsa-notification-controller
+rules:
+  - apiGroups: [notification.toolkit.fluxcd.io]
+    resources: [alerts, providers, receivers]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [notification.toolkit.fluxcd.io]
+    resources: [alerts/status, providers/status, receivers/status, receivers/finalizers]
+    verbs: [get, update, patch]
+  # What a Receiver can name: it sets reconcile.fluxcd.io/requestedAt on it.
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [gitrepositories, ocirepositories, buckets, externalartifacts]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [source.extensions.fluxcd.io]
+    resources: [artifactgenerators]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: balsa-notification-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: balsa-notification-controller
+subjects:
+  - kind: ServiceAccount
+    name: notification-controller
+    namespace: flux-system
+---
+# Leader election, in its own namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: notification-controller-leader-election
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: notification-controller-leader-election
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: notification-controller-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: notification-controller
+    namespace: flux-system

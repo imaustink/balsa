@@ -1,0 +1,28 @@
+# Flux's notification-controller, from its own repository at a pinned release:
+# the Receiver (and Alert, Provider) CRDs, a Deployment and the
+# webhook-receiver Service. Only with components.tofu-controller.receiver: a
+# Receiver (tofu-stacks' receiver) has a GitHub push fetch the stacks'
+# GitRepository right away instead of at its next interval. Upstream's RBAC
+# binds cluster-admin to it; rbac.yaml gives it only what it uses instead.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flux-system
+resources:
+  - https://github.com/fluxcd/notification-controller//config/crd?ref=v1.10.1
+  - https://github.com/fluxcd/notification-controller//config/manager?ref=v1.10.1
+  - rbac.yaml
+images:
+  - name: fluxcd/notification-controller
+    newName: ghcr.io/fluxcd/notification-controller
+    newTag: v1.10.1
+patches:
+  - target: { kind: Deployment, name: notification-controller }
+    patch: |
+      - op: add
+        path: /spec/template/spec/serviceAccountName
+        value: notification-controller
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 10m, memory: 48Mi }
+          limits: { memory: 256Mi }

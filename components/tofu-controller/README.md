@@ -17,7 +17,8 @@ Argo CD shows directly.
 | `flux-source-controller` | `flux-system` | Flux's source-controller, alone: fetches the stacks' git repository. Upstream's own manifests at a pinned release, not the flux2 chart (which binds cluster-admin to controllers that don't run here). |
 | `tofu-controller` | `tofu-system` | The controller. Runner pods run only in `tofu-system`, and may only touch Secrets there. |
 | `flux-source-watcher` | `flux-system` | Only with `perStackArtifacts` (below): Flux's source-watcher, which cuts each stack's files out of the repository into an artifact of its own. Upstream's manifests at a pinned release, with RBAC of its own instead of upstream's `cluster-admin` binding. |
-| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack (and with `perStackArtifacts`, one `ArtifactGenerator`), and alert rules. |
+| `flux-notification-controller` | `flux-system` | Only with `receiver` (below): Flux's notification-controller, which serves the push webhook. Upstream's manifests at a pinned release, with RBAC of its own instead of upstream's `cluster-admin` binding. |
+| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack (and with `perStackArtifacts`, one `ArtifactGenerator`; with `receiver`, the `Receiver`, its token, Ingress and DNS record), and alert rules. |
 
 ## How a stack is reconciled
 
@@ -63,6 +64,40 @@ stacks:
 ```
 
 Turning it on changes every stack's `sourceRef`, which runs each once.
+
+### Fetching on push
+
+The source is fetched every `source.interval` (5 minutes), so a merge waits
+up to that long. With a webhook, it's fetched as soon as GitHub reports the
+push, and the stacks it changed run right away:
+
+```yaml
+components:
+  tofu-controller:
+    enabled: true
+    receiver: true
+```
+
+installs `flux-notification-controller` and adds a GitHub `Receiver` for the
+`GitRepository`, served at `https://tofu-hooks.<domain>/hook/<digest>`
+(`receiver.host` changes the name) through an Ingress that routes only
+`/hook/`, with a `DNSEndpoint` pointing it at `balsa.dns.publicTarget`
+(`receiver.dns: false` if you write your records elsewhere). GitHub must
+reach it, so it's public; every delivery is signed with the token, and
+notification-controller refuses one that isn't.
+
+1. Put a random token in the secret store at `tofu/receiver`, property
+   `token` (`receiver.token` changes where; `remoteKey: ""` uses a Secret
+   `tofu-receiver` you make yourself).
+2. The URL's path is `sha256(token + "stacks" + "tofu-system")`, also in
+   `kubectl -n tofu-system get receiver stacks -o jsonpath='{.status.webhookPath}'`.
+3. On the repository, add a webhook: that URL, content type JSON, the token
+   as its secret, the `push` event. (Managing the repository with a stack?
+   The webhook can be one of its resources.)
+
+Then raise `source.interval` (an hour, say): it's only the fallback for a
+missed delivery. A stack's own `interval` is separate: that's how often it
+looks for drift.
 
 ## Settings
 

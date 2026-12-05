@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.33.0
+
+- **tofu-controller: fetch on push** (`components.tofu-controller.receiver:
+  true`, off by default). A new app, `flux-notification-controller` (Flux's
+  notification-controller, with RBAC of its own instead of upstream's
+  cluster-admin binding), serves a GitHub `Receiver` for the stacks'
+  `GitRepository`: a push is fetched at once, not at the next
+  `source.interval`, and the stacks it changed run. tofu-stacks renders the
+  `Receiver`, an `ExternalSecret` for its token (`tofu/receiver`, property
+  `token`), an Ingress for `tofu-hooks.<domain>` routing only `/hook/`, and
+  a `DNSEndpoint` to `dns.publicTarget`; see the component README for the
+  webhook to add on GitHub. Off, nothing renders differently.
+
 ## v0.32.0
 
 - **tofu-controller: one artifact per stack** (`components.tofu-controller.
