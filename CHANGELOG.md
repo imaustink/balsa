@@ -1,12 +1,13 @@
 # Changelog
 
-## v0.31.0
+## v0.35.0
 
 - **New component: managed-macs** (off by default). Manage Macs from the
   cluster with [skiff](https://github.com/imaustink/skiff). Homebrew
-  packages, `defaults`, files, launchd services, scripts, SSH and system
-  settings are custom resources in `mac-system`, and a root daemon on each
-  Mac applies the ones that select it and reports back per Mac. Three
+  packages, `defaults`, files, launchd services, scripts, SSH, WireGuard
+  tunnels and system settings are custom resources in `mac-system`, and a
+  root daemon on each Mac applies the ones that select it and reports back
+  per Mac. Three
   Applications: `skiff-crds` and `skiff-access` from skiff's repo (`main`;
   pin with `targetRevision`), and this component's chart. The chart covers
   who may join with a bootstrap token (k3s's group by default, approved
@@ -17,6 +18,55 @@
 - **With managed-macs on, Argo CD gets a health check for skiff's kinds**:
   Degraded when a Mac failed a resource, Progressing until every reporting
   Mac has applied it.
+
+## v0.34.0
+
+- **aktis installs aktis's published charts**
+  (`oci://ghcr.io/imaustink/charts/{aktis,community-components}`) instead of
+  rendering its git repo. A published `aktis` chart pins the platform images
+  to its release's commit, so the image-tag `parameters` are gone. To follow
+  aktis's releases, set a semver range such as `"0.*"` as both apps'
+  `targetRevision`. A `targetRevision` of `production` or a commit no longer
+  works: use a chart version or a range.
+- **aktis: the `aktis-crds` app is gone.** The CRDs ship in the aktis chart,
+  annotated `Prune=false,Delete=false`, so `aktis-platform` takes them over
+  and Argo CD never removes them. On upgrade, the root deletes the
+  `aktis-crds` Application but not the CRDs: balsa's Applications have no
+  resources-finalizer. Check for one first if you added it yourself
+  (`kubectl -n argocd get app aktis-crds -o jsonpath='{.metadata.finalizers}'`).
+- **aktis: drop `tag:` for the platform images from your values.** A tag there
+  overrides the one the chart pins.
+
+## v0.33.0
+
+- **tofu-controller: fetch on push** (`components.tofu-controller.receiver:
+  true`, off by default). A new app, `flux-notification-controller` (Flux's
+  notification-controller, with RBAC of its own instead of upstream's
+  cluster-admin binding), serves a GitHub `Receiver` for the stacks'
+  `GitRepository`: a push is fetched at once, not at the next
+  `source.interval`, and the stacks it changed run. tofu-stacks renders the
+  `Receiver`; its token, generated once in the cluster (External Secrets'
+  Password generator; or from the secret store, `receiver.token`), with
+  `extraData` to hand it to a stack that manages the webhook; an Ingress for
+  `tofu-hooks.<domain>` routing only `/hook/`; and a `DNSEndpoint` to
+  `dns.publicTarget`. See the component README for the webhook on GitHub.
+  Off, nothing renders differently.
+
+## v0.32.0
+
+- **tofu-controller: one artifact per stack** (`components.tofu-controller.
+  perStackArtifacts: true`, off by default). Until now every commit to the
+  stacks' branch re-ran every stack, whatever it changed. With this on, a new
+  app, `flux-source-watcher` (Flux's source-watcher, with RBAC of its own
+  instead of upstream's cluster-admin binding), copies each stack's `path`
+  into an `ExternalArtifact` whose revision is a digest of its files, and
+  tofu-controller reads stacks from those. A commit then re-runs only the
+  stacks whose files it changed. A stack that reads files elsewhere in the
+  repository lists them in its new `extraPaths`. Turning it on runs each
+  stack once (its source changes). Off, nothing renders differently.
+- **Catalog apps can be switched on by a setting:** an app's `enabled` may be
+  a template rendering `"true"` or `"false"` (the user's
+  `apps.<app>.enabled` still wins). Every existing app is unchanged.
 
 ## v0.29.0
 

@@ -24,9 +24,42 @@ spec:
   {{- end }}
 {{- range $name, $s := $stacks }}
 {{- $o := mergeOverwrite (deepCopy $.Values.stackDefaults) (omit $s "spec" "enabled") }}
+{{- $path := required (printf "stacks.%s.path is required" $name) $o.path | trimSuffix "/" }}
+{{- $sourceRef := dict "kind" "GitRepository" "name" $.Values.source.name }}
+{{- if $.Values.perStackArtifacts }}
+{{- $sourceRef = dict "kind" "ExternalArtifact" "name" (printf "stack-%s" $name) }}
+---
+# The stack's own files (and the extraPaths it reads), as an ExternalArtifact
+# whose revision is their digest: a commit that changes none of them doesn't
+# re-run this stack.
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: stack-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  sources:
+    - alias: repo
+      kind: GitRepository
+      name: {{ $.Values.source.name }}
+  artifacts:
+    - name: stack-{{ $name }}
+      originRevision: "@repo"
+      copy:
+        {{- range $p := prepend ($o.extraPaths | default list) $path }}
+        {{- $p = trimPrefix "./" (trimSuffix "/" $p) }}
+        {{- if or (eq $p ".") (eq $p "") }}
+        - from: "@repo/**"
+          to: "@artifact/"
+        {{- else }}
+        - from: "@repo/{{ $p }}/**"
+          to: "@artifact/{{ $p }}/"
+        {{- end }}
+        {{- end }}
+{{- end }}
 {{- $spec := dict
-  "path" (required (printf "stacks.%s.path is required" $name) $o.path)
-  "sourceRef" (dict "kind" "GitRepository" "name" $.Values.source.name)
+  "path" $path
+  "sourceRef" $sourceRef
   "interval" $o.interval
   "retryInterval" $o.retryInterval
   "approvePlan" (toString $o.approvePlan)

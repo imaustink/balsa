@@ -17,6 +17,61 @@ source:
   secretName: ""
   provider: generic      # or github
 
+# One artifact per stack instead of the whole repository: an ArtifactGenerator
+# (flux-source-watcher) copies each stack's `path` and `extraPaths` into an
+# ExternalArtifact whose revision is a digest of those files. A commit then
+# re-runs only the stacks whose files it changed; without this, every commit
+# to the branch re-runs every stack. Set components.tofu-controller.
+# perStackArtifacts in the cluster config: it also installs source-watcher
+# and lets tofu-controller read ExternalArtifacts.
+perStackArtifacts: false
+
+# A GitHub webhook endpoint for the source: a push fetches the repository
+# right away instead of at the next source.interval, and each stack whose
+# files changed runs. Set by the catalog with components.tofu-controller.
+# receiver, which also deploys Flux's notification-controller to serve it.
+#
+# The webhook itself is GitHub's side: a repository webhook for `push`,
+# content type JSON, URL https://<host>/hook/<sha256(token + source.name +
+# namespace)> (the Receiver's .status.webhookPath), the token as its secret;
+# best managed by a stack (token.extraData). GitHub signs every delivery with
+# the token, and anything unsigned is refused.
+receiver:
+  enabled: false
+  host: ""               # default tofu-hooks.<domain>
+  events: [ping, push]
+  # The token, in a Secret in this namespace (key `token`).
+  token:
+    secretName: tofu-receiver
+    # true: made in the cluster, once (External Secrets' Password generator,
+    # 48 letters and digits), so there's nothing to store anywhere. Whatever
+    # sets the webhook up on GitHub reads it from the Secret. Deleting the
+    # Secret makes a new one, and a new webhook path.
+    generate: true
+    # generate: false: from the secret store when remoteKey is set, or a
+    # Secret you make yourself when it's "".
+    remoteKey: ""
+    property: token
+    refreshInterval: 1h
+    # More keys for the same Secret, as External Secrets template data in
+    # which `.token` is the token: say, the token in the shape a stack that
+    # manages the webhook wants as a variable (spec.varsFrom).
+    #   webhook_secrets: '{{ dict "receiver" .token | toJson }}'
+    extraData: {}
+  # Only /hook/ is routed. Your own Traefik middlewares, cert-manager
+  # settings and so on go in annotations.
+  ingress:
+    enabled: true
+    annotations: {}
+  # A DNSEndpoint for the host: a CNAME to balsa.dns.publicTarget (when set).
+  # GitHub has to reach it, so it's a public name.
+  dns: true
+  # notification-controller's webhook Service (the flux-notification-controller
+  # app).
+  service:
+    namespace: flux-system
+    name: webhook-receiver
+
 # Applied to every stack unless it sets its own.
 stackDefaults:
   # How often each stack is planned against the live systems. When the plan
@@ -38,6 +93,11 @@ stackDefaults:
   # spec.varsFrom (see the README).
   #   - secretRef: { name: tofu-github }
   envFrom: []
+  # With perStackArtifacts: other directories in the repository the stack
+  # reads (a module, a data file), copied into its artifact at the same path.
+  # A change in any of them re-runs it.
+  #   - terraform/modules/common
+  extraPaths: []
 
 # One entry per stack: its directory in the repository, plus anything from
 # stackDefaults to change. `spec` is merged into the Terraform object's spec

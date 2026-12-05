@@ -13,7 +13,16 @@
 {{- $user := index ($.Values.components | default dict) $cname | default dict }}
 {{- range $aname, $app := $entry.apps }}
 {{- $u := index ($user.apps | default dict) $aname | default dict }}
-{{- if or (not (hasKey $u "enabled")) $u.enabled }}
+{{- /* On unless the user's apps.<app>.enabled says otherwise; without one,
+the catalog app's `enabled` (a template, e.g. on a component setting),
+default true. */}}
+{{- $on := true }}
+{{- if hasKey $u "enabled" }}
+{{- $on = $u.enabled }}
+{{- else if hasKey $app "enabled" }}
+{{- $on = eq (tpl (toString $app.enabled) $ | trim) "true" }}
+{{- end }}
+{{- if $on }}
 ---
 {{ include "balsa.application" (dict "root" $ "component" $cname "name" $aname "entry" $app "user" $u) }}
 {{- end }}

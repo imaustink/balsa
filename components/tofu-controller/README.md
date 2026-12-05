@@ -16,7 +16,9 @@ Argo CD shows directly.
 |---|---|---|
 | `flux-source-controller` | `flux-system` | Flux's source-controller, alone: fetches the stacks' git repository. Upstream's own manifests at a pinned release, not the flux2 chart (which binds cluster-admin to controllers that don't run here). |
 | `tofu-controller` | `tofu-system` | The controller. Runner pods run only in `tofu-system`, and may only touch Secrets there. |
-| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack, and alert rules. |
+| `flux-source-watcher` | `flux-system` | Only with `perStackArtifacts` (below): Flux's source-watcher, which cuts each stack's files out of the repository into an artifact of its own. Upstream's manifests at a pinned release, with RBAC of its own instead of upstream's `cluster-admin` binding. |
+| `flux-notification-controller` | `flux-system` | Only with `receiver` (below): Flux's notification-controller, which serves the push webhook. Upstream's manifests at a pinned release, with RBAC of its own instead of upstream's `cluster-admin` binding. |
+| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack (and with `perStackArtifacts`, one `ArtifactGenerator`; with `receiver`, the `Receiver`, its token, Ingress and DNS record), and alert rules. |
 
 ## How a stack is reconciled
 
@@ -28,7 +30,95 @@ Every `interval` (15 minutes by default), for each stack:
 3. with `approvePlan: auto`, a non-empty plan (a new commit, or someone
    changed something by hand) is applied.
 
-Nothing runs between runs but the two controllers.
+A stack also runs as soon as its source has a new revision. With the
+whole repository as the source, that's every commit to the branch, whatever
+it touched: every stack re-plans after every merge, which costs API calls
+against rate-limited providers (GitHub's 5,000 an hour). With
+`perStackArtifacts` it's only the commits that change the stack's own files.
+
+Nothing runs between runs but the controllers.
+
+### One artifact per stack
+
+```yaml
+components:
+  tofu-controller:
+    enabled: true
+    perStackArtifacts: true
+```
+
+installs `flux-source-watcher`, lets tofu-controller read `ExternalArtifact`
+sources, and gives each stack an `ArtifactGenerator` that copies the stack's
+`path` (at the same path) into an `ExternalArtifact` named `stack-<name>`.
+Its revision is a digest of those files (`latest@sha256:...`, with the commit
+in the artifact's metadata), so a commit that leaves them alone doesn't
+change it and doesn't re-run the stack. A stack that reads files outside its
+own directory (a shared module, data files) lists them, so they're in its
+artifact and a change to them re-runs it:
+
+```yaml
+stacks:
+  github-inventory:
+    path: terraform/github-inventory
+    extraPaths: [terraform/github/repos]
+```
+
+Turning it on changes every stack's `sourceRef`, which runs each once.
+
+### Fetching on push
+
+The source is fetched every `source.interval` (5 minutes), so a merge waits
+up to that long. With a webhook, it's fetched as soon as GitHub reports the
+push, and the stacks it changed run right away:
+
+```yaml
+components:
+  tofu-controller:
+    enabled: true
+    receiver: true
+```
+
+installs `flux-notification-controller` and adds a GitHub `Receiver` for the
+`GitRepository`, served at `https://tofu-hooks.<domain>/hook/<digest>`
+(`receiver.host` changes the name) through an Ingress that routes only
+`/hook/`, with a `DNSEndpoint` pointing it at `balsa.dns.publicTarget`
+(`receiver.dns: false` if you write your records elsewhere). GitHub must
+reach it, so it's public; every delivery is signed with the token, and
+notification-controller refuses one that isn't.
+
+The token is generated in the cluster, once (External Secrets' Password
+generator, into Secret `tofu-receiver`, key `token`), so there's nothing to
+store or copy. To bring your own instead: `receiver.token.generate: false`
+and `remoteKey` (secret store), or neither (a Secret you make).
+
+On the repository, add a webhook: `https://<host>/hook/<sha256(token +
+"stacks" + "tofu-system")>` (also the Receiver's
+`.status.webhookPath`), content type JSON, the token as its secret, the
+`push` event. Better, if a stack manages the repository: make the webhook one
+of its resources, and hand the stack the token through `receiver.token.
+extraData`, extra keys for the same Secret (External Secrets template data,
+`.token` being the token), read with `spec.varsFrom`:
+
+```yaml
+receiver:
+  token:
+    extraData:
+      webhook_secrets: '{{ dict "receiver" .token | toJson }}'
+stacks:
+  github:
+    spec:
+      varsFrom:
+        - { kind: Secret, name: tofu-receiver, varsKeys: [webhook_secrets], optional: true }
+```
+
+The stack can work out the URL itself (`sha256(...)`), and replace the hook
+when the token changes. A generated token is kept: deleting the Secret makes
+a new one (a new path), and so does changing `extraData`, which only takes
+effect for a new Secret.
+
+Then raise `source.interval` (an hour, say): it's only the fallback for a
+missed delivery. A stack's own `interval` is separate: that's how often it
+looks for drift.
 
 ## Settings
 
