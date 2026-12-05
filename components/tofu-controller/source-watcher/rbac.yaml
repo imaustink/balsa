@@ -1,0 +1,74 @@
+# source-watcher's own identity, instead of upstream's cluster-admin
+# binding: it reads Flux sources, writes ArtifactGenerators' status and the
+# ExternalArtifacts they generate, and records events. No Secrets: it reads
+# sources' artifacts over HTTP from source-controller.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: source-watcher
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: balsa-source-watcher
+rules:
+  - apiGroups: [source.extensions.fluxcd.io]
+    resources: [artifactgenerators]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [source.extensions.fluxcd.io]
+    resources: [artifactgenerators/status, artifactgenerators/finalizers]
+    verbs: [get, update, patch]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts/status, externalartifacts/finalizers]
+    verbs: [get, update, patch]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [gitrepositories, ocirepositories, buckets, helmcharts]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: balsa-source-watcher
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: balsa-source-watcher
+subjects:
+  - kind: ServiceAccount
+    name: source-watcher
+    namespace: flux-system
+---
+# Leader election, in its own namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: source-watcher-leader-election
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: source-watcher-leader-election
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: source-watcher-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: source-watcher
+    namespace: flux-system

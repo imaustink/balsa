@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.32.0
+
+- **tofu-controller: one artifact per stack** (`components.tofu-controller.
+  perStackArtifacts: true`, off by default). Until now every commit to the
+  stacks' branch re-ran every stack, whatever it changed. With this on, a new
+  app, `flux-source-watcher` (Flux's source-watcher, with RBAC of its own
+  instead of upstream's cluster-admin binding), copies each stack's `path`
+  into an `ExternalArtifact` whose revision is a digest of its files, and
+  tofu-controller reads stacks from those. A commit then re-runs only the
+  stacks whose files it changed. A stack that reads files elsewhere in the
+  repository lists them in its new `extraPaths`. Turning it on runs each
+  stack once (its source changes). Off, nothing renders differently.
+- **Catalog apps can be switched on by a setting:** an app's `enabled` may be
+  a template rendering `"true"` or `"false"` (the user's
+  `apps.<app>.enabled` still wins). Every existing app is unchanged.
+
 ## v0.29.0
 
 - **New component: aktis** (off by default). Deploys

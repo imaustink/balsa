@@ -1,0 +1,28 @@
+# Flux's source-watcher, from its own repository at a pinned release: the
+# ArtifactGenerator CRD, a Deployment and a Service. It turns each stack's
+# directory of the stacks' GitRepository into an ExternalArtifact whose
+# revision is a digest of the files, so a commit that doesn't touch a stack
+# doesn't re-run it (tofu-stacks' perStackArtifacts). Upstream's RBAC binds
+# cluster-admin to it; rbac.yaml gives it only what it uses instead.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flux-system
+resources:
+  - https://github.com/fluxcd/source-watcher//config/crd?ref=v2.3.1
+  - https://github.com/fluxcd/source-watcher//config/manager?ref=v2.3.1
+  - rbac.yaml
+images:
+  - name: fluxcd/source-watcher
+    newName: ghcr.io/fluxcd/source-watcher
+    newTag: v2.3.1
+patches:
+  - target: { kind: Deployment, name: source-watcher }
+    patch: |
+      - op: add
+        path: /spec/template/spec/serviceAccountName
+        value: source-watcher
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 10m, memory: 48Mi }
+          limits: { memory: 256Mi }
