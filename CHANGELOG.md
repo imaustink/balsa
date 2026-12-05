@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.34.0
+
+- **aktis installs aktis's published charts**
+  (`oci://ghcr.io/imaustink/charts/{aktis,community-components}`) instead of
+  rendering its git repo. A published `aktis` chart pins the platform images
+  to its release's commit, so the image-tag `parameters` are gone. To follow
+  aktis's releases, set a semver range such as `"0.*"` as both apps'
+  `targetRevision`. A `targetRevision` of `production` or a commit no longer
+  works: use a chart version or a range.
+- **aktis: the `aktis-crds` app is gone.** The CRDs ship in the aktis chart,
+  annotated `Prune=false,Delete=false`, so `aktis-platform` takes them over
+  and Argo CD never removes them. On upgrade, the root deletes the
+  `aktis-crds` Application but not the CRDs: balsa's Applications have no
+  resources-finalizer. Check for one first if you added it yourself
+  (`kubectl -n argocd get app aktis-crds -o jsonpath='{.metadata.finalizers}'`).
+- **aktis: drop `tag:` for the platform images from your values.** A tag there
+  overrides the one the chart pins.
+
 ## v0.33.0
 
 - **tofu-controller: fetch on push** (`components.tofu-controller.receiver:

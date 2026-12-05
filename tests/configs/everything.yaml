@@ -42,7 +42,13 @@ components:
         values: { loadBalancer: { address: 192.0.2.53 } }
   console: { enabled: true }
   zot: { enabled: true }
-  aktis: { enabled: true }
+  aktis:
+    enabled: true
+    apps:
+      # The published catalog chart's defaults turn recipe-publisher on, which
+      # needs settings this test doesn't have.
+      aktis-catalog:
+        values: { recipePublisher: { enabled: false } }
   ack: { enabled: true }
   vault:
     apps:
