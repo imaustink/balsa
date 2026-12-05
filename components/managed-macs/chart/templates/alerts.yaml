@@ -1,0 +1,50 @@
+{{- if .Values.monitoring.enabled }}
+{{- $job := .Values.monitoring.kubeStateMetricsJob }}
+{{- $macs := required "nodeNamePattern is required" .Values.nodeNamePattern }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: managed-macs
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+    # kube-prometheus-stack's own two, with the Macs left out. The catalog
+    # disables the originals (defaultRules.disabled) when this is on.
+    - name: kubernetes-system-kubelet-without-macs
+      rules:
+        - alert: KubeNodeNotReady
+          expr: |-
+            kube_node_status_condition{job="{{ $job }}",condition="Ready",status="true",node!~"{{ $macs }}"} == 0
+            and on (cluster, node)
+            kube_node_spec_unschedulable{job="{{ $job }}"} == 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Node is not ready.
+            description: '{{`{{ $labels.node }}`}} has been unready for more than 15 minutes.'
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready
+        - alert: KubeNodeUnreachable
+          expr: (kube_node_spec_taint{job="{{ $job }}",key="node.kubernetes.io/unreachable",effect="NoSchedule",node!~"{{ $macs }}"} unless ignoring(key,value) kube_node_spec_taint{job="{{ $job }}",key=~"ToBeDeletedByClusterAutoscaler|cloud.google.com/impending-node-termination|aws-node-termination-handler/spot-itn"}) == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Node is unreachable.
+            description: '{{`{{ $labels.node }}`}} is unreachable and some workloads may be rescheduled.'
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodeunreachable
+    {{- with .Values.monitoring.notSeenFor }}
+    - name: managed-macs
+      rules:
+        - alert: MacNotSeen
+          # Not Ready once in the whole window: off, away, or skiff broken.
+          # Mac resources are applied when it comes back, so this is only a
+          # nudge.
+          expr: max_over_time(kube_node_status_condition{job="{{ $job }}",condition="Ready",status="true",node=~"{{ $macs }}"}[{{ . }}]) == 0
+          labels: { severity: info }
+          annotations:
+            summary: A Mac hasn't checked in for {{ . }}.
+            description: >-
+              {{`{{ $labels.node }}`}} hasn't been Ready in {{ . }}. It gets
+              everything in git when it next comes online. If it's gone for
+              good: kubectl delete node {{`{{ $labels.node }}`}}.
+    {{- end }}
+{{- end }}

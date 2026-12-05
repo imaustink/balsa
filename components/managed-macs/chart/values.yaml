@@ -1,0 +1,41 @@
+# Filled in by the bootstrap chart from the cluster config.
+# See charts/bootstrap/values.yaml.
+balsa: {}
+
+# Joining. `skiff join` gets a node client certificate with a bootstrap
+# token: these groups may ask for one. k3s puts tokens from
+# `k3s token create` in system:bootstrappers:k3s:default-node-token, the same
+# tokens that join k3s agents, so this lets nobody in who couldn't already
+# join a node. [] to stop new Macs joining.
+bootstrap:
+  groups:
+    - system:bootstrappers:k3s:default-node-token
+  # Approve those certificate requests automatically. false: approve each
+  # Mac by hand (kubectl certificate approve csr-...).
+  autoApprove: true
+  # Let a Mac renew its own certificate before it expires (system:nodes).
+  autoRenew: true
+
+# Macs (node names) that may read Secrets and ConfigMaps in the namespace:
+# MacFile.contentFrom, MacSSHKey.privateKeyFrom, MacSSHHostKey and the other
+# *From fields. Each gets its own RoleBinding, so a Mac reads only what
+# you allow.
+#   secretReaders: [mac-studio, mac-air]
+secretReaders: []
+
+# Which nodes are Macs, as a regular expression over node names. skiff names
+# them mac-<hostname> unless `skiff join --name` says otherwise.
+nodeNamePattern: "mac-.*"
+
+# Alerts (needs the monitoring component; the catalog switches this on with
+# it). kube-prometheus-stack's KubeNodeNotReady and KubeNodeUnreachable are
+# replaced by the same rules minus the Macs, since a closed lid is normal,
+# plus MacNotSeen.
+monitoring:
+  enabled: false
+  kubeStateMetricsJob: kube-state-metrics
+  # MacNotSeen: a Mac hasn't been Ready once in this long. Keep it under
+  # Prometheus's retention (balsa's default is 15d). "" turns it off.
+  notSeenFor: 7d
+
+extraObjects: []

@@ -43,6 +43,11 @@ components:
   console: { enabled: true }
   zot: { enabled: true }
   aktis: { enabled: true }
+  managed-macs:
+    enabled: true
+    apps:
+      managed-macs:
+        values: { secretReaders: [mac-example] }
   ack: { enabled: true }
   vault:
     apps:

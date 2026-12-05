@@ -58,6 +58,12 @@ echo "== console and k3s-patroni: ok"
 tests/lib/check-aktis "$work/apps.yaml" || { echo "everything.yaml: aktis Applications are wrong" >&2; exit 1; }
 echo "== aktis: ok"
 
+# managed-macs: kube-prometheus-stack's node alerts handed over to the
+# component's own (Macs left out), and Argo CD's health check for skiff kinds.
+grep -q 'KubeNodeNotReady: true' "$work/apps.yaml" || { echo "everything.yaml: managed-macs didn't disable KubeNodeNotReady" >&2; exit 1; }
+grep -q 'resource.customizations.health.skiff.kurpuis.com_\*' "$work/apps.yaml" || { echo "everything.yaml: no Argo CD health check for skiff kinds" >&2; exit 1; }
+echo "== managed-macs: ok"
+
 # The app interface: every example interface app renders with a full cluster
 # config. (Apps bringing their own chart, manifests or sources: tests/tenants.)
 globals="$work/globals.yaml"

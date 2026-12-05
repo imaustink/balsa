@@ -64,6 +64,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [gitops-drift](components/gitops-drift/) | A daily scan for objects nothing in git accounts for, with an alert | off |
 | [system-upgrade-controller](components/system-upgrade-controller/) | k3s and OS upgrades as Plans | off |
 | [aktis](components/aktis/) | Aktis, a Kubernetes-native agent platform, and its catalog of Tools, Skills and Agents | off |
+| [managed-macs](components/managed-macs/) | Manage Macs from the cluster with skiff: packages, settings, files, SSH as custom resources | off |
 | [k3s-patroni](components/k3s-patroni/) | For a k3s datastore on Patroni: Postgres gateway and database operator | off |
 
 Optional module: [k3s on Patroni](modules/k3s-patroni/), Ansible for running
