@@ -17,6 +17,15 @@ source:
   secretName: ""
   provider: generic      # or github
 
+# One artifact per stack instead of the whole repository: an ArtifactGenerator
+# (flux-source-watcher) copies each stack's `path` and `extraPaths` into an
+# ExternalArtifact whose revision is a digest of those files. A commit then
+# re-runs only the stacks whose files it changed; without this, every commit
+# to the branch re-runs every stack. Set components.tofu-controller.
+# perStackArtifacts in the cluster config: it also installs source-watcher
+# and lets tofu-controller read ExternalArtifacts.
+perStackArtifacts: false
+
 # Applied to every stack unless it sets its own.
 stackDefaults:
   # How often each stack is planned against the live systems. When the plan
@@ -38,6 +47,11 @@ stackDefaults:
   # spec.varsFrom (see the README).
   #   - secretRef: { name: tofu-github }
   envFrom: []
+  # With perStackArtifacts: other directories in the repository the stack
+  # reads (a module, a data file), copied into its artifact at the same path.
+  # A change in any of them re-runs it.
+  #   - terraform/modules/common
+  extraPaths: []
 
 # One entry per stack: its directory in the repository, plus anything from
 # stackDefaults to change. `spec` is merged into the Terraform object's spec

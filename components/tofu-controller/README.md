@@ -16,7 +16,8 @@ Argo CD shows directly.
 |---|---|---|
 | `flux-source-controller` | `flux-system` | Flux's source-controller, alone: fetches the stacks' git repository. Upstream's own manifests at a pinned release, not the flux2 chart (which binds cluster-admin to controllers that don't run here). |
 | `tofu-controller` | `tofu-system` | The controller. Runner pods run only in `tofu-system`, and may only touch Secrets there. |
-| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack, and alert rules. |
+| `flux-source-watcher` | `flux-system` | Only with `perStackArtifacts` (below): Flux's source-watcher, which cuts each stack's files out of the repository into an artifact of its own. Upstream's manifests at a pinned release, with RBAC of its own instead of upstream's `cluster-admin` binding. |
+| `tofu-stacks` | `tofu-system` | A balsa chart: the `GitRepository`, one `Terraform` object per stack (and with `perStackArtifacts`, one `ArtifactGenerator`), and alert rules. |
 
 ## How a stack is reconciled
 
@@ -28,7 +29,40 @@ Every `interval` (15 minutes by default), for each stack:
 3. with `approvePlan: auto`, a non-empty plan (a new commit, or someone
    changed something by hand) is applied.
 
-Nothing runs between runs but the two controllers.
+A stack also runs as soon as its source has a new revision. With the
+whole repository as the source, that's every commit to the branch, whatever
+it touched: every stack re-plans after every merge, which costs API calls
+against rate-limited providers (GitHub's 5,000 an hour). With
+`perStackArtifacts` it's only the commits that change the stack's own files.
+
+Nothing runs between runs but the controllers.
+
+### One artifact per stack
+
+```yaml
+components:
+  tofu-controller:
+    enabled: true
+    perStackArtifacts: true
+```
+
+installs `flux-source-watcher`, lets tofu-controller read `ExternalArtifact`
+sources, and gives each stack an `ArtifactGenerator` that copies the stack's
+`path` (at the same path) into an `ExternalArtifact` named `stack-<name>`.
+Its revision is a digest of those files (`latest@sha256:...`, with the commit
+in the artifact's metadata), so a commit that leaves them alone doesn't
+change it and doesn't re-run the stack. A stack that reads files outside its
+own directory (a shared module, data files) lists them, so they're in its
+artifact and a change to them re-runs it:
+
+```yaml
+stacks:
+  github-inventory:
+    path: terraform/github-inventory
+    extraPaths: [terraform/github/repos]
+```
+
+Turning it on changes every stack's `sourceRef`, which runs each once.
 
 ## Settings
 

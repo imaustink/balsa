@@ -27,6 +27,9 @@ requires: [traefik]      # components that must be enabled too (optional)
 apps:
   cert-manager:          # the Application name
     namespace: cert-manager
+    # optional: a template rendering "true" or "false", for an app that only
+    # some settings need. The user's apps.<app>.enabled wins over it.
+    # enabled: '{{ dig "components" "cert-manager" "someSetting" false .Values.AsMap }}'
     # Either an upstream chart...
     chart:
       repoURL: https://charts.jetstack.io
