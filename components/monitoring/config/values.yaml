@@ -73,6 +73,12 @@ datastore:
   scope: k3s-datastore
   # Alert when the nightly datastore backup is older than this many hours.
   backupMaxAgeHours: 26
+  # K3sDatastoreNoFailoverCandidate counts a streaming standby as able to take
+  # over while it's less than this many bytes behind the primary. Patroni's
+  # own limit (maximum_lag_on_failover, 1 MiB by default) is too tight to
+  # compare scraped values against: the hosts are scraped at different
+  # moments, and a busy datastore's standbys routinely look 1-3 MiB behind.
+  failoverCandidateMaxLagBytes: 67108864
 
 # Objects of your own, deployed in the same Application, rendered as is.
 extraObjects: []

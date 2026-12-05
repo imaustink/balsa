@@ -63,6 +63,35 @@
     state: absent
   when: not (db_hold_datastore_packages | bool)
 
+# needrestart reads /etc/needrestart/conf.d/*.conf (Perl). override_rc = 0
+# means "never restart these, even in automatic mode".
+- name: needrestart never restarts the datastore
+  when: db_no_auto_restart_datastore | bool
+  block:
+    - name: needrestart conf.d exists
+      ansible.builtin.file:
+        path: /etc/needrestart/conf.d
+        state: directory
+        mode: "0755"
+
+    - name: needrestart override for the datastore services
+      ansible.builtin.copy:
+        dest: /etc/needrestart/conf.d/50-balsa-datastore.conf
+        mode: "0644"
+        content: |
+          # Managed by balsa (db_base, db_no_auto_restart_datastore).
+          # Restarting Patroni on the primary is a failover: restart these by
+          # hand, one host at a time.
+          {% for s in db_no_auto_restart_services %}
+          $nrconf{override_rc}{qr(^{{ s | regex_escape }}(@.*)?\.service$)} = 0;
+          {% endfor %}
+
+- name: needrestart may restart the datastore again
+  ansible.builtin.file:
+    path: /etc/needrestart/conf.d/50-balsa-datastore.conf
+    state: absent
+  when: not (db_no_auto_restart_datastore | bool)
+
 - name: Leftover users stay gone
   ansible.builtin.user:
     name: "{{ item }}"

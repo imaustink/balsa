@@ -28,6 +28,13 @@ patroni_start: true
 # Register a new cluster paused (no automatic failover until
 # `patronictl resume`). Use it when taking over a running server.
 patroni_bootstrap_pause: false
+# Create a brand-new cluster with data checksums. Without them PostgreSQL
+# can't tell when the disk hands back the wrong bytes: a failing SD card
+# corrupted a primary's pages without a single error, and pg_basebackup copied
+# them to a new standby. With them, reads and pg_basebackup fail loudly on a
+# bad page instead. Only used when the cluster is first created; for an
+# existing one see the README ("Turning on data checksums").
+patroni_data_checksums: true
 
 # Parameters a brand-new cluster starts with (Patroni's bootstrap.dcs). Later
 # changes go through pg_parameters below.

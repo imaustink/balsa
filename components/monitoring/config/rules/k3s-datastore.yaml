@@ -42,6 +42,30 @@ groups:
         annotations:
           summary: "k3s datastore has {{ $value }} streaming standbys (should be __MIN_REPLICAS__)"
           description: "Fewer standbys means fewer failover candidates. Check: patronictl list"
+      # No standby can take over: there is a primary, and no standby is both
+      # streaming and close behind it (datastore.failoverCandidateMaxLagBytes). Patroni fails over
+      # only when the primary is gone, so a primary that is merely sick (a
+      # failing disk serving bad WAL, say) keeps the cluster on it with no way
+      # out. Critical: losing the primary now loses data or the Kubernetes API.
+      - alert: K3sDatastoreNoFailoverCandidate
+        expr: |
+          (
+            count(
+              (patroni_replica{job="patroni"} == 1)
+                and on(instance) (patroni_postgres_streaming{job="patroni"} == 1)
+                and on(instance) (
+                  scalar(max(patroni_xlog_location{job="patroni"}))
+                    - patroni_xlog_replayed_location{job="patroni"}
+                    < __MAX_FAILOVER_LAG__
+                )
+            ) or on() vector(0)
+          ) == 0
+          and on() sum(patroni_primary{job="patroni"}) == 1
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s datastore: no standby can take over from the primary"
+          description: "No standby is streaming and close behind the primary, so if the primary fails there is no automatic failover. Check: patronictl list, the primary's disk (K3sDatastoreEtcdSlowDisk) and each standby's log. Don't rebuild standbys from a primary whose disk is suspect: pg_basebackup copies what it reads."
       - alert: K3sDatastoreReplicationLag
         expr: |
           scalar(max(patroni_xlog_location{job="patroni"}))

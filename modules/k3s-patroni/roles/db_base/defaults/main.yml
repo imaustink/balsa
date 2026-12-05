@@ -27,6 +27,17 @@ db_journal_max_use: ""
 db_hold_datastore_packages: true
 db_held_package_patterns: ["etcd-", "patroni", "postgresql-", "libpq5"]
 
+# Never let needrestart restart the datastore's services. Holding the packages
+# back isn't enough: when unattended-upgrades updates a library they use
+# (python3.12 for Patroni, libssl for PostgreSQL), needrestart restarts them,
+# and restarting Patroni on the primary is a failover. Every host runs
+# unattended-upgrades in the same morning window, so one library update meant
+# up to three failovers within an hour, each one cutting the Kubernetes API
+# off its datastore. The services keep the old library until you restart them
+# by hand, one host at a time (standbys first, then a switchover).
+db_no_auto_restart_datastore: true
+db_no_auto_restart_services: ["patroni", "etcd", "postgresql"]
+
 # Leftovers that must stay gone (removed if they come back): OS users (with
 # their home), files or directories, and snaps. For example an old exporter,
 # or the lxd snap of a stock Ubuntu image.
