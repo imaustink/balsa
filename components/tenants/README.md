@@ -34,9 +34,10 @@ for every example in [examples/apps/](../../examples/apps/).
 
 ## Notes
 
-- Deleting an app file deletes its Application but not the app's objects (no
-  resources-finalizer). Databases and volumes carry
-  `Prune=false,Delete=false` anyway.
+- Deleting an app file deletes its Application but not the app's objects: the
+  ApplicationSet sets `preserveResourcesOnDeletion`, so its Applications have
+  no resources-finalizer (Argo CD adds one to every generated Application
+  otherwise). Databases and volumes carry `Prune=false,Delete=false` anyway.
 - Argo CD's ApplicationSet controller must be allowed to delete Applications
   for removals to happen (`applicationsetcontroller.policy: sync`, balsa's
   argocd default).

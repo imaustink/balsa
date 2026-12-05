@@ -26,7 +26,11 @@ https://github.com/example/homelab: $repo
 EOF
   tools/render bootstrap -f "$repo/balsa/cluster.yaml" > "$work/apps.yaml"
   echo "   $(grep -c '^kind: Application$' "$work/apps.yaml") Applications"
-  tools/render show --repos "$work/repos.yaml" "$work/apps.yaml" > /dev/null
+  # Apps from another project's git repo (a catalog `source`, e.g. aktis) aren't
+  # rendered here: that repo isn't mapped, and its charts need their
+  # dependencies fetched. Their Applications are checked below.
+  tests/lib/renderable "$work/apps.yaml" "$work/repos.yaml" > "$work/renderable.yaml"
+  tools/render show --repos "$work/repos.yaml" "$work/renderable.yaml" > /dev/null
 done
 
 # A value set in a config.files file beats the one balsa derives from domain,
@@ -48,6 +52,11 @@ echo "== console and blocky: ok"
 grep -q 'BALSA_DATASTORE: postgres/postgres-gateway' "$work/apps.yaml" || { echo "everything.yaml: the console isn't pointed at the datastore" >&2; exit 1; }
 grep -q 'name: balsa-console-datastore' "$work/apps.yaml" || { echo "everything.yaml: no Role for the datastore's ConfigMap" >&2; exit 1; }
 echo "== console and k3s-patroni: ok"
+
+# aktis: three Applications from aktis's repo at one revision, the CRDs never
+# pruned, the platform images at the rendered commit.
+tests/lib/check-aktis "$work/apps.yaml" || { echo "everything.yaml: aktis Applications are wrong" >&2; exit 1; }
+echo "== aktis: ok"
 
 # The app interface: every example interface app renders with a full cluster
 # config. (Apps bringing their own chart, manifests or sources: tests/tenants.)

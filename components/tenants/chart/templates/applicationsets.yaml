@@ -7,6 +7,10 @@ here as {{ "{{" }} ... {{ "}}" }}.
 
 The generated Applications have no resources-finalizer: deleting an app file
 deletes the Application and leaves the app's objects running (orphaned).
+That takes preserveResourcesOnDeletion: without it, Argo CD's ApplicationSet
+controller adds the finalizer to every Application it generates, and deleting
+an app file deletes everything the app deployed. With it, the controller
+also removes the finalizer from Applications that already have it.
 */ -}}
 {{- $V := .Values.balsa -}}
 {{- $globals := omit $V "components" -}}
@@ -20,6 +24,8 @@ metadata:
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true
   generators:
     - git:
         repoURL: {{ .repoURL }}

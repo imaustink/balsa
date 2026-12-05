@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Print the documents of APPS.yaml, minus the Applications that tools/render
+can't render with the REPOS.yaml mapping: those with a git source in a repo
+that isn't mapped (a catalog `source`, e.g. aktis)."""
+import sys
+
+import yaml
+
+apps, repos = sys.argv[1], sys.argv[2]
+mapped = {u.rstrip("/").removesuffix(".git") for u in yaml.safe_load(open(repos))}
+
+
+def renderable(d):
+    if d.get("kind") != "Application":
+        return True
+    srcs = d["spec"].get("sources") or [d["spec"].get("source")]
+    return all("chart" in s or "ref" in s or s["repoURL"].rstrip("/").removesuffix(".git") in mapped for s in srcs)
+
+
+yaml.safe_dump_all([d for d in yaml.safe_load_all(open(apps)) if d and renderable(d)], sys.stdout)
