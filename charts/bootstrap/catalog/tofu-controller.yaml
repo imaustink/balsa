@@ -29,6 +29,21 @@ apps:
           # Owns the ArtifactGenerator CRD: never prune it.
           automated: { prune: false, selfHeal: true }
           syncOptions: [ServerSideApply=true]
+  # Flux's notification-controller, only with components.tofu-controller.
+  # receiver: it serves tofu-stacks' Receiver, so a push to the stacks'
+  # repository is fetched right away. Upstream's manifests at a release, with
+  # RBAC of its own (not upstream's cluster-admin binding).
+  flux-notification-controller:
+    enabled: '{{ dig "components" "tofu-controller" "receiver" false .Values.AsMap }}'
+    namespace: flux-system
+    path: components/tofu-controller/notification-controller
+    helm: false
+    application:
+      spec:
+        syncPolicy:
+          # Owns the Receiver CRD: never prune it.
+          automated: { prune: false, selfHeal: true }
+          syncOptions: [ServerSideApply=true]
   tofu-controller:
     namespace: tofu-system
     chart:
@@ -67,6 +82,10 @@ apps:
         enabled: {{ ternary "true" "false" (not (empty $mon)) }}
       {{- if dig "components" "tofu-controller" "perStackArtifacts" false .Values.AsMap }}
       perStackArtifacts: true
+      {{- end }}
+      {{- if dig "components" "tofu-controller" "receiver" false .Values.AsMap }}
+      receiver:
+        enabled: true
       {{- end }}
     application:
       spec:
