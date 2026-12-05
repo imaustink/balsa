@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Check argocd-cm in a rendered APPS.yaml: every key is a valid ConfigMap key
+(the API server refuses the whole ConfigMap otherwise, and Argo CD can't even
+diff its own app), and, with managed-macs on, a health check per skiff kind."""
+import re
+import sys
+
+import yaml
+
+KEY = re.compile(r"^[-._a-zA-Z0-9]+$")
+apps = {d["metadata"]["name"]: d for d in yaml.safe_load_all(open(sys.argv[1]))
+        if d and d.get("kind") == "Application"}
+cm = None
+for src in apps["argocd"]["spec"]["sources"]:
+    cm = src.get("helm", {}).get("valuesObject", {}).get("configs", {}).get("cm")
+    if cm is not None:
+        break
+assert cm is not None, "no configs.cm in the argocd app"
+bad = [k for k in cm if not KEY.match(k)]
+assert not bad, f"invalid ConfigMap keys in argocd-cm: {bad}"
+if "--skiff" in sys.argv:
+    health = sorted(k.rsplit("_", 1)[1] for k in cm if k.startswith("resource.customizations.health.skiff.kurpuis.com_"))
+    for kind in ["HomebrewCask", "MacFile", "MacSSHServer", "MacWireGuard"]:
+        assert kind in health, f"no health check for {kind}: {health}"
+    lua = {cm[f"resource.customizations.health.skiff.kurpuis.com_{k}"] for k in health}
+    assert len(lua) == 1 and "status.nodes" in lua.pop(), "the skiff health checks differ"

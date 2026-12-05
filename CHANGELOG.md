@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.35.1
+
+- **managed-macs: Argo CD could no longer sync itself.** v0.35.0 put the
+  skiff health check in `argocd-cm` under one key ending in `_*`, which isn't
+  a valid ConfigMap key: the API server refuses the ConfigMap, and the
+  `argocd` app shows Unknown with a ComparisonError. It's now one key per
+  skiff kind (`resource.customizations.health.skiff.kurpuis.com_<Kind>`),
+  with the same check. `tests/render` now checks every `argocd-cm` key.
+
 ## v0.35.0
 
 - **New component: managed-macs** (off by default). Manage Macs from the
