@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUnits, stagedApps } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
 import { ClusterScene, heightFor, layoutSites, mainContainer, podHeight, siteName, volumeHeight } from './ClusterScene'
-import { Beam, boxFaces, faceMatrix, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, pts, T, trafficStyle } from './iso'
+import { Beam, boxFaces, faceMatrix, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, pts, T, trafficStyle, wirePath } from './iso'
 import { SETTLE_MS, usePanZoom } from './usePanZoom'
 import { pod } from '../test/fixtures'
 
@@ -68,6 +68,22 @@ describe('iso shapes', () => {
   })
 })
 
+describe('wires', () => {
+  const corners = (d: string) => d.split(' ').map(s => s.slice(1).split(',').map(Number))
+  it('along the floor: down, along the first axis, across, up', () => {
+    // from a point 1 up to a point 2 up: down, along y, along x, up
+    expect(corners(wirePath([0, 0, 1], [3, 2, 2], 'y'))).toEqual([P(0, 0, 1), P(0, 0, 0), P(0, 2, 0), P(3, 2, 0), P(3, 2, 2)].map(p => p.map(v => +v.toFixed(1))))
+  })
+  it('a lane: turns across there', () => {
+    expect(corners(wirePath([0, 0, 0], [3, 4, 0], 'y', 0, 1))).toEqual([P(0, 0), P(0, 1), P(3, 1), P(3, 4)].map(p => p.map(v => +v.toFixed(1))))
+  })
+  it('a wire beam: no end dot until it lights', () => {
+    const svg = (el: React.ReactNode) => render(<svg>{el}</svg>).container
+    expect(svg(<Beam from={[0, 0, 0]} to={[2, 2, 0]} wire="x" />).querySelector('circle')).toBeNull()
+    expect(svg(<Beam from={[0, 0, 0]} to={[2, 2, 0]} wire="x" active />).querySelector('circle')).not.toBeNull()
+  })
+})
+
 describe('sites', () => {
   it('are named without the cluster domain', () => {
     expect(siteName('recipes.example.com', 'example.com')).toBe('recipes')
@@ -75,14 +91,15 @@ describe('sites', () => {
     expect(siteName('example.com.evil.io', 'example.com')).toBe('example.com.evil.io')
     expect(siteName('site.example.com')).toBe('site.example.com')
   })
-  // A ring of 8 nodes, 3 wide, radius 12, with a gap at the back.
-  const nodes = Array.from({ length: 8 }, (_, i) => {
-    const a = (5 * Math.PI) / 4 + ((i + 1.5) * 2 * Math.PI) / 10
-    return { x: 12 * Math.cos(a) - 1.5, y: 12 * Math.sin(a) - 1.5, w: 3 }
-  })
+  // A 30-unit plate, its back corner at the origin, with nodes 3 wide on
+  // every cell of a 6-unit grid past its 4 nearest diagonals.
+  const nodes = Array.from({ length: 25 }, (_, i) => ({ c: i % 5, r: Math.floor(i / 5) }))
+    .filter(({ c, r }) => c + r >= 4).map(({ c, r }) => ({ x: c * 6, y: r * 6, w: 3 }))
+  const clear = (x: number, y: number) => x > 1 && y > 1 && x < 30 && y < 30 &&
+    nodes.every(n => x < n.x - 1 || x > n.x + n.w + 1 || y < n.y - 1 || y > n.y + n.w + 1)
   it.each([1, 7, 30])('%s in rows: in order, apart, clear of the nodes', n => {
     const items = Array.from({ length: n }, (_, i) => i)
-    const out = layoutSites(items, { R: 12, nodes, spacing: 2 })
+    const out = layoutSites(items, { origin: [0, 0], clear, spacing: 2 })
     expect(out.map(o => o.item).sort((a, b) => a - b)).toEqual(items)
     const sx = (o: { x: number; y: number }) => P(o.x, o.y)[0], sy = (o: { x: number; y: number }) => P(o.x, o.y)[1]
     for (const a of out) {
@@ -95,7 +112,8 @@ describe('sites', () => {
       }
     }
   })
-  it('none: nothing', () => expect(layoutSites([], { R: 12, nodes, spacing: 2 })).toEqual([]))
+  it('none: nothing', () => expect(layoutSites([], { origin: [0, 0], clear, spacing: 2 })).toEqual([]))
+  it('more than fit: the rest left out', () => expect(layoutSites(Array.from({ length: 500 }, (_, i) => i), { origin: [0, 0], clear, spacing: 2, maxD: 20 }).length).toBeLessThan(500))
 })
 
 describe('pod heights', () => {
@@ -280,8 +298,9 @@ describe('ClusterScene', () => {
     for (const n of snap.nodes!) expect(text()).toContain(n.name.toUpperCase())
     expect(document.querySelectorAll('[data-pod]').length).toBe(snap.pods!.filter(p => p.status !== 'completed').length)
     expect(text()).toContain('ROUTER · gateway')
-    expect(text()).toContain(':2222→22 tcp ⟶ pi-01')
-    expect(text()).toContain(':443 tcp ⟶ ingress')
+    // forwards that are fine are counted; each is in the tooltip
+    expect(text()).toContain('4 port forwards')
+    expect(text()).not.toContain(':2222→22 tcp ⟶ pi-01')
     expect(text()).toContain('192.0.2.207') // blocky's gate
     expect(text()).toContain('internet · traefik-wan')
     expect(text()).toContain('STAGED · 1 PR')

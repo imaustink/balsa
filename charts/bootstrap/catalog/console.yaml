@@ -61,7 +61,7 @@ apps:
       {{- $patroni := include "balsa.enabled" (dict "root" . "name" "k3s-patroni" "entry" (index $cat "k3s-patroni" | default dict)) }}
       {{- $datastoreNS := dig "apps" "postgres-gateway" "namespace" "postgres" (index $cat "k3s-patroni" | default dict) }}
       {{- $datastore := and $patroni (ne (toString $console.datastore) "false") }}
-      {{- $image := "ghcr.io/imaustink/balsa-console:0.9.0" }}
+      {{- $image := "ghcr.io/imaustink/balsa-console:0.10.0" }}
       name: balsa-console
       image: {{ $image }}
       port: 8080
