@@ -58,7 +58,11 @@ describe('Canvas: an app', () => {
   it('draws its components, connected, with issue badges', () => {
     show({ spec: full, issues: new Map([['app', { errors: 2, warns: 0, first: 'An image is required' }], ['lb', { errors: 0, warns: 1, first: 'hm' }]]) })
     expect(document.querySelectorAll('.fnode')).toHaveLength(4) // app, website, lb, http
-    expect(document.querySelectorAll('.fedges path')).toHaveLength(3)
+    // where the traffic comes from
+    expect([...document.querySelectorAll('.fzone b')].map(b => b.textContent)).toEqual(['Internet', 'LAN'])
+    // internet → website → app; LAN → lb → http → app
+    expect(document.querySelectorAll('.fedges > path.traffic')).toHaveLength(5)
+    expect([...document.querySelectorAll('.fcol-head')].map(h => h.textContent)).toEqual(['From', 'In through', 'Port', 'App'])
     const badge = node('App').querySelector('.fn-badge')!
     expect(badge).toHaveTextContent('2')
     expect(badge).toHaveClass('bad')
@@ -184,6 +188,35 @@ describe('Canvas: an app', () => {
     render(<Canvas tree={buildTree(sp, rows, 'example.com')} spec={sp} ctx={{ placed: true, canForward: true }} issues={new Map()} locked={false} presets={presets} onAdd={vi.fn()} onEdit={vi.fn()} onPreset={vi.fn()} />)
     expect(node('Internet forward')).toHaveClass('is-locked')
     expect(node('Internet forward')).toHaveAttribute('title', 'Internet forward: kept elsewhere in git')
+  })
+
+  it('a forward with somewhere to go and the grid: pick mode takes a click on the grid for one on its own', () => {
+    const p = show({ spec: full })
+    fireEvent.click(item('Internet forward'))
+    expect(screen.getByText(/or click the grid for one on its own/)).toBeInTheDocument()
+    fireEvent.click(node('Port')) // http, on the load balancer: on it
+    expect(p.onAdd).toHaveBeenLastCalledWith('forward', expect.objectContaining({ id: 'port:http' }))
+    fireEvent.click(item('Internet forward'))
+    fireEvent.click(document.querySelector('.fgrid')!)
+    expect(p.onAdd).toHaveBeenLastCalledWith('forward', null)
+    // dropped on the grid: on its own too
+    fireEvent.dragStart(item('Internet forward'), { dataTransfer: dt() })
+    fireEvent.drop(document.querySelector('.fgrid')!, { dataTransfer: dt() })
+    expect(p.onAdd).toHaveBeenLastCalledWith('forward', null)
+  })
+
+  it('no app yet: a forward or a record can still go on the grid, and is drawn with where it leads', () => {
+    const sp = mkSpec({ memory: '' })
+    render(<Canvas tree={null} spec={sp} ctx={{ placed: false, canForward: true, canDNS: true }} issues={new Map()} locked={false} presets={presets}
+      onAdd={vi.fn()} onEdit={vi.fn()} onPreset={vi.fn()}
+      loose={[{ node: { id: 'loose:a', kind: 'dns', title: 'nas.example.com', lines: ['192.0.2.50'], children: [] }, dest: { title: '192.0.2.50', line: 'outside the cluster' } }]} />)
+    expect(item('Internet forward')).toBeEnabled()
+    expect(item('DNS record')).toBeEnabled()
+    expect(item('Website')).toBeDisabled()
+    expect(document.querySelector('.fempty')).toBeNull()
+    expect(node('DNS record')).toHaveTextContent('nas.example.com')
+    expect(document.querySelector('.fdest')).toHaveTextContent('192.0.2.50outside the cluster')
+    expect([...document.querySelectorAll('.fcol-head')].map(h => h.textContent)).toEqual(['From', 'DNS', 'To'])
   })
 
   it('without router forwards, the palette says so', () => {

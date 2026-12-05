@@ -54,6 +54,17 @@ env: {}
 secretEnv: []
 #   - myapp/config
 
+# Restart the app when something it reads changes: a secretEnv key changed in
+# the secret store, its database credentials, its OIDC client. Without it,
+# pods keep the old values until something else restarts them. Needs the
+# reloader component (components/reloader); harmless without it.
+reload: false
+
+# Annotations on the Deployment, as is: for instance Reloader's own, to watch
+# only some Secrets (secret.reloader.stakater.com/reload: "<name>-env-0").
+# They win over the one `reload` sets. (`annotations` is the Application's.)
+deploymentAnnotations: {}
+
 # HTTP health checks on `port`. Empty path: no probes.
 health:
   path: ""               # e.g. /healthz

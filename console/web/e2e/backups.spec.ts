@@ -6,10 +6,10 @@ test('the graph draws the bucket, and the links out to it through the controller
   await expect(st).toContainText('BACKUPS · CLOUDFLARE R2')
   await expect(st).toContainText('Longhorn · 2 volumes')
   await expect(st).toContainText('CloudNativePG · 1 database')
-  await expect(page.locator('.bk-link.up:not(.prov-link)')).toHaveCount(3)
+  await expect(page.locator('.bk-link.up:not(.prov-link):not(.kine-link)')).toHaveCount(3)
   await st.locator('.backup-box').hover()
   await expect(page.locator('.tooltip')).toContainText('Postgres reader-postgres')
-  await expect(page.locator('.bk-link.active')).toHaveCount(await page.locator('.bk-link:not(.prov-link)').count())
+  await expect(page.locator('.bk-link.active')).toHaveCount(await page.locator('.bk-link:not(.prov-link):not(.kine-link)').count())
 })
 
 test('the bucket lists every backup; Configure takes an app’s to the forge, and a change is a pull request', async ({ page }) => {

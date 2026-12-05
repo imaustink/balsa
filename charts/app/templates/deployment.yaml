@@ -8,6 +8,14 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "app.labels" . | nindent 4 }}
+  {{- $annotations := deepCopy (.Values.deploymentAnnotations | default dict) }}
+  {{- if .Values.reload }}
+  {{- $annotations = merge $annotations (dict "reloader.stakater.com/auto" "true") }}
+  {{- end }}
+  {{- with $annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   replicas: {{ .Values.replicas }}
   strategy:

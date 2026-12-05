@@ -102,6 +102,11 @@ export interface NetDevice {
 }
 export interface NetFirmware { version: string; status?: 'True' | 'False' | string; reason?: string; message?: string }
 export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number }
+// Mirrors console/datastore.go: the Patroni cluster k3s keeps its state in
+// (kine). role: Patroni's (leader, replica, sync_standby, ...); role and
+// state are missing when unknown. lag: WAL bytes behind the primary.
+export interface DatastoreMember { name: string; address: string; role?: string; state?: string; lag?: number; timeline?: number }
+export interface Datastore { name?: string; members: DatastoreMember[]; error?: string }
 export interface SiteCheck { host: string; url: string; up: boolean; code?: number; ms: number; error?: string; checked: string }
 // Mirrors console/records.go: a public DNS record external-dns keeps (a
 // DNSEndpoint in git). endpoint: the DNSEndpoint, namespace/name.
@@ -122,6 +127,7 @@ export interface Snapshot {
   sites?: SiteCheck[] // undefined: the checks are off
   records?: DNSRecord[] // undefined: none, or no external-dns
   network?: LAN
+  datastore?: Datastore // undefined: unknown
 }
 export interface ProviderLink {
   namespace: string; controller: string; pods?: string[]

@@ -229,7 +229,7 @@
    "sync": "Synced",
    "health": "Healthy",
    "revision": "609395b8c1e2",
-   "resources": 23
+   "resources": 24
   },
   {
    "name": "blocky",
@@ -473,6 +473,17 @@
    "revision": "95f937a54f21",
    "operation": "Succeeded",
    "resources": 3
+  },
+  {
+   "name": "reloader",
+   "kind": "platform",
+   "component": "reloader",
+   "namespace": "reloader",
+   "sync": "Synced",
+   "health": "Healthy",
+   "revision": "609395b8c1e2",
+   "operation": "Succeeded",
+   "resources": 31
   },
   {
    "name": "tenants",
@@ -3576,6 +3587,34 @@
   },
   "wired": 6,
   "wireless": 6
+ },
+ "datastore": {
+  "name": "k3s-datastore",
+  "members": [
+   {
+    "name": "db-a",
+    "address": "192.0.2.31",
+    "role": "leader",
+    "state": "running",
+    "timeline": 4
+   },
+   {
+    "name": "db-b",
+    "address": "192.0.2.32",
+    "role": "sync_standby",
+    "state": "streaming",
+    "lag": 0,
+    "timeline": 4
+   },
+   {
+    "name": "db-c",
+    "address": "192.0.2.33",
+    "role": "replica",
+    "state": "streaming",
+    "lag": 16384,
+    "timeline": 4
+   }
+  ]
  },
  "sites": [
   {

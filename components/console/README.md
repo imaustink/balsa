@@ -211,6 +211,7 @@ By default it opens pull requests on the tenants component's first repo
 | `BALSA_NETWORK_DEVICES_PATH` | `components.console.network.devicesPath` | a folder in the config repo holding those device objects, for firmware updates by pull request (see [firmware updates through git](#firmware-updates-through-git)) |
 | `BALSA_POWER` | `components.console.power`, as JSON | how nodes are powered, when the network can't tell (see [power](#power)) |
 | `BALSA_SELF_IMAGE` | the console's image, with `power` actions | the image a Wake-on-LAN Job runs. Empty: no Wake-on-LAN |
+| `BALSA_DATASTORE` | `postgres/postgres-gateway`, with the k3s-patroni component | the ConfigMap, `namespace/name`, of the k3s-patroni gateway, whose HAProxy config lists the datastore's hosts (see [the datastore](#the-datastore)) |
 | `BALSA_SITE_CHECKS`, `BALSA_SITE_CHECK_INTERVAL` | `on`, `60s` | fetch each site (`off` not to), and how often (see [site checks](#site-checks)) |
 
 ## The forge
@@ -515,6 +516,26 @@ For anything else, annotate the controller's pods (its pod template):
 `.../provider-service: Tunnel` and `.../provider-what: the public hostnames`.
 A link is healthy while the controller's pods are ready and what it reads
 from says so.
+
+### The datastore
+
+With the k3s-patroni component, k3s keeps the cluster in PostgreSQL on hosts
+outside it (through kine), and the grid draws that database first in the
+row outside the cluster: **K3S DATASTORE**, a cylinder per host, the
+primary taller, with a link from each k3s server (control-plane node) to
+the primary. Each host's line says its role (primary, replica, sync
+replica) and anything wrong: stopped, not answering, or how far it's behind
+the primary. Hover it for every host's address, state and lag. Blue is
+fine; amber, a replica down or starting; red, no primary (a failover under
+way) or no host answering.
+
+The console reads the hosts from the gateway's ConfigMap (`postgres-gateway`
+in `postgres`: one Role, `get` on that object only) and asks each host's
+Patroni REST API for `GET /cluster`, the same port HAProxy checks (8008).
+That's a read-only call Patroni answers without a password; it needs the
+console's pods to reach the hosts on that port, as the gateway's do. Turn it
+off with `components.console.datastore: false`, or point it at another
+ConfigMap with `BALSA_DATASTORE` (`env`).
 
 ## Nodes
 

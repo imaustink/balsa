@@ -1,5 +1,76 @@
 # Changelog
 
+## v0.28.0
+
+- **console: the forge draws an app the way traffic reaches it.** Left to
+  right: who connects (Internet, LAN, or other apps in the cluster), the
+  router forward, the website or load balancer, the sign-in or port, and the
+  app; then what the app uses (database, volumes, secrets, settings) and the
+  backups. Columns are labelled, and arrows show which way traffic goes.
+  Before, everything hung off the app as a tree, so a load balancer's port
+  forward came after the load balancer instead of before it. Adding and
+  removing components works as before.
+- **console: a load balancer is set up in one place.** Its dialog lists
+  every port with a switch for "on the load balancer". You can add, rename
+  or remove a port there, and an Internet switch with a WAN port adds the
+  router forward. Each port shows its route, e.g.
+  `internet :2456 → router → 192.0.2.201:25565 → app :25565`. A port's own
+  dialog has the same Internet switch, and without a load balancer it says
+  that only the cluster reaches the port. Once you change which ports are on
+  the load balancer, the app file lists them in `loadBalancer.ports`, instead
+  of leaving it empty to mean every extra port.
+- **console: an Internet forward or a DNS record on its own.** Drop one on
+  the grid, with or without an app, to forward a router port to any address
+  (a NAS, a camera, another app's load balancer) or to add a record to
+  Blocky. Each is drawn from where traffic comes from to where it goes. It's
+  staged in the same pull request as the app: a forward file in the
+  router's forwards folder, and an edit to Blocky's values file (the same
+  one the DNS page edits). A record that replaces one Blocky already has
+  says so. Each needs the console to be able to write that kind of file;
+  the palette says why when it can't.
+- **console: firewall rules in the forge.** On the left, the LAN is now one
+  box per zone that can reach the load balancer or a LAN website, each with
+  the policy that lets it in (or "same zone", or UniFi's default). The
+  console works this out from the router's live policies, the same way the
+  Firewall page's check does. Drop a **Firewall rule** on the load balancer
+  or website to let in a zone that can't reach it yet: it starts as an allow
+  from the first such zone to its address and ports. The dialog says what
+  the rule changes, e.g. "now blocked (UniFi's default); with this rule
+  allowed". A rule can also go on the grid by itself, to allow, block or
+  reject any zone-to-zone traffic; a block is drawn in red. Each rule is a
+  `firewall-<id>.yaml` policy next to the forwards, staged in the same pull
+  request. Port forwards still need no rule: UniFi opens its own way for
+  them.
+- **App files: `reload` and `deploymentAnnotations`** (both off by default;
+  a file without them renders as before). `reload: true` puts
+  `reloader.stakater.com/auto` on the app's Deployment, so with the
+  `reloader` component on, the app restarts when a `secretEnv` key, its
+  database credentials or its OIDC client change.
+  `deploymentAnnotations` puts any annotation on the Deployment as is, e.g.
+  Reloader's `secret.reloader.stakater.com/reload` to watch only one Secret.
+  `reload` must be `true` or `false`.
+- **console: a Reloader component in the forge.** Drop it on an app to set
+  `reload: true`. Its dialog lists what the app would restart for. A warning
+  shows when the cluster doesn't run the reloader component, or when the app
+  reads no secret yet.
+- console: the forge's dialogs no longer start with a blank band above
+  their title.
+- console: the forge's "+" menu no longer squeezes its rows until their text
+  overlaps, and it stays on screen next to the "+".
+- **console: the grid draws the k3s datastore.** With the k3s-patroni
+  component, the PostgreSQL cluster k3s keeps the cluster in (through kine)
+  stands first in the row outside the cluster: a cylinder per host, the
+  primary taller, and a link from each k3s server to it. Each host says its
+  role and anything wrong (stopped, not answering, how far a replica is
+  behind); hover it for addresses and lag. Red when there's no primary or no
+  host answers. The console reads the hosts from the gateway's
+  `postgres-gateway` ConfigMap (a new Role: `get` on that object only, in
+  the gateway's namespace) and asks each host's Patroni REST API for
+  `GET /cluster` on port 8008, which the console's pods must be able to
+  reach, as the gateway's do. Off with `components.console.datastore:
+  false`. Nothing changes without k3s-patroni.
+- Console image 0.9.0.
+
 ## v0.27.0
 
 Lessons from a datastore primary on a failing SD card, which ran for ten

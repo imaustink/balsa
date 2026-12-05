@@ -68,3 +68,7 @@ spec:
   through `envFrom`, which a running pod doesn't pick up.
 - To roll the gateway pods after a config change (new members), change
   `podAnnotations`.
+- With the console component, the grid draws this cluster: each host, the
+  primary, and how far each replica is behind. The console reads the hosts
+  from the gateway's ConfigMap and asks Patroni's REST API (`GET /cluster`)
+  for their roles (see the console's README, *The datastore*).

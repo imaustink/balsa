@@ -9,6 +9,8 @@ import { uplinks, jobState } from '../lib/backups'
 import { BackupLink, BackupStation, BackupTip, type StationPlace } from './BackupStation'
 import { ProviderStation, ProviderTip, type ProviderPlace } from './ProviderStation'
 import { linkOK, providerHue } from '../lib/providers'
+import { isPrimary, serverNodes, storeHue, storeState } from '../lib/datastore'
+import { DatastoreStation, DatastoreTip, memberTop, type DatastorePlace } from './DatastoreStation'
 import { usePanZoom, type Bounds } from './usePanZoom'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 
@@ -525,7 +527,7 @@ function Cage({ x, y, w, z0, z1, hue, hot }: { x: number; y: number; w: number; 
 
 export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders, onSelectNode, pickedNode }: Props) {
   const [hover, setHover] = useState<{
-    pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace
+    pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; datastore?: boolean
     site?: Site; svc?: SvcPlace; record?: Rec; unit?: string; units?: string[]; x: number; y: number
   } | null>(null)
   const L = useMemo(() => layout(snap, units), [snap, units])
@@ -594,18 +596,26 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const ups = useMemo(() => uplinks(snap.backups, now), [snap.backups, now])
   const btargets = snap.backups?.targets ?? []
   const provs = snap.providers ?? []
-  const outside = provs.length + btargets.length
+  // The datastore k3s keeps the cluster in (kine), first: nearest the ring.
+  const store = snap.datastore?.members.length ? snap.datastore : undefined
+  const outside = provs.length + btargets.length + (store ? 1 : 0)
   const slot = (i: number) => {
     // Out past the network's edge (it runs through the router).
     const x = (routerD + 1.2) * Math.cos(BUCKETS) - 1.2, y = (routerD + 1.2) * Math.sin(BUCKETS) - 1.2 + (i - (outside - 1) / 2) * 6
     return { x, y, w: 2.4 }
   }
+  const off0 = store ? 1 : 0
+  const dstation: DatastorePlace | undefined = store && (() => {
+    const s = slot(0)
+    const w = Math.max(s.w, store.members.length * 0.85)
+    return { d: store, x: s.x + s.w - w, y: s.y, w, top: [s.x + s.w / 2, s.y + 1.2, 1.8] }
+  })()
   const pstations: ProviderPlace[] = provs.map((p, i) => {
-    const s = slot(i)
+    const s = slot(off0 + i)
     return { p, ...s, top: [s.x + 1.2, s.y + 1.2, CLOUD_Z - 0.85] }
   })
   const stations: StationPlace[] = btargets.map((t, i) => {
-    const s = slot(provs.length + i)
+    const s = slot(off0 + provs.length + i)
     return { t, ...s, top: [s.x + 1.2, s.y + 1.2, CLOUD_Z - 0.85] }
   })
 
@@ -656,6 +666,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     const corners = all.flatMap(n => [P(n.x, n.y + n.w, 0), P(n.x + n.w, n.y, 0), P(n.x + n.w, n.y + n.w, 0), P(n.x, n.y, 3)])
     corners.push(P(router.x, router.y, 6.5), P(router.x - 3, router.y + 3, 0), P(router.x + 3, router.y, 0))
     if (staged.length) corners.push(P(holo.x, holo.y, 4), P(holo.x + holo.w, holo.y, 3), P(holo.x + holo.w, holo.y + holo.d, 0))
+    if (dstation) corners.push(P(dstation.x, dstation.y, 3), P(dstation.x - 4, dstation.y + 2.4 + 3, 0), P(dstation.x + dstation.w, dstation.y + 2.4, 0))
     for (const s of [...stations, ...pstations]) corners.push(P(s.x, s.y, 3), P(s.x - 4, s.y + s.w + 3, 0), P(s.x + s.w, s.y + s.w, 0))
     // Public DNS: each column's foot, its chips, and the sign left of them.
     for (const { c, x, y } of dns?.cols ?? []) {
@@ -944,6 +955,21 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     return out
   }, [ups, L, outside, stations.map(s => s.t.id + s.x + s.y).join(), pstations.map(s => s.p.id + s.x + s.y).join(), snap.providers, active, hover?.backup, hover?.provider, chain, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // kine: each k3s server to the datastore's primary (or the whole pad,
+  // when there's none).
+  const kineLinks = useMemo(() => {
+    if (!dstation) return null
+    const pi = dstation.d.members.findIndex(isPrimary)
+    const to = pi >= 0 ? memberTop(dstation, pi, true) : dstation.top
+    const state = storeState(dstation.d)
+    const servers = new Set(serverNodes(snap.nodes ?? []).map(n => n.name))
+    return L.placed.filter(n => servers.has(n.node.name)).map(n => (
+      <BackupLink key={'kine' + n.node.name} from={[n.cx, n.cy, SLAB_H]} to={to}
+        state={state === 'ok' ? 'ok' : state === 'degraded' ? 'late' : 'failing'} hue={storeHue(state)}
+        active={!!hover?.datastore} lift={2} className="kine-link" />
+    ))
+  }, [L, dstation?.x, dstation?.y, dstation?.w, store, snap.nodes, hover?.datastore]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const fwd = forwardTargets(snap.router, snap.nodes ?? [], ingressLBs, otherLBs)
   for (const t of fwd) {
     const n = t.kind === 'node' && L.placed.find(n => 'node:' + n.node.name === t.key)
@@ -1033,6 +1059,12 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           <RouterView router={snap.router} at={router} top={routerTop} targets={fwd} rps={wanRps} lit={!!chain?.internet}
             onHover={e => tip(e, { router: true })} onLeave={() => setHover(null)}
             onClick={() => { if (!pz.wasDrag()) onSelectRouter?.() }} />
+
+          {/* the datastore k3s keeps the cluster in, out to the left */}
+          {dstation && (
+            <DatastoreStation st={dstation} lit={!!hover?.datastore}
+              onHover={e => tip(e, { datastore: true })} onLeave={() => setHover(null)} />
+          )}
 
           {/* what the controllers talk to, out to the left */}
           {pstations.map(st => (
@@ -1202,6 +1234,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           {/* beams fan out from the gates and sites, under the front of the ring */}
           <g className="beams">{beams}</g>
           <g className="backup-links">{backupLinks}</g>
+          <g className="kine-links">{kineLinks}</g>
 
           {front.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} />)}
           {L.pending && <NodeView n={L.pending} pending {...nodeProps} />}
@@ -1215,7 +1248,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.site || hover.svc || hover.record) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.datastore || hover.site || hover.svc || hover.record) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
           {hover.svc && <SvcTip v={hover.svc} />}
           {hover.record && <RecordTip x={hover.record} recs={recs} site={siteByHost.get(hover.record.r.name)} />}
@@ -1224,6 +1257,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && sameGate(gateFor(u), hover.gate)).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
           {hover.provider && <ProviderTip p={hover.provider.p} />}
+          {hover.datastore && store && <DatastoreTip d={store} servers={serverNodes(snap.nodes ?? []).length} />}
           {hover.backup && <BackupTip t={hover.backup.t} links={ups.filter(u => u.target === hover.backup!.t.id)} now={now} />}
           {hover.router && !snap.router && (
             <>
