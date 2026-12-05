@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Container, Forward, Node, Pod, Router, Service, SiteCheck, Snapshot, Volume } from '../lib/api'
 import { chainDown, chainUp, classifyRecords, goesLabel, networkLabel, nodeNetwork, subnetParts, type Rec } from '../lib/records'
+import { networkOf } from '../lib/firewall'
 import { columnH, columnOffsets, recordColumns, RecordColumnView, type RecColumn } from './PublicDNS'
 import { ago, fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
 import { siteChecks, siteLine, siteTone } from '../lib/network'
@@ -262,7 +263,9 @@ const podTop = (pp: PodPlace): [number, number, number] => [pp.x + pp.w / 2, pp.
  *  router stands at its back corner; the K diagonals of cells nearest it
  *  are the yard, where the sites and Services stand; nodes fill the rest,
  *  back to front, left to right, so the plate is used to its edges. */
-function layout(snap: Snapshot, units: Unit[], K = 0) {
+// `extra`: cells to keep for other machines on the network (the k3s
+// datastore), after the nodes'.
+function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   const volumes = new Map((snap.volumes ?? []).map(v => [v.namespace + '/' + v.name, v]))
   const unitOf = new Map<string, Unit>()
   const unitIdx = new Map<string, number>()
@@ -291,7 +294,7 @@ function layout(snap: Snapshot, units: Unit[], K = 0) {
     }).sort((a, b) => a.order - b.order)
   }
 
-  const total = nodes.length + (unscheduled.length ? 1 : 0)
+  const total = nodes.length + (unscheduled.length ? 1 : 0) + extra
   // The cells past the yard's K diagonals, on a plan NC cells along x and NR
   // along y: the smallest plan that holds every node, then the squarest.
   const free = (nc: number, nr: number) => { let k = 0; for (let c = 0; c < nc; c++) for (let r = 0; r < nr; r++) if (c + r >= K) k++; return k }
@@ -325,9 +328,11 @@ function layout(snap: Snapshot, units: Unit[], K = 0) {
     const p = at(nodes.length, s + PAD * 2)
     pending = { node: { name: 'unscheduled' } as Node, w: s + PAD * 2, ...p, pods: place(unscheduled, p.x, p.y, s) }
   }
+  const first = nodes.length + (unscheduled.length ? 1 : 0)
+  const extras = Array.from({ length: extra }, (_, i) => ({ ...at(first + i, w), w }))
   // The plate: the cells, and a margin all round.
   const plate = { x0: -PLATE_M, y0: -PLATE_M, x1: NC * pitch - NODE_GAP + PLATE_M, y1: NR * pitch - NODE_GAP + PLATE_M }
-  return { placed, pending, w, plate, K }
+  return { placed, pending, extras, w, plate, K }
 }
 
 const statusClass = (p: Pod) => `pod s-${p.status}`
@@ -531,11 +536,19 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   } | null>(null)
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
 
+  // The network the nodes are on: its name on the plate's front edge.
+  const net = useMemo(() => nodeNetwork(snap), [snap.router?.firewall, snap.nodes]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The k3s datastore: on the plate, in a cell of its own, when every host
+  // of it is on the nodes' network; else outside it, along its left wall.
+  const store = snap.datastore?.members.length ? snap.datastore : undefined
+  const fw = snap.router?.firewall
+  const storeInside = !!store && !!net && !!fw && store.members.every(m => networkOf(fw, m.address)?.id === net.net.id)
+
   // Every host the Ingresses route: a site, in rows across the yard from the
   // plan's back corner; and the Services they send to, in rows below them.
   // The yard is as many diagonals of cells as they need.
   const yard = useMemo(() => { for (let K = 0; ; K++) {
-    const L = layout(snap, units, K)
+    const L = layout(snap, units, K, storeInside ? 1 : 0)
     const byHost = new Map<string, Omit<Site, 'x' | 'y'>>()
     const svcMap = new Map<string, Omit<SvcPlace, 'x' | 'y'>>()
     const flows = new Map((snap.traffic?.services ?? []).map(f => [f.namespace + '/' + f.service, f.rps]))
@@ -595,7 +608,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       sites: sl.map(({ item, x, y }) => ({ ...item, x, y })),
       svcs: vl.map(({ item, x, y }): SvcPlace => ({ ...item, x, y })),
     }
-  } }, [snap, units]) // eslint-disable-line react-hooks/exhaustive-deps
+  } }, [snap, units, storeInside]) // eslint-disable-line react-hooks/exhaustive-deps
   const L = yard.L
   const podByKey = useMemo(() => {
     const m = new Map<string, PodPlace>()
@@ -660,12 +673,16 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const ups = useMemo(() => uplinks(snap.backups, now), [snap.backups, now])
   const btargets = snap.backups?.targets ?? []
   const provs = snap.providers ?? []
-  const store = snap.datastore?.members.length ? snap.datastore : undefined
-  const outside = provs.length + btargets.length + (store ? 1 : 0)
+  const outside = provs.length + btargets.length + (store && !storeInside ? 1 : 0)
   const leftGates = gates.filter(g => g.side === 'l').length
   const slot = (i: number) => ({ x: corner[0] - 6.5, y: corner[1] + GATE_FROM + Math.max(0, leftGates - 1) * GATE_GAP + 3 + i * 6, w: 2.4 })
-  const off0 = store ? 1 : 0
+  const off0 = store && !storeInside ? 1 : 0
   const dstation: DatastorePlace | undefined = store && (() => {
+    if (storeInside && L.extras[0]) {
+      // Its pad fills its cell, as a node's slab does.
+      const c = L.extras[0], w = c.w - 0.6, x = c.x + 0.3, y = c.y + 0.3
+      return { d: store, x, y, w, depth: w, inside: true, top: [x + w / 2, y + w / 2, 1.8] }
+    }
     const s = slot(0)
     const w = Math.max(s.w, store.members.length * 0.85)
     return { d: store, x: s.x + s.w - w, y: s.y, w, top: [s.x + s.w / 2, s.y + 1.2, 1.8] }
@@ -709,9 +726,6 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     })
     return { cols: placed, onGates, recs }
   }, [recs, gates, routerTop[0], routerTop[1], snap.cluster.domain]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The network the nodes are on: its name on the plate's front edge.
-  const net = useMemo(() => nodeNetwork(snap), [snap.router?.firewall, snap.nodes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bounds: Bounds = useMemo(() => {
     const all = [...L.placed, ...(L.pending ? [L.pending] : [])]
@@ -946,7 +960,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const kineLinks = useMemo(() => {
     if (!dstation) return null
     const pi = dstation.d.members.findIndex(isPrimary)
-    const to = pi >= 0 ? memberTop(dstation, pi, true) : dstation.top
+    const to = pi >= 0 ? memberTop(dstation, pi) : dstation.top
     const state = storeState(dstation.d)
     const servers = new Set(serverNodes(snap.nodes ?? []).map(n => n.name))
     return L.placed.filter(n => servers.has(n.node.name)).map(n => (
@@ -1045,7 +1059,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
             onClick={() => { if (!pz.wasDrag()) onSelectRouter?.() }} />
 
           {/* the datastore k3s keeps the cluster in, out to the left */}
-          {dstation && (
+          {dstation && !dstation.inside && (
             <DatastoreStation st={dstation} lit={!!hover?.datastore}
               onHover={e => tip(e, { datastore: true })} onLeave={() => setHover(null)} />
           )}
@@ -1215,7 +1229,13 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
             })}
           </g>
 
-          {front.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} />)}
+          {/* the nodes, back to front; the datastore among them when it's on the plate */}
+          {[...front.map(n => ({ d: n.x + n.y, el: <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} /> })),
+            ...(dstation?.inside ? [{ d: dstation.x + dstation.y, el: (
+              <DatastoreStation key="datastore" st={dstation} lit={!!hover?.datastore}
+                onHover={e => tip(e, { datastore: true })} onLeave={() => setHover(null)} />
+            ) }] : []),
+          ].sort((a, b) => a.d - b.d).map(x => x.el)}
           {L.pending && <NodeView n={L.pending} pending {...nodeProps} />}
 
         </g>
