@@ -9,7 +9,10 @@ that stays GitOps. Optional (`enabled: false` by default).
   router on its back corner, its name, VLAN and zone along its front edge
   (when the router's firewall is in the cluster; see
   [the firewall](#the-firewall)). Nodes stand on it in a grid, one to a
-  cell; every pod is a tower, colored by app. A tower's height is its
+  cell, each a 2U server: its name and hardware, drive bays, a power light
+  (amber when cordoned, red when not ready) and its update light on the
+  front, its OS and CPU and memory meters on its side. Every pod on top
+  of a node is a tower, colored by app. A tower's height is its
   memory, banded by container; a dashed cage above it reaches its memory
   limit, and a strip on its side fills up to its CPU limit (or requests).
   Per-node agents (DaemonSets) are low gray tiles, so a drained node reads

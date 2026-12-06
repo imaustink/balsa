@@ -15,7 +15,13 @@ import { DatastoreStation, DatastoreTip, memberTop, type DatastorePlace } from '
 import { usePanZoom, type Bounds } from './usePanZoom'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 
-const SLAB_H = 0.55
+// A node is a 2U server: tall enough for its name and spec on the front and
+// its load on its side.
+const SLAB_H = 1.35
+const FACE_H = SLAB_H * 30 // face units (screen px)
+const EAR = 5 // rack ears
+const BAY_W = 9, BAY_H = 7, BAYS_W = BAY_W * 2 + 2
+const NAME_MIN = 0.72 // a name shrinks this far on the front, then goes on the floor
 const PAD = 0.45
 const CUBE = 0.64
 const H_MAX = 2.3
@@ -362,11 +368,17 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter, ne
   const cpu = node.cpu?.capacity && node.cpu.used >= 0 ? node.cpu.used / node.cpu.capacity : -1
   const mem = node.memory?.capacity && node.memory.used >= 0 ? node.memory.used / node.memory.capacity : -1
   const up = pending ? null : nodeUpdate(node, newest)
-  // Long names (ferry-mac-…, k3s-worker-…) shrink to fit the face, short
-  // of the update light at its end.
-  const faceLen = (n.w - 0.5 - (up ? 0.45 : 0)) * 30 // face-matrix text units are screen px
+  // The front panel, in face units (screen px): its name and spec on the
+  // left, drive bays and lights at the right. Long names (ferry-mac-…,
+  // k3s-worker-…) shrink to fit short of the bays.
+  const W = n.w * 30
+  const bays = W - EAR - 4 - BAYS_W
+  const textX = EAR + 8
+  const faceLen = (pending ? W - 8 : bays) - textX - 6
   const label = node.name.toUpperCase()
-  const meta = pending ? '' : `${up?.os ? up.os + ' · ' : ''}${node.arch} · ${fmtCPU(node.cpu.capacity)} · ${fmtBytes(node.memory.capacity)}${!node.ready ? ' · NOT READY' : node.unschedulable ? ' · CORDONED' : ''}`
+  // The hardware on its front, short: the face is narrow. Its OS on its side.
+  const cores = (node.cpu?.capacity ?? -1) >= 0 ? `${+(node.cpu.capacity / 1000).toFixed(1)} CPU` : '—'
+  const spec = pending ? '' : `${node.arch} · ${cores} · ${fmtBytes(node.memory.capacity)}${!node.ready ? ' · NOT READY' : ''}`
   // A cordoned node: amber, with a sign saying how far its drain has got
   // (per-node agents stay; a drain skips them).
   const cordoned = !pending && node.unschedulable
@@ -374,7 +386,6 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter, ne
   const agents = n.pods.length - toMove
 
   const hue = pending || cordoned ? 40 : !node.ready ? 350 : 190
-  const barLen = n.w - 0.5
   // An update worth a sign above the node (a cordon's sign comes first).
   const sign = up && !cordoned && node.ready ? { applying: 'UPDATING', reboot: 'REBOOT PENDING', pending: 'UPDATE QUEUED' }[up.tone as string] : undefined
   return (
@@ -388,40 +399,68 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter, ne
         <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
           active={picked || (!!active && n.pods.some(p => active.has(p.unit.id)))} />
       </g>
-      {up && (() => {
-        // The update light, at the front end of the left face.
-        const [lx, ly] = P(n.x + n.w - 0.32, n.y + n.w, SLAB_H * 0.5)
-        return (
-          <g className={`update-led t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties}>
-            <title>{`${node.name}: ${up.label}\n${up.os} · kernel ${node.kernel} · ${node.kubelet}${up.detail.length ? '\n' + up.detail.join('\n') : ''}`}</title>
-            <circle cx={lx} cy={ly} r={7} className="led-halo" />
-            <circle cx={lx} cy={ly} r={3.4} className="led-core" />
-            {up.tone === 'applying' && <circle cx={lx} cy={ly} r={6} className="led-spin" />}
+      {/* The front: a server's, with rack ears, a bezel, drive bays and its
+          power and update lights; not for the unscheduled tile. */}
+      <g className="chassis-front" transform={faceMatrix('left', n.x, n.y + n.w, SLAB_H)} style={{ '--hue': hue } as React.CSSProperties}>
+        {!pending && <>
+          <rect className="chassis-ear" x={0} y={0} width={EAR} height={FACE_H} />
+          <rect className="chassis-ear" x={W - EAR} y={0} width={EAR} height={FACE_H} />
+          {[EAR / 2, W - EAR / 2].flatMap(x => [6, FACE_H - 6].map(y => <circle key={`${x},${y}`} className="chassis-screw" cx={x} cy={y} r={1} />))}
+          <rect className="chassis-bezel" x={EAR + 2} y={3} width={W - EAR * 2 - 4} height={FACE_H - 6} rx={1.5} />
+          {Array.from({ length: 4 }, (_, i) => {
+            const bx = bays + (i % 2) * (BAY_W + 2), by = 7 + Math.floor(i / 2) * (BAY_H + 2)
+            return (
+              <g key={i} className="chassis-bay">
+                <rect x={bx} y={by} width={BAY_W} height={BAY_H} rx={0.8} />
+                <rect className={`bay-led${node.ready ? ' on' : ''}`} x={bx + BAY_W - 2.6} y={by + 1.4} width={1.4} height={1.4} />
+              </g>
+            )
+          })}
+          <circle className={`power-led ${!node.ready ? 'down' : cordoned ? 'held' : 'on'}`} cx={bays + 3} cy={FACE_H - 8} r={1.8}>
+            <title>{!node.ready ? 'not ready' : cordoned ? 'cordoned' : 'ready'}</title>
+          </circle>
+          {up && (
+            <g className={`update-led t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties}>
+              <title>{`${node.name}: ${up.label}\n${up.os} · kernel ${node.kernel} · ${node.kubelet}${up.detail.length ? '\n' + up.detail.join('\n') : ''}`}</title>
+              <circle cx={bays + 12} cy={FACE_H - 8} r={4.6} className="led-halo" />
+              <circle cx={bays + 12} cy={FACE_H - 8} r={2.2} className="led-core" />
+              {up.tone === 'applying' && <circle cx={bays + 12} cy={FACE_H - 8} r={4} className="led-spin" />}
+            </g>
+          )}
+        </>}
+        {label.length * 11.2 * NAME_MIN <= faceLen && (
+          <g transform={`translate(${textX}, ${pending ? FACE_H / 2 + 5 : 16})`}>
+            <FitText className="node-name" text={label} width={faceLen} title={node.name} min={NAME_MIN} />
           </g>
-        )
-      })()}
-      {label.length * 11.2 <= faceLen ? (
-        <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.42)}>
-          <FitText className="node-name" text={label} width={faceLen} title={node.name} />
-        </g>
-      ) : (
+        )}
+        {!pending && (
+          <g transform={`translate(${textX}, 30)`}>
+            <FitText className="node-meta" text={spec} width={faceLen} min={0.6} />
+          </g>
+        )}
+      </g>
+      {label.length * 11.2 * NAME_MIN > faceLen && (
         <g transform={faceMatrix('top', n.x + 0.1, n.y + n.w + 0.8, 0)}>
           <FitText className="node-name" text={label} width={(n.w + 2) * 30} title={node.name} min={0.5} />
         </g>
       )}
+      {/* Its load, on its side. */}
       {!pending && (
-        <g transform={faceMatrix('left', n.x + 0.25, n.y + n.w, SLAB_H * 0.08)}>
-          <FitText className="node-meta" text={meta} width={faceLen - 4} min={0.5} />
+        <g className="chassis-side" transform={faceMatrix('right', n.x + n.w, n.y + n.w, SLAB_H)}>
+          {up?.os && <g transform="translate(8, 12)"><FitText className="node-meta" text={up.os} width={W - 16} min={0.6} /></g>}
+          {([['CPU', cpu], ['MEM', mem]] as const).map(([name, val], i) => {
+            const y = (up?.os ? 24 : 17) + i * 12, bx = 32, bw = W - bx - 34
+            return (
+              <g key={name}>
+                <text x={8} y={y} className="node-bar-label">{name}</text>
+                <rect x={bx} y={y - 6} width={bw} height={5} rx={1} className="loadbar-track" />
+                {val >= 0 && <rect x={bx} y={y - 6} width={bw * Math.min(1, val)} height={5} rx={1} fill={`hsl(${val > 0.85 ? 350 : val > 0.65 ? 40 : 170} 100% 60%)`} className="loadbar" />}
+                <text x={W - 8} y={y} className="node-bar-label" style={{ textAnchor: 'end' }}>{val >= 0 ? `${Math.round(val * 100)}%` : '—'}</text>
+              </g>
+            )
+          })}
         </g>
       )}
-      {/* load bars on the right face */}
-      {!pending && ([['CPU', cpu, 0.36], ['MEM', mem, 0.13]] as const).map(([name, val, z]) => (
-        <g key={name} transform={faceMatrix('right', n.x + n.w, n.y + n.w - 0.25, z)}>
-          <rect x={0} y={-5} width={barLen * 30 * 0.866} height={4} fill="hsl(190 60% 20% / .6)" />
-          {val >= 0 && <rect x={0} y={-5} width={barLen * 30 * 0.866 * Math.min(1, val)} height={4} fill={`hsl(${val > 0.85 ? 350 : val > 0.65 ? 40 : 170} 100% 60%)`} className="loadbar" />}
-          <text x={barLen * 30 * 0.866 + 4} y={-1} className="node-bar-label">{name} {val >= 0 ? `${Math.round(val * 100)}%` : '—'}</text>
-        </g>
-      ))}
       {n.pods.map(pp => <PodView key={pp.key} pp={pp} dim={dimmed(pp.unit)} lit={!!active?.has(pp.unit.id)} />)}
       {cordoned && (
         <g className="cordon-sign">

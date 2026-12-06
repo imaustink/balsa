@@ -305,7 +305,7 @@ describe('ClusterScene', () => {
     expect(text()).toContain('internet · traefik-wan')
     expect(text()).toContain('STAGED · 1 PR')
     expect(text()).toContain('+ uptime')
-    expect(text()).toContain('CORDONED') // pi-04
+    expect(text()).toContain('DRAINED') // pi-04: cordoned, only per-node pods left
     expect(document.querySelectorAll('.alarm-mark').length).toBeGreaterThan(0) // the crashing dashboard
   })
 
@@ -611,7 +611,13 @@ describe('ClusterScene: node updates', () => {
     const signs = [...document.querySelectorAll('.update-title')].map(t => t.textContent)
     expect(signs).toContain('UPDATING')
     expect(document.querySelector('.node.picked .node-name')!.textContent!.toLowerCase()).toBe(names[0])
-    expect(document.querySelector('.node-meta')!.textContent).toContain('Ubuntu 24.04.3')
+    // the hardware on its front, its OS on its side over the meters
+    expect(document.querySelector('.chassis-front .node-meta')!.textContent).toMatch(/· \d+(\.\d)? CPU ·/)
+    expect(document.querySelector('.chassis-side .node-meta')!.textContent).toContain('Ubuntu 24.04.3')
+    // a 2U server: rack ears, four bays, a power light (amber when cordoned)
+    expect(document.querySelectorAll('.node')[0].querySelectorAll('.chassis-ear')).toHaveLength(2)
+    expect(document.querySelectorAll('.node')[0].querySelectorAll('.chassis-bay')).toHaveLength(4)
+    expect(document.querySelectorAll('.power-led').length).toBe(document.querySelectorAll('.chassis-ear').length / 2)
     fireEvent.click(document.querySelectorAll('.node .node-slab polygon')[0])
     expect(onSelectNode).toHaveBeenCalledTimes(1)
     expect(onSelect).not.toHaveBeenCalled() // the node took the click: not a deselect
