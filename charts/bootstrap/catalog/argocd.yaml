@@ -30,7 +30,9 @@ apps:
           {{- if include "balsa.enabled" (dict "root" $ "name" "managed-macs" "entry" (index $cat "managed-macs" | default dict)) }}
           # managed-macs: a skiff resource's health from what each Mac
           # reported in status.nodes.
-          resource.customizations.health.skiff.kurpuis.com_*: |
+          # Argo CD takes one key per kind (a ConfigMap key can't hold a
+          # wildcard): skiff's kinds, from its api/v1alpha1/registry.go.
+          {{- $skiffHealth := `
             -- Argo CD health for skiff resources: Degraded if any Mac failed it,
             -- Progressing until every Mac reporting has applied the current
             -- generation, Healthy otherwise. Macs that are asleep simply have not
@@ -60,7 +62,10 @@ apps:
             else
               hs.message = applied .. " Mac(s) applied"
             end
-            return hs
+            return hs` }}
+          {{- range list "MacHostname" "MacTimeZone" "MacPowerSettings" "MacSoftwareUpdate" "MacFirewall" "MacRemoteAccess" "HomebrewTap" "HomebrewFormula" "HomebrewCask" "MacWireGuard" "MacAppStoreApp" "MacFile" "MacSSHHostKey" "MacSSHServer" "MacSSHKey" "MacSSHAuthorizedKeys" "MacSSHKnownHosts" "MacSSHConfig" "MacDefaults" "MacLaunchService" "MacScript" }}
+          resource.customizations.health.skiff.kurpuis.com_{{ . }}: |{{ $skiffHealth }}
+          {{- end }}
           {{- end }}
       server:
         ingress:

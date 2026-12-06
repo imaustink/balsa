@@ -68,8 +68,10 @@ When this component is on:
   `KubeNodeUnreachable` are disabled (`defaultRules.disabled`), and this
   chart ships them again with the Macs left out: a closed lid is normal.
   `MacNotSeen` (info) is a nudge for a Mac that's been gone a while.
-- **argocd**: a health check for every skiff kind
-  (`resource.customizations.health.skiff.kurpuis.com_*`). An app holding Mac
+- **argocd**: a health check for every skiff kind, one `argocd-cm` key each
+  (`resource.customizations.health.skiff.kurpuis.com_<Kind>`). A new skiff
+  kind needs adding to the list in `charts/bootstrap/catalog/argocd.yaml`.
+  An app holding Mac
   resources is Degraded when any Mac failed one, Progressing until every Mac
   that reports has applied the latest version, and Healthy otherwise. Macs
   that are asleep haven't reported, so they don't hold it up.
