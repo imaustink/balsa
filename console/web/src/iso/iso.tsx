@@ -1,4 +1,18 @@
-import { useId, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
+import { createContext, useContext, useId, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
+import { createPortal } from 'react-dom'
+
+/** Where moving things are drawn: layers of their own over the still
+ *  scene, so a dot sliding along a wire repaints only the dots and not the
+ *  whole scene under it. `under` sits between the floor (wires, stations)
+ *  and the nodes; `over` above everything. Unset (tests, a lone component):
+ *  drawn in place. */
+export const MotionLayers = createContext<{ under: Element | null; over: Element | null }>({ under: null, over: null })
+
+/** Its children, in a motion layer. */
+export function Motion({ layer = 'under', children }: { layer?: 'under' | 'over'; children: ReactNode }) {
+  const target = useContext(MotionLayers)[layer]
+  return target ? createPortal(children, target) : <>{children}</>
+}
 
 // Isometric projection: world x runs to the lower right, y to the lower
 // left, z up. One world unit is T pixels along an axis.
@@ -161,7 +175,7 @@ export function IsoCloud({ x, y, z = CLOUD_Z, pad = 0.5, hue, scale = 1.4, child
       {/* its light on the pad, and tethers up to it */}
       <ellipse cx={cx} cy={py} rx={30 * scale} ry={15 * scale} fill={`hsl(${hue} 100% 60% / 0.12)`} stroke={lit} strokeOpacity={0.3} strokeDasharray="2 3" />
       {[-18, 0, 18].map(dx => (
-        <line key={dx} x1={cx + dx * scale} y1={py} x2={cx + dx * scale} y2={cy + (BASE[3] + depth - 2) * scale} className="cloud-tether" stroke={lit} />
+        <Motion key={dx}><line x1={cx + dx * scale} y1={py} x2={cx + dx * scale} y2={cy + (BASE[3] + depth - 2) * scale} className="cloud-tether" stroke={lit} /></Motion>
       ))}
       <g className="cloud-float">
       <g transform={`translate(${cx.toFixed(1)},${cy.toFixed(1)}) scale(${scale})`}>
@@ -256,8 +270,10 @@ export function Beam({ from, to, hue = 188, lift = 2.5, active, rps = 0, id, wir
   const t = rps > 0 ? trafficStyle(rps, seed) : null
   return (
     <g className={`beam${active ? ' active' : ''}${wire ? ' wire' : ''}`} data-id={id}>
-      <path d={d} fill="none" stroke={`hsl(${hue} 90% 72%)`} strokeWidth={active ? 1.6 : 1} strokeLinejoin="round" className={active ? 'beam-flow' : 'beam-idle'} />
-      {t && <path d={d} pathLength={100} stroke={`hsl(${hue} 100% 82%)`} {...t} />}
+      {active
+        ? <Motion><path d={d} fill="none" stroke={`hsl(${hue} 90% 72%)`} strokeWidth={1.6} strokeLinejoin="round" className="beam-flow" /></Motion>
+        : <path d={d} fill="none" stroke={`hsl(${hue} 90% 72%)`} strokeWidth={1} strokeLinejoin="round" className="beam-idle" />}
+      {t && <Motion><path d={d} pathLength={100} stroke={`hsl(${hue} 100% 82%)`} {...t} /></Motion>}
       {(active || !wire) && <circle cx={b[0]} cy={b[1]} r={active ? 2.6 : 2} fill={`hsl(${hue} 100% 80%)`} opacity={active ? 1 : 0.45} />}
     </g>
   )

@@ -272,7 +272,13 @@ button.link:hover { text-decoration: underline; }
 .grid-view { position: relative; height: 100%; }
 .scene { position: absolute; inset: 0; cursor: grab; user-select: none; touch-action: none; }
 /* moved by the GPU while a pan or zoom is under way (usePanZoom) */
-.scene-layer { display: block; transform-origin: 0 0; will-change: transform; }
+.scene-layer { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; contain: strict; }
+/* each its own GPU layer: the still ones paint once, the motion ones alone */
+.scene-layer > svg { position: absolute; inset: 0; will-change: transform; }
+.scene-layer > .scene-motion { pointer-events: none; }
+.scene-motion .update-led { pointer-events: auto; } /* its title says why it is lit */
+.scene-layer > .scene-front { pointer-events: none; }
+.scene-layer > .scene-front > g { pointer-events: auto; }
 .scene:active { cursor: grabbing; }
 .scene svg { display: block; }
 .floor line { stroke: rgba(160, 200, 230, .07); stroke-width: 1; }
@@ -290,13 +296,13 @@ svg .holo-text { font: 600 10px var(--mono); letter-spacing: .2em; }
 svg .holo-text.small { font-size: 9px; letter-spacing: .08em; text-anchor: middle; }
 svg .holo-text.bad { fill: var(--bad); }
 
-.pod { transition: opacity .35s; animation: podIn .5s var(--ease) both; cursor: pointer; }
+.pod { transition: opacity .35s; animation: podIn .5s var(--ease) backwards; cursor: pointer; }
 @keyframes podIn { from { opacity: 0; transform: translateY(-36px); } }
 .pod:hover polygon { filter: brightness(1.35); }
 .pod.dim { opacity: .14; }
-.pod.s-pending { animation: podIn .7s both, blink 1.2s infinite .7s; }
-.pod.s-starting { animation: podIn .7s both, flicker 1.6s infinite .7s; }
-.pod.s-crash polygon, .pod.s-error polygon { animation: alarm 1s ease-in-out infinite; }
+.pod.s-pending { animation: podIn .7s backwards, blink 1.2s infinite .7s; }
+.pod.s-starting { animation: podIn .7s backwards, flicker 1.6s infinite .7s; }
+/* a crash is marked by its alarm above it (a motion layer); pulsing the pod would repaint the plate */
 .pod.s-terminating { opacity: .3; }
 .pod.per-node:not(.dim):not(.lit) { opacity: .75; }
 .cordon-sign { pointer-events: none; }
@@ -308,7 +314,7 @@ svg .holo-text.bad { fill: var(--bad); }
 .node.pickable { cursor: pointer; }
 .node.pickable:hover > .node-slab polygon { filter: brightness(1.25); }
 .update-led .led-halo { fill: hsl(var(--hue) 100% 60% / .16); stroke: hsl(var(--hue) 100% 70% / .5); stroke-width: .8; }
-.update-led .led-core { fill: hsl(var(--hue) 100% 64%); filter: drop-shadow(0 0 4px hsl(var(--hue) 100% 60%)); }
+.update-led .led-core { fill: hsl(var(--hue) 100% 64%); }
 .update-led.t-unknown .led-core { fill: hsl(210 20% 45%); filter: none; }
 .update-led.t-unknown .led-halo { fill: none; stroke: hsl(210 30% 50% / .4); }
 .update-led.t-pending .led-core, .update-led.t-reboot .led-core { animation: ledBlink 1.6s ease-in-out infinite; }
@@ -365,7 +371,7 @@ button.act.bad:hover:not(:disabled), button.act.bad.on { border-color: rgba(229,
 @keyframes alarm { 50% { filter: brightness(1.6) saturate(1.4); } }
 .dim-soft { opacity: .2; transition: opacity .3s; }
 .alarm-mark { pointer-events: none; animation: alarmBob 1s ease-in-out infinite; }
-.alarm-mark polygon { fill: var(--bad); filter: drop-shadow(0 0 6px var(--bad)); }
+.alarm-mark polygon { fill: var(--bad); stroke: hsl(352 100% 70% / .5); stroke-width: 3; paint-order: stroke; }
 .alarm-mark text { font: 700 9px var(--mono); fill: #fff; text-anchor: middle; }
 @keyframes alarmBob { 50% { transform: translateY(-4px); } }
 
@@ -382,12 +388,12 @@ button.act.bad:hover:not(:disabled), button.act.bad.on { border-color: rgba(229,
 @keyframes requests { from { stroke-dashoffset: 0; } to { stroke-dashoffset: var(--cycle); } }
 /* a pod's headroom: memory use up to its limit, and CPU against its ceiling */
 .cage { stroke-width: .8; stroke-dasharray: 2 2; stroke-opacity: .55; pointer-events: none; }
-.cage.hot { stroke-opacity: 1; stroke-dasharray: none; animation: blink 1.4s infinite; }
+.cage.hot { stroke-opacity: 1; stroke-dasharray: none; }
 .pod.dim .cage, .pod.dim .cpu-strip { display: none; }
 /* a pod with sidecars or volumes: on a tile of its own, its volumes wired to it */
 .pod-tile { stroke-width: 1.1; }
 .pod.lit .pod-tile { stroke-dasharray: none; stroke-width: 1.4; }
-.pod-mount { stroke-width: 1.4; stroke-opacity: .8; stroke-dasharray: 2 2; animation: flow 1.6s linear infinite; }
+.pod-mount { stroke-width: 1.4; stroke-opacity: .8; stroke-dasharray: 2 2; }
 .pod.dim .pod-mount { animation: none; }
 .pod-vol.unbound { opacity: .7; }
 .tt-c .seg.vol { border-radius: 50% / 35%; background: hsl(200 60% 55%); }
@@ -400,11 +406,11 @@ button.act.bad:hover:not(:disabled), button.act.bad.on { border-color: rgba(229,
 .bk-led.warn { fill: var(--warn); }
 .backup-station.bk-failing .bk-led.warn { fill: var(--bad); }
 .fwd-label.late { fill: var(--warn); }
-.bk-link .bk-flow { stroke-width: 1.2; stroke-dasharray: 3 5; opacity: .5; animation: flow 1.6s linear infinite; }
-.bk-link.feed .bk-flow { stroke-width: .9; stroke-dasharray: 2 6; opacity: .22; }
-.bk-link.active .bk-flow { opacity: 1; stroke-width: 1.6; }
-.bk-link.feed.active .bk-flow { opacity: .8; }
-.bk-link.bk-failing .bk-flow { animation: none; stroke-dasharray: 6 4; opacity: .85; }
+:is(.bk-link, .bk-motion) .bk-flow { stroke-width: 1.2; stroke-dasharray: 3 5; opacity: .5; animation: flow 1.6s linear infinite; }
+:is(.bk-link, .bk-motion).feed .bk-flow { stroke-width: .9; stroke-dasharray: 2 6; opacity: .22; }
+:is(.bk-link, .bk-motion).active .bk-flow { opacity: 1; stroke-width: 1.6; }
+:is(.bk-link, .bk-motion).feed.active .bk-flow { opacity: .8; }
+:is(.bk-link, .bk-motion).bk-failing .bk-flow { animation: none; stroke-dasharray: 6 4; opacity: .85; }
 .bk-link circle { opacity: .55; }
 .backup-links { pointer-events: none; }
 /* services outside the cluster */
@@ -421,7 +427,7 @@ button.act.bad:hover:not(:disabled), button.act.bad.on { border-color: rgba(229,
 .vol.bk-row { flex-wrap: wrap; }
 .vol.bk-row .app-msg { flex-basis: 100%; }
 .bk-link.active circle { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .bk-link .bk-flow, .bk-led { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.bk-link, .bk-motion) .bk-flow, .bk-led { animation: none; } }
 
 /* the router */
 .router-box { cursor: help; }
@@ -1402,9 +1408,9 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 /* Wires: faint until something lights them; requests still travel them. */
 .beam-idle { opacity: .16; }
 .beam.wire .beam-idle { opacity: .12; }
-.bk-link.wire .bk-flow { opacity: .3; }
-.bk-link.wire.feed .bk-flow { opacity: .14; }
-.bk-link.wire.active .bk-flow { opacity: 1; }
+:is(.bk-link, .bk-motion).wire .bk-flow { opacity: .3; }
+:is(.bk-link, .bk-motion).wire.feed .bk-flow { opacity: .14; }
+:is(.bk-link, .bk-motion).wire.active .bk-flow { opacity: 1; }
 
 /* A node's chassis: a 2U server's front and side. */
 .chassis-ear { fill: hsl(var(--hue) 25% 17%); stroke: hsl(var(--hue) 60% 60% / .25); stroke-width: .6; }
@@ -1413,8 +1419,8 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .chassis-bay rect:first-child { fill: hsl(var(--hue) 35% 10%); stroke: hsl(var(--hue) 60% 55% / .3); stroke-width: .5; }
 .chassis-bay .bay-led { fill: hsl(var(--hue) 20% 25%); }
 .chassis-bay .bay-led.on { fill: hsl(160 100% 60% / .75); }
-.power-led.on { fill: hsl(150 100% 58%); filter: drop-shadow(0 0 2px hsl(150 100% 55%)); }
-.power-led.held { fill: hsl(40 100% 60%); filter: drop-shadow(0 0 2px hsl(40 100% 55%)); }
+.power-led.on { fill: hsl(150 100% 58%); }
+.power-led.held { fill: hsl(40 100% 60%); }
 .power-led.down { fill: hsl(350 90% 58%); }
 .loadbar-track { fill: hsl(190 60% 20% / .6); }
 

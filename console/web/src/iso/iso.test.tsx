@@ -213,8 +213,8 @@ describe('usePanZoom', () => {
   it('a gesture moves the painted layer at once, and redraws the scene once it rests', () => {
     vi.useFakeTimers()
     const { result, el } = setup()
-    const layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    ;(result.current.layer as { current: SVGSVGElement }).current = layer
+    const layer = document.createElement('div')
+    ;(result.current.layer as { current: HTMLDivElement }).current = layer
     const drawn = result.current.view
     // happy-dom's WheelEvent drops clientX/Y
     const wheel = () => Object.defineProperties(new WheelEvent('wheel', { deltaY: -100, cancelable: true }), { clientX: { value: 410 }, clientY: { value: 320 } })
@@ -268,6 +268,21 @@ describe('ClusterScene', () => {
     return { ...p, ...r }
   }
   const text = () => document.querySelector('.scene')!.textContent!
+
+  it('what moves is drawn in the motion layers, so the still ones never repaint', () => {
+    show()
+    const layers = [...document.querySelectorAll('.scene-layer > svg')].map(e => e.getAttribute('class'))
+    expect(layers).toEqual(['scene-back', 'scene-motion', 'scene-front', 'scene-motion'])
+    const [under, over] = document.querySelectorAll('.scene-motion')
+    expect(under.querySelectorAll('.beam-dots').length).toBeGreaterThan(0) // requests along the wires
+    expect(under.querySelector('.wan-line')).not.toBeNull()
+    expect(under.querySelectorAll('.bk-flow').length).toBeGreaterThan(0)
+    expect(over.querySelectorAll('.update-led').length).toBeGreaterThan(0) // lights that blink
+    expect(over.querySelectorAll('.ds-repl-dots')).toHaveLength(2) // WAL to the replicas
+    // nothing animated left in the still layers
+    for (const still of document.querySelectorAll('.scene-back, .scene-front'))
+      expect(still.querySelectorAll('.beam-dots, .beam-flow, .wan-line, .cloud-tether, .update-led, .alarm-mark, .ds-repl-dots')).toHaveLength(0)
+  })
 
   it("a pod's other containers and its volumes stand beside it, on its tile", () => {
     const s = demoSnap()

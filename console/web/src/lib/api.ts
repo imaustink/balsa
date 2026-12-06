@@ -235,10 +235,14 @@ export function useSnapshot(every = 4000) {
       } catch (e) {
         if (alive) setError((e as Error).message)
       }
-      if (alive) timer = window.setTimeout(tick, every)
+      // A hidden tab (a phone in a pocket) stops asking, and asks again the
+      // moment it's back.
+      if (alive && !document.hidden) timer = window.setTimeout(tick, every)
     }
+    const back = () => { if (!document.hidden) { clearTimeout(timer); tick() } }
+    document.addEventListener('visibilitychange', back)
     tick()
-    return () => { alive = false; clearTimeout(timer) }
+    return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
   }, [every])
   return { snap, error, history }
 }

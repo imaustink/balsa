@@ -1,7 +1,7 @@
 import type { BackupTarget } from '../lib/api'
 import { ago } from '../lib/model'
 import { controllerLabel, describeSchedule, jobState, jobWhat, lastSuccess, stateHue, stateWord, worst, type Uplink } from '../lib/backups'
-import { arcPath, IsoCloud, IsoSlab, LabelStack, P, wirePath } from './iso'
+import { arcPath, IsoCloud, IsoSlab, LabelStack, Motion, P, wirePath } from './iso'
 
 export interface StationPlace { t: BackupTarget; x: number; y: number; w: number; top: [number, number, number] }
 
@@ -71,7 +71,9 @@ export function BackupLink({ from, to, state, active, feed, lift = 1.2, hue: own
   const hue = state === 'ok' && ownHue !== undefined ? ownHue : stateHue(state)
   return (
     <g className={`bk-link ${feed ? 'feed' : 'up'} ${active ? 'active' : ''} bk-${state} ${wire ? 'wire' : ''} ${className}`}>
-      <path d={d} fill="none" stroke={`hsl(${hue} 90% 70%)`} strokeLinejoin="round" className="bk-flow" />
+      {state === 'failing'
+        ? <path d={d} fill="none" stroke={`hsl(${hue} 90% 70%)`} strokeLinejoin="round" className="bk-flow" />
+        : <Motion><g className={`bk-motion ${feed ? 'feed' : 'up'} ${active ? 'active' : ''} bk-${state} ${wire ? 'wire' : ''}`}><path d={d} fill="none" stroke={`hsl(${hue} 90% 70%)`} strokeLinejoin="round" className="bk-flow" /></g></Motion>}
       {(active || !wire) && <circle cx={b[0]} cy={b[1]} r={active ? 2.6 : 1.8} fill={`hsl(${hue} 100% 78%)`} />}
     </g>
   )

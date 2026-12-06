@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { faceMatrix, IsoSlab } from './iso'
+import { faceMatrix, IsoSlab, Motion } from './iso'
 
 // A server is a 2U chassis: tall enough for its name and spec on the front
 // and a few lines on its side. Nodes and datastore hosts both.
@@ -50,7 +50,6 @@ export function Server({ x, y, w, hue, dashed, active, name, title, spec, power 
           <circle className={`power-led ${power}`} cx={bays + 3} cy={FACE_H - 8} r={1.8}>
             <title>{power === 'down' ? 'not ready' : power === 'held' ? 'cordoned' : 'ready'}</title>
           </circle>
-          {led?.(bays + 12, FACE_H - 8)}
         </>}
         {onFront && (
           <g transform={`translate(${textX}, ${plain ? FACE_H / 2 + 5 : 16})`}>
@@ -63,6 +62,7 @@ export function Server({ x, y, w, hue, dashed, active, name, title, spec, power 
           </g>
         )}
       </g>
+      {!plain && led && <Motion layer="over"><g transform={faceMatrix('left', x, y + w, SLAB_H)}>{led(bays + 12, FACE_H - 8)}</g></Motion>}
       {!onFront && (
         <g transform={faceMatrix('top', x + 0.1, y + w + 0.8, 0)}>
           <FitText className="node-name" text={name} width={(w + 2) * 30} title={title} min={0.5} />
