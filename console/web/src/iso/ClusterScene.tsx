@@ -5,7 +5,7 @@ import { networkOf } from '../lib/firewall'
 import { columnH, columnOffsets, recordColumns, RecordColumnView, type RecColumn } from './PublicDNS'
 import { ago, fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
 import { siteChecks, siteLine, siteTone } from '../lib/network'
-import { Beam, CLOUD_Z, boxFaces, IsoBox, IsoCylinder, IsoLabel, IsoSlab, LabelStack, P, faceMatrix, pts, trafficStyle } from './iso'
+import { Beam, CLOUD_Z, boxFaces, IsoBox, IsoCylinder, IsoLabel, IsoSlab, LabelStack, Motion, MotionLayers, P, faceMatrix, pts, trafficStyle } from './iso'
 import { uplinks, jobState } from '../lib/backups'
 import { BackupLink, BackupStation, BackupTip, type StationPlace } from './BackupStation'
 import { ProviderStation, ProviderTip, type ProviderPlace } from './ProviderStation'
@@ -425,10 +425,10 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter, ne
       {n.pods.filter(pp => (pp.pod.status === 'crash' || pp.pod.status === 'error') && !dimmed(pp.unit)).map(pp => {
         const [mx, my] = P(pp.x + pp.w / 2, pp.y + pp.w / 2, SLAB_H + Math.max(pp.h, pp.cage) + 0.55)
         return (
-          <g key={'!' + pp.key} className="alarm-mark">
+          <Motion key={'!' + pp.key} layer="over"><g className="alarm-mark">
             <polygon points={`${mx},${my - 9} ${mx + 8},${my + 5} ${mx - 8},${my + 5}`} />
             <text x={mx} y={my + 3.5}>!</text>
-          </g>
+          </g></Motion>
         )
       })}
     </g>
@@ -511,6 +511,10 @@ function Cage({ x, y, w, z0, z1, hue, hot }: { x: number; y: number; w: number; 
 }
 
 export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onSelectStaged, onSelectRouter, onSelectBackups, onSelectProviders, onSelectNode, pickedNode }: Props) {
+  // The motion layers, once they're in the page.
+  const [under, setUnder] = useState<SVGGElement | null>(null)
+  const [over, setOver] = useState<SVGGElement | null>(null)
+  const motion = useMemo(() => ({ under, over }), [under, over])
   const [hover, setHover] = useState<{
     pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; datastore?: boolean
     site?: Site; svc?: SvcPlace; record?: Rec; unit?: string; units?: string[]; x: number; y: number
@@ -1000,6 +1004,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   pickRef.current = onSelectNode
   const onPick = useMemo(() => (name: string) => { if (!pz.wasDrag()) pickRef.current?.(name) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const nodeProps = { active, filter, newest, onPick: onSelectNode ? onPick : undefined }
+  const viewT = `translate(${pz.view.x},${pz.view.y}) scale(${pz.view.k})`
 
   return (
     <div className="scene" ref={pz.ref} {...pz.handlers} onPointerMove={onMove}
@@ -1008,8 +1013,14 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         const pp = podAt(e)
         if (pp) { e.stopPropagation(); onSelect(pp.unit.id) } else onSelect(null)
       }}>
-      <svg width="100%" height="100%" ref={pz.layer} className="scene-layer">
-        <g transform={`translate(${pz.view.x},${pz.view.y}) scale(${pz.view.k})`}>
+      {/* Four layers, so what moves repaints alone: the floor and what's
+          outside the plate; things moving along the wires; the nodes and
+          what stands on the plate; and blinking lights and WAL on top.
+          Panning moves them all as one, by a transform. */}
+      <MotionLayers.Provider value={motion}>
+      <div ref={pz.layer} className="scene-layer">
+      <svg width="100%" height="100%" className="scene-back">
+        <g transform={viewT}>
           {floor}
 
 
@@ -1096,6 +1107,11 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           <g className="beams">{beams}</g>
           <g className="backup-links">{backupLinks}</g>
           <g className="kine-links">{kineLinks}</g>
+        </g>
+      </svg>
+      <svg width="100%" height="100%" className="scene-motion"><g transform={viewT} ref={setUnder} /></svg>
+      <svg width="100%" height="100%" className="scene-front">
+        <g transform={viewT}>
 
           {back.map(n => <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} />)}
 
@@ -1221,6 +1237,9 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
         </g>
       </svg>
+      <svg width="100%" height="100%" className="scene-motion"><g transform={viewT} ref={setOver} /></svg>
+      </div>
+      </MotionLayers.Provider>
 
       <div className="scene-controls" onClick={e => e.stopPropagation()}>
         <button onClick={() => pz.zoom(1.25)} title="Zoom in">+</button>
@@ -1293,8 +1312,8 @@ function RouterView({ router, at, top, targets, rps, lit, onHover, onLeave, onCl
   return (
     <g className="router">
       {/* the internet */}
-      <line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} className={`wan-line${lit ? ' lit' : ''}`} />
-      {rps > 0 && hasIngress && <line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} pathLength={100} stroke="hsl(190 100% 80%)" {...trafficStyle(rps, 0.5)} />}
+      <Motion><line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} className={`wan-line${lit ? ' lit' : ''}`} /></Motion>
+      {rps > 0 && hasIngress && <Motion><line x1={wan[0]} y1={wan[1]} x2={P(...top)[0]} y2={P(...top)[1]} pathLength={100} stroke="hsl(190 100% 80%)" {...trafficStyle(rps, 0.5)} /></Motion>}
       <polygon points={floorSquare(top[0], top[1], 1.1, 5.2)} className="wan-ring" />
       <polygon points={floorSquare(top[0], top[1], 0.62, 5.2)} className="wan-ring inner" />
       <text x={wan[0]} y={wan[1] - 26} textAnchor="middle" className={`zone-label${lit ? ' lit' : ''}`}>INTERNET</text>

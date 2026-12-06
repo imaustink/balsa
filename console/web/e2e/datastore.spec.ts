@@ -13,7 +13,7 @@ test('the grid draws the datastore k3s keeps the cluster in, linked from each se
   // each host a server; WAL streams from the primary to both replicas
   await expect(st.locator('.ds-member .node-slab')).toHaveCount(3)
   await expect(st.locator('.ds-sign')).toContainText('PRIMARY')
-  await expect(st.locator('.ds-repl .beam-dots')).toHaveCount(2)
+  await expect(page.locator('.ds-repl-dots')).toHaveCount(2)
   // pi-01, pi-02 and pi-03 are the servers.
   await expect(page.locator('.kine-link')).toHaveCount(3)
   await st.locator('.datastore-box').hover()

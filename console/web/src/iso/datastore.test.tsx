@@ -90,7 +90,9 @@ describe('the graph: the datastore', () => {
     expect(st.querySelectorAll('.ds-repl')).toHaveLength(2)
     expect(link('db-b').classList).toContain('repl-ok')
     expect(link('db-c').classList).toContain('repl-behind')
-    expect(link('db-b').querySelector('.beam-dots')).not.toBeNull()
+    // the dots are drawn in the motion layer over the scene
+    expect(document.querySelector('.ds-repl-dots[data-member="db-b"]')).not.toBeNull()
+    expect(document.querySelector('.ds-repl-dots[data-member="db-c"]')).not.toBeNull()
     expect(st.querySelector('.ds-member[data-member="db-c"] .chassis-side')!.textContent).toContain('16 KiB behind')
   })
   it('a replica not streaming: its line dashed red, no dots', () => {
@@ -99,7 +101,7 @@ describe('the graph: the datastore', () => {
     scene(s)
     const l = document.querySelector('.ds-repl[data-member="db-c"]')!
     expect(l.classList).toContain('repl-down')
-    expect(l.querySelector('.beam-dots')).toBeNull()
+    expect(document.querySelector('.ds-repl-dots[data-member="db-c"]')).toBeNull()
   })
   it('its hosts elsewhere: outside the plate, along its left wall, every host listed', () => {
     const s = demoSnap()

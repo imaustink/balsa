@@ -1,7 +1,7 @@
 import type { Datastore } from '../lib/api'
 import { isPrimary, lagWord, memberLine, memberOK, roleWord, storeHue, storeState } from '../lib/datastore'
 import { useState } from 'react'
-import { arcPath, faceMatrix, IsoCylinder, IsoLabel, IsoSlab, LabelStack, P, pts, trafficStyle } from './iso'
+import { arcPath, faceMatrix, IsoCylinder, IsoLabel, IsoSlab, LabelStack, Motion, P, pts, trafficStyle } from './iso'
 import { Server, SLAB_H } from './Server'
 
 export interface DatastorePlace {
@@ -146,7 +146,7 @@ function ReplLink({ name, from, to, lift, tone }: { name: string; from: [number,
   return (
     <g className={`ds-repl repl-${tone}`} data-member={name}>
       <path d={d} fill="none" stroke={`hsl(${hue} 90% 70%)`} strokeWidth={1.2} strokeDasharray={tone === 'down' ? '4 4' : undefined} opacity={0.7} />
-      {t && <path d={d} pathLength={100} stroke={`hsl(${hue} 100% 80%)`} {...t} />}
+      {t && <Motion layer="over"><path data-member={name} d={d} pathLength={100} stroke={`hsl(${hue} 100% 80%)`} {...t} className={`${t.className} ds-repl-dots`} /></Motion>}
     </g>
   )
 }

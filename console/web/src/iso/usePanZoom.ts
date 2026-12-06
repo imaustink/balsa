@@ -19,7 +19,7 @@ export const SETTLE_MS = 140
  * the scene with) catches up, and the scene repaints once, sharp. */
 export function usePanZoom(bounds: Bounds, pad = 40, insets?: (w: number) => Insets) {
   const ref = useRef<HTMLDivElement>(null)
-  const layer = useRef<SVGSVGElement>(null)
+  const layer = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 })
   const drawn = useRef(view) // what the scene is drawn at
   const live = useRef(view) // where the gesture has got to

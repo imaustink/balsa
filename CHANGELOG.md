@@ -37,6 +37,14 @@
   ready) and the update light. The side has its OS over the CPU and memory
   meters, now readable. Before, the name, spec and meters were squeezed
   onto a thin slab and shrank to fit.
+- **console: the grid is much lighter on phones.** Everything that moves
+  (request dots, WAL streaming, backup flows, blinking lights) is drawn in
+  layers of its own over the still scene, so an animation frame repaints a
+  few dots instead of the whole grid. On a phone-sized page at 4× CPU
+  throttling, idle paint went from about 113 to 31 ms a second and raster
+  from about 100 to 13. Drop-shadow glows on lights are gone, and
+  a crashing pod no longer pulses (its alarm above it still bobs). The
+  console stops polling while its tab is hidden.
 - **console: the plan's spare cells are at the yard's edge**, not a bare
   patch at the plate's front corner.
 - Console image 0.10.0.
