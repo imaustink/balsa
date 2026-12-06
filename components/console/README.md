@@ -37,8 +37,8 @@ that stays GitOps. Optional (`enabled: false` by default).
   somewhere else) above the router, each CNAME wired to the A record it
   points at; the ones for a LoadBalancer's LAN address on that gate, inside
   the network, marked LAN only, since only the LAN can follow them. Hover
-  one for its whole way in. The k3s datastore stands on the plate when its
-  hosts are on the nodes' network (see [the datastore](#the-datastore)).
+  one for its whole way in. The k3s datastore's hosts stand on the plate as
+  servers when they're on the nodes' network (see [the datastore](#the-datastore)).
   What's outside the network (the services controllers talk to, backup
   buckets) stands in a row along the plate's left wall; open pull requests
   float beside its right wall as holograms. Failing pods flash red.
@@ -530,14 +530,20 @@ from says so.
 ### The datastore
 
 With the k3s-patroni component, k3s keeps the cluster in PostgreSQL on hosts
-outside it (through kine), and the grid draws that database: a cylinder per
-host, all the same height (height means memory elsewhere in the grid), the
-primary standing on a lit square, with a link from each k3s server
-(control-plane node) to the primary. When every host's address is on the
-nodes' network (known from the router's firewall), it stands on the plate
-in a cell of its own, named **DATASTORE** on its slab like a node.
-Otherwise it's **K3S DATASTORE**, first in the row outside the plate, and
-each host's line says its role (primary, replica, sync replica) and
+outside it (through kine), and the grid draws that database, with a link
+from each k3s server (control-plane node) to the primary. When every
+host's address is on the nodes' network (known from the router's
+firewall), each host stands on the plate in a cell of its own, a server
+like a node: its name and address on the front, its role (primary,
+replica, sync replica), state and lag on its side, and the database on
+top. The primary is signed **PRIMARY** and its database stands on a lit
+square. WAL streams from it to each replica as dots along a line: steady
+when the replica is in sync, slower and amber when it's behind, a dashed
+red line with no dots when it isn't streaming. **DATASTORE** is written on
+the floor in front of the first host. Otherwise it's **K3S DATASTORE**,
+first in the row outside the plate: a pad with a cylinder per host, all
+the same height (height means memory elsewhere in the grid), the same
+streaming lines between them, and each host's line saying its role and
 anything wrong: stopped, not answering, or how far it's behind the
 primary. Hover it for every host's address, state and lag. Blue is
 fine; amber, a replica down or starting; red, no primary (a failover under

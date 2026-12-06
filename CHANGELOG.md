@@ -20,12 +20,16 @@
   colors, square pads instead of round ones, and labels in the display
   face. The router lists only the port forwards that are off, failing or
   leave the cluster; hover it for all of them.
-- **console: the k3s datastore stands on the plate when its hosts are on the
-  nodes' network** (known from the router's firewall), in a cell of its own
-  and named on its slab like a node. Otherwise it stays outside, along the
-  left wall. Its hosts are now all the same height, since height means
-  memory everywhere else in the grid, and the primary stands on a lit
-  square. Before, the primary was drawn taller.
+- **console: the k3s datastore's hosts are servers on the plate** when
+  they're on the nodes' network (known from the router's firewall): one
+  per cell, drawn like a node, with the database on top and its role,
+  state and lag on its side. The primary is signed PRIMARY. WAL streams
+  from it to each replica as dots along a line: steady when in sync,
+  slower and amber when behind, dashed red with no dots when not
+  streaming. Otherwise the datastore stays outside along the left wall,
+  with the same streaming lines. All hosts are drawn the same height now,
+  since height means memory elsewhere in the grid. Before, the datastore
+  was one pad outside the plate and the primary was drawn taller.
 - **console: nodes are servers.** Each node is a 2U chassis, more than
   twice as tall as the old slab, so its labels fit. The front has rack
   ears, its name and hardware (`arm64 · 4 CPU · 8.0Gi`), four drive bays,

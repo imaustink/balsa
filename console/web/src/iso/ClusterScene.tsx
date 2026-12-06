@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Container, Forward, Node, Pod, Router, Service, SiteCheck, Snapshot, Volume } from '../lib/api'
 import { chainDown, chainUp, classifyRecords, goesLabel, networkLabel, nodeNetwork, subnetParts, type Rec } from '../lib/records'
 import { networkOf } from '../lib/firewall'
@@ -14,14 +14,8 @@ import { isPrimary, serverNodes, storeHue, storeState } from '../lib/datastore'
 import { DatastoreStation, DatastoreTip, memberTop, type DatastorePlace } from './DatastoreStation'
 import { usePanZoom, type Bounds } from './usePanZoom'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
+import { FitText, Server, SideMeter, SLAB_H } from './Server'
 
-// A node is a 2U server: tall enough for its name and spec on the front and
-// its load on its side.
-const SLAB_H = 1.35
-const FACE_H = SLAB_H * 30 // face units (screen px)
-const EAR = 5 // rack ears
-const BAY_W = 9, BAY_H = 7, BAYS_W = BAY_W * 2 + 2
-const NAME_MIN = 0.72 // a name shrinks this far on the front, then goes on the floor
 const PAD = 0.45
 const CUBE = 0.64
 const H_MAX = 2.3
@@ -368,13 +362,6 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter, ne
   const cpu = node.cpu?.capacity && node.cpu.used >= 0 ? node.cpu.used / node.cpu.capacity : -1
   const mem = node.memory?.capacity && node.memory.used >= 0 ? node.memory.used / node.memory.capacity : -1
   const up = pending ? null : nodeUpdate(node, newest)
-  // The front panel, in face units (screen px): its name and spec on the
-  // left, drive bays and lights at the right. Long names (ferry-mac-…,
-  // k3s-worker-…) shrink to fit short of the bays.
-  const W = n.w * 30
-  const bays = W - EAR - 4 - BAYS_W
-  const textX = EAR + 8
-  const faceLen = (pending ? W - 8 : bays) - textX - 6
   const label = node.name.toUpperCase()
   // The hardware on its front, short: the face is narrow. Its OS on its side.
   const cores = (node.cpu?.capacity ?? -1) >= 0 ? `${+(node.cpu.capacity / 1000).toFixed(1)} CPU` : '—'
@@ -395,72 +382,25 @@ const NodeView = memo(function NodeView({ n, pending = false, active, filter, ne
         if ((e.target as Element).closest?.('.pod, .pod-tile, .pod-vol, .pod-mount')) return
         e.stopPropagation(); onPick(node.name)
       } : undefined}>
-      <g className="node-slab">
-        <IsoSlab x={n.x} y={n.y} w={n.w} d={n.w} h={SLAB_H} hue={hue} dashed={pending || node.unschedulable}
-          active={picked || (!!active && n.pods.some(p => active.has(p.unit.id)))} />
-      </g>
-      {/* The front: a server's, with rack ears, a bezel, drive bays and its
-          power and update lights; not for the unscheduled tile. */}
-      <g className="chassis-front" transform={faceMatrix('left', n.x, n.y + n.w, SLAB_H)} style={{ '--hue': hue } as React.CSSProperties}>
-        {!pending && <>
-          <rect className="chassis-ear" x={0} y={0} width={EAR} height={FACE_H} />
-          <rect className="chassis-ear" x={W - EAR} y={0} width={EAR} height={FACE_H} />
-          {[EAR / 2, W - EAR / 2].flatMap(x => [6, FACE_H - 6].map(y => <circle key={`${x},${y}`} className="chassis-screw" cx={x} cy={y} r={1} />))}
-          <rect className="chassis-bezel" x={EAR + 2} y={3} width={W - EAR * 2 - 4} height={FACE_H - 6} rx={1.5} />
-          {Array.from({ length: 4 }, (_, i) => {
-            const bx = bays + (i % 2) * (BAY_W + 2), by = 7 + Math.floor(i / 2) * (BAY_H + 2)
-            return (
-              <g key={i} className="chassis-bay">
-                <rect x={bx} y={by} width={BAY_W} height={BAY_H} rx={0.8} />
-                <rect className={`bay-led${node.ready ? ' on' : ''}`} x={bx + BAY_W - 2.6} y={by + 1.4} width={1.4} height={1.4} />
-              </g>
-            )
-          })}
-          <circle className={`power-led ${!node.ready ? 'down' : cordoned ? 'held' : 'on'}`} cx={bays + 3} cy={FACE_H - 8} r={1.8}>
-            <title>{!node.ready ? 'not ready' : cordoned ? 'cordoned' : 'ready'}</title>
-          </circle>
-          {up && (
-            <g className={`update-led t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties}>
-              <title>{`${node.name}: ${up.label}\n${up.os} · kernel ${node.kernel} · ${node.kubelet}${up.detail.length ? '\n' + up.detail.join('\n') : ''}`}</title>
-              <circle cx={bays + 12} cy={FACE_H - 8} r={4.6} className="led-halo" />
-              <circle cx={bays + 12} cy={FACE_H - 8} r={2.2} className="led-core" />
-              {up.tone === 'applying' && <circle cx={bays + 12} cy={FACE_H - 8} r={4} className="led-spin" />}
-            </g>
-          )}
-        </>}
-        {label.length * 11.2 * NAME_MIN <= faceLen && (
-          <g transform={`translate(${textX}, ${pending ? FACE_H / 2 + 5 : 16})`}>
-            <FitText className="node-name" text={label} width={faceLen} title={node.name} min={NAME_MIN} />
+      {/* A server: its name and hardware, bays and lights on its front, its
+          OS and load on its side. The unscheduled tile is a bare slab. */}
+      <Server x={n.x} y={n.y} w={n.w} hue={hue} dashed={pending || node.unschedulable}
+        active={picked || (!!active && n.pods.some(p => active.has(p.unit.id)))}
+        name={label} title={node.name} spec={spec} plain={pending}
+        power={!node.ready ? 'down' : cordoned ? 'held' : 'on'}
+        led={up ? (cx, cy) => (
+          <g className={`update-led t-${up.tone}`} style={{ '--hue': toneHue[up.tone] } as React.CSSProperties}>
+            <title>{`${node.name}: ${up.label}\n${up.os} · kernel ${node.kernel} · ${node.kubelet}${up.detail.length ? '\n' + up.detail.join('\n') : ''}`}</title>
+            <circle cx={cx} cy={cy} r={4.6} className="led-halo" />
+            <circle cx={cx} cy={cy} r={2.2} className="led-core" />
+            {up.tone === 'applying' && <circle cx={cx} cy={cy} r={4} className="led-spin" />}
           </g>
-        )}
-        {!pending && (
-          <g transform={`translate(${textX}, 30)`}>
-            <FitText className="node-meta" text={spec} width={faceLen} min={0.6} />
-          </g>
-        )}
-      </g>
-      {label.length * 11.2 * NAME_MIN > faceLen && (
-        <g transform={faceMatrix('top', n.x + 0.1, n.y + n.w + 0.8, 0)}>
-          <FitText className="node-name" text={label} width={(n.w + 2) * 30} title={node.name} min={0.5} />
-        </g>
-      )}
-      {/* Its load, on its side. */}
-      {!pending && (
-        <g className="chassis-side" transform={faceMatrix('right', n.x + n.w, n.y + n.w, SLAB_H)}>
+        ) : undefined}
+        side={W => <>
           {up?.os && <g transform="translate(8, 12)"><FitText className="node-meta" text={up.os} width={W - 16} min={0.6} /></g>}
-          {([['CPU', cpu], ['MEM', mem]] as const).map(([name, val], i) => {
-            const y = (up?.os ? 24 : 17) + i * 12, bx = 32, bw = W - bx - 34
-            return (
-              <g key={name}>
-                <text x={8} y={y} className="node-bar-label">{name}</text>
-                <rect x={bx} y={y - 6} width={bw} height={5} rx={1} className="loadbar-track" />
-                {val >= 0 && <rect x={bx} y={y - 6} width={bw * Math.min(1, val)} height={5} rx={1} fill={`hsl(${val > 0.85 ? 350 : val > 0.65 ? 40 : 170} 100% 60%)`} className="loadbar" />}
-                <text x={W - 8} y={y} className="node-bar-label" style={{ textAnchor: 'end' }}>{val >= 0 ? `${Math.round(val * 100)}%` : '—'}</text>
-              </g>
-            )
-          })}
-        </g>
-      )}
+          <SideMeter W={W} y={up?.os ? 24 : 17} name="CPU" val={cpu} />
+          <SideMeter W={W} y={up?.os ? 36 : 29} name="MEM" val={mem} />
+        </>} />
       {n.pods.map(pp => <PodView key={pp.key} pp={pp} dim={dimmed(pp.unit)} lit={!!active?.has(pp.unit.id)} />)}
       {cordoned && (
         <g className="cordon-sign">
@@ -589,7 +529,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   // plan's back corner; and the Services they send to, in rows below them.
   // The yard is as many diagonals of cells as they need.
   const yard = useMemo(() => { for (let K = 0; ; K++) {
-    const L = layout(snap, units, K, storeInside ? 1 : 0)
+    const L = layout(snap, units, K, storeInside ? store!.members.length : 0)
     const byHost = new Map<string, Omit<Site, 'x' | 'y'>>()
     const svcMap = new Map<string, Omit<SvcPlace, 'x' | 'y'>>()
     const flows = new Map((snap.traffic?.services ?? []).map(f => [f.namespace + '/' + f.service, f.rps]))
@@ -719,10 +659,10 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const slot = (i: number) => ({ x: corner[0] - 6.5, y: corner[1] + GATE_FROM + Math.max(0, leftGates - 1) * GATE_GAP + 3 + i * 6, w: 2.4 })
   const off0 = store && !storeInside ? 1 : 0
   const dstation: DatastorePlace | undefined = store && (() => {
-    if (storeInside && L.extras[0]) {
-      // Its pad fills its cell, as a node's slab does.
-      const c = L.extras[0], w = c.w - 0.6, x = c.x + 0.3, y = c.y + 0.3
-      return { d: store, x, y, w, depth: w, inside: true, top: [x + w / 2, y + w / 2, 1.8] }
+    if (storeInside && L.extras.length >= store.members.length && store.members.length) {
+      // A server per host, each in a cell of its own, as a node is.
+      const hosts = L.extras.map(c => ({ x: c.x, y: c.y, w: c.w })), c = hosts[0]
+      return { d: store, x: c.x, y: c.y, w: c.w, depth: c.w, inside: true, hosts, top: [c.x + c.w / 2, c.y + c.w / 2, 2.5] as [number, number, number] }
     }
     const s = slot(0)
     const w = Math.max(s.w, store.members.length * 0.85)
@@ -1272,7 +1212,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
 
           {/* the nodes, back to front; the datastore among them when it's on the plate */}
           {[...front.map(n => ({ d: n.x + n.y, el: <NodeView key={n.node.name} n={n} {...nodeProps} picked={pickedNode === n.node.name} /> })),
-            ...(dstation?.inside ? [{ d: dstation.x + dstation.y, el: (
+            ...(dstation?.inside ? [{ d: Math.max(...(dstation.hosts ?? [dstation]).map(h => h.x + h.y)), el: (
               <DatastoreStation key="datastore" st={dstation} lit={!!hover?.datastore}
                 onHover={e => tip(e, { datastore: true })} onLeave={() => setHover(null)} />
             ) }] : []),
@@ -1527,32 +1467,6 @@ function PodTip({ pp }: { pp: PodPlace }) {
 /** SVG text that shrinks to fit `width` (down to `min` of its size), then
  *  cuts the end with an ellipsis. Measured against a hidden copy, so it works
  *  for any font. */
-function FitText({ text, width, className, title, min = 0.6 }: { text: string; width: number; className: string; title?: string; min?: number }) {
-  const probe = useRef<SVGTextElement>(null)
-  const [fit, setFit] = useState({ size: 0, shown: text })
-  // Re-measure once the web fonts are in; the fallback is a different width.
-  const [fonts, setFonts] = useState(0)
-  useEffect(() => { document.fonts?.ready.then(() => setFonts(1)) }, [])
-  useLayoutEffect(() => {
-    const el = probe.current
-    if (!el) return
-    const full = el.getComputedTextLength()
-    const base = parseFloat(getComputedStyle(el).fontSize)
-    if (!full || full <= width) return setFit({ size: 0, shown: text })
-    const k = Math.max(min, width / full)
-    const perChar = (full / text.length) * k
-    const n = Math.floor(width / perChar)
-    setFit({ size: base * k, shown: n >= text.length ? text : text.slice(0, n - 1).replace(/[\s·-]+$/, '') + '…' })
-  }, [text, width, min, fonts])
-  return (
-    <>
-      <text ref={probe} className={className} x={0} y={0} visibility="hidden" aria-hidden>{text}</text>
-      <text className={className} x={0} y={0} style={fit.size ? { fontSize: fit.size } : undefined}>
-        {title && <title>{title}</title>}{fit.shown}
-      </text>
-    </>
-  )
-}
 
 /** A hexagon's points, flat-topped, around (cx, cy). */
 function hexPts(cx: number, cy: number, r: number) {
