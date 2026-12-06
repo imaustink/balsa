@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.36.0
+
+- **managed-macs: Argo CD health for skiff's new kinds**: `MacUser`,
+  `MacGroup`, `MacSudoers`, `MacRosetta`, `MacNVRAM`, `MacTimeMachine`,
+  `MacPrinter` and `MacLoginItem` (skiff's Phase 5). Until a cluster's
+  skiff CRDs include them, the extra keys do nothing.
+
 ## v0.35.1
 
 - **managed-macs: Argo CD could no longer sync itself.** v0.35.0 put the

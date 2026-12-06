@@ -63,7 +63,7 @@ apps:
               hs.message = applied .. " Mac(s) applied"
             end
             return hs` }}
-          {{- range list "MacHostname" "MacTimeZone" "MacPowerSettings" "MacSoftwareUpdate" "MacFirewall" "MacRemoteAccess" "HomebrewTap" "HomebrewFormula" "HomebrewCask" "MacWireGuard" "MacAppStoreApp" "MacFile" "MacSSHHostKey" "MacSSHServer" "MacSSHKey" "MacSSHAuthorizedKeys" "MacSSHKnownHosts" "MacSSHConfig" "MacDefaults" "MacLaunchService" "MacScript" }}
+          {{- range list "MacHostname" "MacTimeZone" "MacPowerSettings" "MacSoftwareUpdate" "MacFirewall" "MacRemoteAccess" "MacRosetta" "MacNVRAM" "MacTimeMachine" "MacUser" "MacGroup" "HomebrewTap" "HomebrewFormula" "HomebrewCask" "MacWireGuard" "MacAppStoreApp" "MacPrinter" "MacFile" "MacSudoers" "MacSSHHostKey" "MacSSHServer" "MacSSHKey" "MacSSHAuthorizedKeys" "MacSSHKnownHosts" "MacSSHConfig" "MacDefaults" "MacLaunchService" "MacLoginItem" "MacScript" }}
           resource.customizations.health.skiff.kurpuis.com_{{ . }}: |{{ $skiffHealth }}
           {{- end }}
           {{- end }}
