@@ -26,6 +26,15 @@
   left wall. Its hosts are now all the same height, since height means
   memory everywhere else in the grid, and the primary stands on a lit
   square. Before, the primary was drawn taller.
+- **console: nodes are servers.** Each node is a 2U chassis, more than
+  twice as tall as the old slab, so its labels fit. The front has rack
+  ears, its name and hardware (`arm64 · 4 CPU · 8.0Gi`), four drive bays,
+  a power light (green when ready, amber when cordoned, red when not
+  ready) and the update light. The side has its OS over the CPU and memory
+  meters, now readable. Before, the name, spec and meters were squeezed
+  onto a thin slab and shrank to fit.
+- **console: the plan's spare cells are at the yard's edge**, not a bare
+  patch at the plate's front corner.
 - Console image 0.10.0.
 
 ## v0.36.0

@@ -279,7 +279,7 @@ button.link:hover { text-decoration: underline; }
 
 .node-name { font: 700 13px var(--display); letter-spacing: .12em; fill: hsl(190 60% 82%); paint-order: stroke; }
 .node-meta { font: 8.5px var(--mono); fill: hsl(200 40% 62%); letter-spacing: .04em; }
-.node-bar-label { font: 7.5px var(--mono); fill: hsl(200 40% 70%); }
+.node-bar-label { font: 9px var(--mono); fill: hsl(200 40% 72%); letter-spacing: .04em; }
 .loadbar { transition: width .8s ease; }
 .zone-label { font: 600 11px var(--display); letter-spacing: .1em; fill: hsl(190 70% 72%); }
 .lb-label { font: 600 10.5px var(--mono); fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, .6); stroke-width: 3px; text-anchor: middle; }
@@ -1405,3 +1405,15 @@ textarea.raw { width: 100%; height: 100%; min-height: 400px; resize: none; paddi
 .bk-link.wire .bk-flow { opacity: .3; }
 .bk-link.wire.feed .bk-flow { opacity: .14; }
 .bk-link.wire.active .bk-flow { opacity: 1; }
+
+/* A node's chassis: a 2U server's front and side. */
+.chassis-ear { fill: hsl(var(--hue) 25% 17%); stroke: hsl(var(--hue) 60% 60% / .25); stroke-width: .6; }
+.chassis-screw { fill: hsl(var(--hue) 20% 40%); }
+.chassis-bezel { fill: hsl(var(--hue) 50% 5%); stroke: hsl(var(--hue) 70% 64% / .2); stroke-width: .6; }
+.chassis-bay rect:first-child { fill: hsl(var(--hue) 35% 10%); stroke: hsl(var(--hue) 60% 55% / .3); stroke-width: .5; }
+.chassis-bay .bay-led { fill: hsl(var(--hue) 20% 25%); }
+.chassis-bay .bay-led.on { fill: hsl(160 100% 60% / .75); }
+.power-led.on { fill: hsl(150 100% 58%); filter: drop-shadow(0 0 2px hsl(150 100% 55%)); }
+.power-led.held { fill: hsl(40 100% 60%); filter: drop-shadow(0 0 2px hsl(40 100% 55%)); }
+.power-led.down { fill: hsl(350 90% 58%); }
+.loadbar-track { fill: hsl(190 60% 20% / .6); }
