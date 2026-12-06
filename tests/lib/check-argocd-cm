@@ -20,7 +20,7 @@ bad = [k for k in cm if not KEY.match(k)]
 assert not bad, f"invalid ConfigMap keys in argocd-cm: {bad}"
 if "--skiff" in sys.argv:
     health = sorted(k.rsplit("_", 1)[1] for k in cm if k.startswith("resource.customizations.health.skiff.kurpuis.com_"))
-    for kind in ["HomebrewCask", "MacFile", "MacSSHServer", "MacWireGuard"]:
+    for kind in ["HomebrewCask", "MacFile", "MacSSHServer", "MacWireGuard", "MacUser", "MacTimeMachine"]:
         assert kind in health, f"no health check for {kind}: {health}"
     lua = {cm[f"resource.customizations.health.skiff.kurpuis.com_{k}"] for k in health}
     assert len(lua) == 1 and "status.nodes" in lua.pop(), "the skiff health checks differ"
