@@ -110,6 +110,8 @@ type Node struct {
 	// The system-upgrade-controller Plans that run on this node (OS and
 	// k3s upgrades), and whether this node has had each one's latest run.
 	Upgrades []NodeUpgrade `json:"upgrades,omitempty"`
+	// The tunnel it reaches the cluster through, when it's away (vpn.go).
+	VPN *NodeVPN `json:"vpn,omitempty"`
 	// Whether the node waits for a reboot after an update (kured's
 	// kured_reboot_required). Nil: unknown (no kured).
 	RebootRequired *bool `json:"rebootRequired,omitempty"`
@@ -425,4 +427,16 @@ type ProposeResult struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
 	Branch string `json:"branch"`
+}
+
+// NodeVPN is the tunnel a node comes in through (vpn.go).
+type NodeVPN struct {
+	Kind     string   `json:"kind"`               // wireguard, or what the node's annotation says
+	Name     string   `json:"name,omitempty"`     // the tunnel's: wg show <name>
+	Address  string   `json:"address,omitempty"`  // this end's address, with its prefix
+	Endpoint string   `json:"endpoint,omitempty"` // the server it dials, host:port
+	Networks []string `json:"networks,omitempty"` // what goes through it
+	Phase    string   `json:"phase,omitempty"`    // skiff's: Applied, Pending, Failed...
+	Message  string   `json:"message,omitempty"`
+	From     string   `json:"from"` // where the console learned of it
 }

@@ -196,6 +196,10 @@ apps:
             - apiGroups: [upgrade.cattle.io]
               resources: [plans]
               verbs: [get, list, watch]
+            # Nodes on a VPN: skiff's WireGuard tunnels (managed-macs).
+            - apiGroups: [skiff.kurpuis.com]
+              resources: [macwireguards]
+              verbs: [get, list, watch]
             {{- if $externalDNS }}
             # Public DNS records: external-dns's DNSEndpoints.
             - apiGroups: [externaldns.k8s.io]

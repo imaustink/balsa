@@ -15,8 +15,10 @@ import { DatastoreStation, DatastoreTip, memberTop, type DatastorePlace } from '
 import { usePanZoom, type Bounds } from './usePanZoom'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 import { FitText, Server, SideMeter, SLAB_H } from './Server'
+import { Tunnel, VpnPlate, VpnTip } from './Vpn'
 
 const PAD = 0.45
+const AWAY_GAP = 3.2, AWAY_M = 1.2 // the away plate: its gap from the network's, its margin
 const CUBE = 0.64
 const H_MAX = 2.3
 // Gates: an address traffic comes in by, a doorway in the plate's back
@@ -270,9 +272,12 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   const unitOf = new Map<string, Unit>()
   const unitIdx = new Map<string, number>()
   units.forEach((u, i) => { unitOf.set(u.id, u); unitIdx.set(u.id, i) })
-  const nodes = snap.nodes ?? []
+  const all = snap.nodes ?? []
+  // The nodes on the network stand on its plate; those in through a VPN,
+  // off it, on a plate of their own.
+  const nodes = all.filter(n => !n.vpn), awayNodes = all.filter(n => n.vpn)
   const byNode = new Map<string, Pod[]>()
-  for (const n of nodes) byNode.set(n.name, [])
+  for (const n of all) byNode.set(n.name, [])
   const unscheduled: Pod[] = []
   for (const u of units) for (const p of u.pods) {
     const list = byNode.get(p.node)
@@ -334,7 +339,15 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   const extras = Array.from({ length: extra }, (_, i) => ({ ...at(first + i, w), w }))
   // The plate: the cells, and a margin all round.
   const plate = { x0: -PLATE_M, y0: -PLATE_M, x1: NC * pitch - NODE_GAP + PLATE_M, y1: NR * pitch - NODE_GAP + PLATE_M }
-  return { placed, pending, extras, w, plate, K }
+  // Away: a column off the plate's front-right edge, the tunnels coming to
+  // it along the outside of the right wall.
+  const ax = plate.x1 + AWAY_GAP + AWAY_M
+  const away: NodePlace[] = awayNodes.map((node, j) => {
+    const x = ax, y = j * pitch
+    return { node, w, x, y, cx: x + w / 2, cy: y + w / 2, pods: place(byNode.get(node.name)!, x, y, side) }
+  })
+  const awayPlate = away.length ? { x0: ax - AWAY_M, y0: -AWAY_M, x1: ax + w + AWAY_M, y1: (away.length - 1) * pitch + w + AWAY_M } : null
+  return { placed: [...placed, ...away], away, awayPlate, pending, extras, w, plate, K }
 }
 
 const statusClass = (p: Pod) => `pod s-${p.status}`
@@ -516,7 +529,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const [over, setOver] = useState<SVGGElement | null>(null)
   const motion = useMemo(() => ({ under, over }), [under, over])
   const [hover, setHover] = useState<{
-    pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; datastore?: boolean
+    pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; datastore?: boolean; vpn?: Node
     site?: Site; svc?: SvcPlace; record?: Rec; unit?: string; units?: string[]; x: number; y: number
   } | null>(null)
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
@@ -719,6 +732,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     corners.push(P(router.x, router.y, 6.5), P(router.x - 3, router.y + 3, 0), P(router.x + 3, router.y, 0))
     for (const g of gates) { const [gx, gy] = P(...g.top); corners.push([gx - 70, gy - 40], [gx + 70, gy]) }
     if (staged.length) corners.push(P(holo.x, holo.y, 4), P(holo.x + holo.w, holo.y, 3), P(holo.x + holo.w, holo.y + holo.d, 0))
+    if (L.awayPlate) { const a = L.awayPlate; corners.push(P(a.x0, a.y0), P(a.x1, a.y0), P(a.x0, a.y1, 0), P(a.x1, a.y1)); corners.push([P(a.x0, a.y1)[0] - 10, P(a.x0, a.y1)[1] + 40]) }
     if (dstation) corners.push(P(dstation.x, dstation.y, 3), P(dstation.x - 4, dstation.y + 2.4 + 3, 0), P(dstation.x + dstation.w, dstation.y + 2.4, 0))
     for (const s of [...stations, ...pstations]) corners.push(P(s.x, s.y, 3), P(s.x - 4, s.y + s.w + 3, 0), P(s.x + s.w, s.y + s.w, 0))
     // Public DNS: each column's foot, its chips, and the sign left of them.
@@ -1022,6 +1036,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       <svg width="100%" height="100%" className="scene-back">
         <g transform={viewT}>
           {floor}
+          {L.awayPlate && <VpnPlate p={L.awayPlate} nodes={L.away.map(n => n.node)} />}
 
 
           {/* DNS the internet uses, behind the router: records, and where each goes */}
@@ -1107,6 +1122,14 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           <g className="beams">{beams}</g>
           <g className="backup-links">{backupLinks}</g>
           <g className="kine-links">{kineLinks}</g>
+          {/* the tunnels in from away: from the router, outside the right wall */}
+          <g className="vpn-tunnels">
+            {L.away.map((n, j) => (
+              <Tunnel key={n.node.name} n={n.node} lit={hover?.vpn?.name === n.node.name || pickedNode === n.node.name}
+                from={[router.x + router.w / 2, corner[1] - 0.8 - j * 0.4, 0]} to={[n.cx, n.cy, SLAB_H]}
+                onHover={e => tip(e, { vpn: n.node })} onLeave={() => setHover(null)} />
+            ))}
+          </g>
         </g>
       </svg>
       <svg width="100%" height="100%" className="scene-motion"><g transform={viewT} ref={setUnder} /></svg>
@@ -1247,7 +1270,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.datastore || hover.site || hover.svc || hover.record) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.datastore || hover.vpn || hover.site || hover.svc || hover.record) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
           {hover.svc && <SvcTip v={hover.svc} />}
           {hover.record && <RecordTip x={hover.record} recs={recs} site={siteByHost.get(hover.record.r.name)} />}
@@ -1256,6 +1279,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && sameGate(gateFor(u), hover.gate)).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
           {hover.provider && <ProviderTip p={hover.provider.p} />}
+          {hover.vpn && <VpnTip n={hover.vpn} />}
           {hover.datastore && store && <DatastoreTip d={store} servers={serverNodes(snap.nodes ?? []).length} />}
           {hover.backup && <BackupTip t={hover.backup.t} links={ups.filter(u => u.target === hover.backup!.t.id)} now={now} />}
           {hover.router && !snap.router && (

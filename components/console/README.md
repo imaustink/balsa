@@ -584,6 +584,33 @@ The grid's **rack** and **trace** buttons show the same cluster as lists:
 a rack unit per node with its pods slotted in, or each app from its way in
 to the nodes its pods run on.
 
+### Nodes in through a VPN
+
+A node that joins the cluster through a VPN, from away from home, isn't on
+the nodes' network, so the grid doesn't stand it on its plate. It stands on
+a plate of its own off the network's right edge, named for the tunnel
+(`AWAY · WIREGUARD HOME`), with its tunnel address and what it dials. Its
+tunnel runs from the router, along the outside of the right wall, to the
+node, with a padlock where it turns: requests travel along it while it's
+up; it's amber while being set up, and dashed red with no dots when it's
+down or the node isn't ready. Hover it for the address, the endpoint, the
+networks routed through it, its state and where the console learned it.
+
+The console learns a node is away from either of these, the annotations
+first:
+
+- **Annotations on the Node**: `balsa.imaustink.github.io/vpn` names the
+  kind of VPN (`wireguard`, `tailscale`, ...) and
+  `balsa.imaustink.github.io/vpn-address` the node's address in it. Use
+  these for any VPN the console doesn't read, or to override what it does.
+- **skiff's `MacWireGuard`** (`skiff.kurpuis.com/v1alpha1`): each node in
+  its `status.nodes` comes in through that tunnel, with its addresses,
+  peers' endpoint and allowed IPs, and its phase. Ones with `ensure:
+  absent` or `Disabled` are skipped. The console's ClusterRole can read
+  them (get, list, watch); without the CRD nothing changes.
+
+With no node away, the grid is as before.
+
 ### Node actions
 
 Some things aren't a state to keep in git, just something to do now. They're

@@ -57,7 +57,7 @@ test('roll an OS upgrade across the nodes: a pull request, then node by node', a
 test('the rack and the trace: the same cluster as lists', async ({ page }) => {
   await open(page)
   await page.getByRole('tab', { name: 'rack' }).click()
-  await expect(page.locator('.ru')).toHaveCount(5)
+  await expect(page.locator('.ru')).toHaveCount(6)
   await expect(page.locator('.ru.cordoned')).toContainText('pi-04')
   await page.locator('.ru', { hasText: 'nuc-01' }).locator('.bezel').click()
   await expect(page.locator('.node-panel').getByRole('heading', { name: 'nuc-01' })).toBeVisible()
@@ -65,4 +65,17 @@ test('the rack and the trace: the same cluster as lists', async ({ page }) => {
   await expect(page.locator('.flow', { hasText: 'minecraft' }).first()).toContainText('192.0.2.')
   await page.reload()
   await expect(page.locator('.flows')).toBeVisible() // remembered
+})
+
+test('a node away from home: off the plate, in through a WireGuard tunnel from the router', async ({ page }) => {
+  await open(page)
+  await expect(page.locator('.vpn-plate')).toContainText('AWAY · WIREGUARD HOME')
+  const tunnel = page.locator('.vpn-tunnel[data-node="mac-01"]')
+  await expect(tunnel).toHaveClass(/t-up/)
+  await expect(page.locator('.scene-motion .vpn-dots')).toHaveCount(1)
+  await tunnel.locator('.vpn-lock').hover({ force: true })
+  const tip = page.locator('.tooltip')
+  await expect(tip).toContainText('WIREGUARD · home')
+  await expect(tip).toContainText('mac-01 comes in through it')
+  await expect(tip).toContainText('from MacWireGuard mac-system/mac-01')
 })

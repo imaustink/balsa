@@ -47,6 +47,15 @@
   console stops polling while its tab is hidden.
 - **console: the plan's spare cells are at the yard's edge**, not a bare
   patch at the plate's front corner.
+- **console: nodes in through a VPN stand off the plate**, on an away plate
+  of their own named for the tunnel, with a tunnel from the router to each:
+  a padlock, requests along it while it's up, amber while being set up,
+  dashed red when down. Hover it for the address, endpoint, routed networks
+  and state. The console reads skiff's `MacWireGuard` resources (its
+  ClusterRole gains get, list and watch on `macwireguards.skiff.kurpuis.com`)
+  and, first, the Node annotations `balsa.imaustink.github.io/vpn` and
+  `balsa.imaustink.github.io/vpn-address`, for any other VPN. With no node
+  away, nothing changes.
 - Console image 0.10.0.
 
 ## v0.36.0

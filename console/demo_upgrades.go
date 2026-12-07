@@ -36,6 +36,9 @@ func demoUpgrades(s *Snapshot) {
 	}}
 	for i := range s.Nodes {
 		n := &s.Nodes[i]
+		if n.VPN != nil { // a Mac: skiff's, not k3s's
+			continue
+		}
 		k3s := "agent-plan"
 		if len(n.Roles) > 0 {
 			k3s = "server-plan"
