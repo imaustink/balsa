@@ -365,7 +365,8 @@ wired `clients`) and, on an access point, wireless `clients` (`mac`, `ip`,
 `name`, `essid`, `signal`, `rxBytes`, `txBytes`). With `BALSA_ROUTER` set
 (see [the router](#the-router)), the router object's `status.site` gives the
 internet link (`wan: {up, ip, isp, latencyMs, downloadBps, uploadBps,
-uptime, availability}`) and client counts. Only devices with an object are
+uptime, availability}`), client counts, and the ways in from away
+(`remoteAccess`, see [from away](#from-away)). Only devices with an object are
 shown: unifi-operator's `unifi-export` writes one for every adopted device.
 
 A client whose address is a node's is that node: its row says so, and the
@@ -584,20 +585,39 @@ The grid's **rack** and **trace** buttons show the same cluster as lists:
 a rack unit per node with its pods slotted in, or each app from its way in
 to the nodes its pods run on.
 
-### Nodes in through a VPN
+### From away
 
-A node that joins the cluster through a VPN, from away from home, isn't on
-the nodes' network, so the grid doesn't stand it on its plate. It stands on
-a plate of its own off the network's right edge, named for the tunnel
-(`AWAY · WIREGUARD HOME`), with its tunnel address and what it dials. Its
-tunnel runs from the router, along the outside of the right wall, to the
-node, with a padlock where it turns: requests travel along it while it's
-up; it's amber while being set up, and dashed red with no dots when it's
-down or the node isn't ready. Hover it for the address, the endpoint, the
-networks routed through it, its state and where the console learned it.
+The ways into the lab from away, and who is on them now, stand on a plate
+of their own off the network's right edge, **FROM AWAY**: a lane for each
+way in, headed along its side with what it is and how many are connected
+(`WIREGUARD · :51820`, `1 connected`). A tunnel runs to each lane from the
+router, along the outside of the right wall, with a padlock on it. Requests
+travel along it while anyone is connected; it's faint and dashed while no
+one is, amber while a node's tunnel is being set up, and dashed red with no
+dots when one is down. In the lane stand the clients connected through it,
+each a small device with its name, address and how long it's been on, and
+the nodes that come in by it, as servers. Hover a tunnel for what it is,
+where it gives addresses and everyone on it; hover a client for its
+traffic.
 
-The console learns a node is away from either of these, the annotations
-first:
+The ways in come from the router object's `status.site.remoteAccess` (with
+`BALSA_ROUTER`; unifi-operator 0.11.0 and later reports the router's VPN
+servers and UniFi Teleport there):
+
+```yaml
+remoteAccess:
+- type: teleport          # wireguard, openvpn, l2tp, teleport, ...
+  name: Teleport
+  subnet: 192.0.2.129/28
+  clients: [{name: travel-router, ip: 192.0.2.134, uptime: 583, rxBytes: 55055532, txBytes: 264517032}]
+- type: wireguard
+  name: WireGuard
+  subnet: 192.0.2.145/28
+  port: 51820
+```
+
+A node is away when it comes in through a VPN, which the console learns
+from either of these, the annotations first:
 
 - **Annotations on the Node**: `balsa.imaustink.github.io/vpn` names the
   kind of VPN (`wireguard`, `tailscale`, ...) and
@@ -609,7 +629,11 @@ first:
   absent` or `Disabled` are skipped. The console's ClusterRole can read
   them (get, list, watch); without the CRD nothing changes.
 
-With no node away, the grid is as before.
+An away node stands in the lane of the way in whose subnet holds its
+tunnel address (or else the first of its kind), and isn't drawn again as a
+client there. One the router doesn't report gets a lane of its own, named
+for its tunnel. With no way in reported and no node away, the grid is as
+before.
 
 ### Node actions
 

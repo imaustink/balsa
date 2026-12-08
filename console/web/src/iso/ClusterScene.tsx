@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Container, Forward, Node, Pod, Router, Service, SiteCheck, Snapshot, Volume } from '../lib/api'
+import type { Container, Forward, Node, Pod, RemoteClient, Router, Service, SiteCheck, Snapshot, Volume } from '../lib/api'
 import { chainDown, chainUp, classifyRecords, goesLabel, networkLabel, nodeNetwork, subnetParts, type Rec } from '../lib/records'
 import { networkOf } from '../lib/firewall'
 import { columnH, columnOffsets, recordColumns, RecordColumnView, type RecColumn } from './PublicDNS'
@@ -15,10 +15,12 @@ import { DatastoreStation, DatastoreTip, memberTop, type DatastorePlace } from '
 import { usePanZoom, type Bounds } from './usePanZoom'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 import { FitText, Server, SideMeter, SLAB_H } from './Server'
-import { Tunnel, VpnPlate, VpnTip } from './Vpn'
+import { remoteLanes, type Lane } from '../lib/vpn'
+import { ClientTip, LaneTip, LaneTunnel, RemoteClientView, RemotePlate, type LanePlace } from './Vpn'
 
 const PAD = 0.45
 const AWAY_GAP = 3.2, AWAY_M = 1.2 // the away plate: its gap from the network's, its margin
+const LANE_HEAD = 0.3, LANE_MIN = 3.2, LANE_GAP = 0.6 // a lane's room before its first item, its least length (its header runs along it), and the room between lanes
 const CUBE = 0.64
 const H_MAX = 2.3
 // Gates: an address traffic comes in by, a doorway in the plate's back
@@ -339,15 +341,41 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   const extras = Array.from({ length: extra }, (_, i) => ({ ...at(first + i, w), w }))
   // The plate: the cells, and a margin all round.
   const plate = { x0: -PLATE_M, y0: -PLATE_M, x1: NC * pitch - NODE_GAP + PLATE_M, y1: NR * pitch - NODE_GAP + PLATE_M }
-  // Away: a column off the plate's front-right edge, the tunnels coming to
-  // it along the outside of the right wall.
+  // From away: a plate off the network's right edge, a lane on it for each
+  // way in (the router's VPN servers and Teleport, and node tunnels it
+  // doesn't report), its nodes and its clients in a column; the tunnels
+  // come to it along the outside of the right wall.
   const ax = plate.x1 + AWAY_GAP + AWAY_M
-  const away: NodePlace[] = awayNodes.map((node, j) => {
-    const x = ax, y = j * pitch
-    return { node, w, x, y, cx: x + w / 2, cy: y + w / 2, pods: place(byNode.get(node.name)!, x, y, side) }
+  const lanes = remoteLanes(snap.network?.remoteAccess, awayNodes)
+  const away: NodePlace[] = []
+  const cs = Math.min(1.1, w * 0.3) // a client's box
+  const step = Math.min(0.3, (AWAY_M - 0.5) / Math.max(1, lanes.length - 1))
+  let y = 0
+  const lanePlaces: LanePlace[] = lanes.map((lane, j) => {
+    const y0 = y
+    y += LANE_HEAD
+    const ns = lane.nodes.map(node => {
+      const p: NodePlace = { node, w, x: ax, y, cx: ax + w / 2, cy: y + w / 2, pods: place(byNode.get(node.name)!, ax, y, side) }
+      away.push(p)
+      y += pitch
+      return p
+    })
+    const clients = lane.clients.map(c => {
+      const p = { c, x: ax, y, s: cs, cx: ax + cs / 2, cy: y + cs / 2 }
+      y += cs + 0.7
+      return p
+    })
+    const ends = [...ns.map(n => n.cy), ...clients.map(c => c.cy)]
+    y = Math.max(y, y0 + LANE_MIN)
+    // Nested so they never cross: the back lane's tunnel turns in nearest
+    // the column and runs furthest from the wall.
+    const k = lanes.length - 1 - j
+    const lp = { lane, x: ax, w, y0, y1: y, k, tx: ax - AWAY_M + 0.3 + k * step, endY: ends.length ? Math.max(...ends) : y0 + 1, nodes: ns, clients }
+    y += LANE_GAP
+    return lp
   })
-  const awayPlate = away.length ? { x0: ax - AWAY_M, y0: -AWAY_M, x1: ax + w + AWAY_M, y1: (away.length - 1) * pitch + w + AWAY_M } : null
-  return { placed: [...placed, ...away], away, awayPlate, pending, extras, w, plate, K }
+  const awayPlate = lanes.length ? { x0: ax - AWAY_M, y0: -AWAY_M, x1: ax + w + AWAY_M, y1: y - LANE_GAP + AWAY_M * 0.6 } : null
+  return { placed: [...placed, ...away], away, lanes: lanePlaces, awayPlate, pending, extras, w, plate, K }
 }
 
 const statusClass = (p: Pod) => `pod s-${p.status}`
@@ -529,7 +557,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
   const [over, setOver] = useState<SVGGElement | null>(null)
   const motion = useMemo(() => ({ under, over }), [under, over])
   const [hover, setHover] = useState<{
-    pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; datastore?: boolean; vpn?: Node
+    pod?: PodPlace; staged?: StagedApp; router?: boolean; gate?: GatePlace; backup?: StationPlace; provider?: ProviderPlace; datastore?: boolean; lane?: Lane; client?: { lane: Lane; c: RemoteClient }
     site?: Site; svc?: SvcPlace; record?: Rec; unit?: string; units?: string[]; x: number; y: number
   } | null>(null)
   const unitById = useMemo(() => new Map(units.map(u => [u.id, u])), [units])
@@ -1036,7 +1064,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
       <svg width="100%" height="100%" className="scene-back">
         <g transform={viewT}>
           {floor}
-          {L.awayPlate && <VpnPlate p={L.awayPlate} nodes={L.away.map(n => n.node)} />}
+          {L.awayPlate && <RemotePlate p={L.awayPlate} lanes={L.lanes} />}
 
 
           {/* DNS the internet uses, behind the router: records, and where each goes */}
@@ -1124,11 +1152,19 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           <g className="kine-links">{kineLinks}</g>
           {/* the tunnels in from away: from the router, outside the right wall */}
           <g className="vpn-tunnels">
-            {L.away.map((n, j) => (
-              <Tunnel key={n.node.name} n={n.node} lit={hover?.vpn?.name === n.node.name || pickedNode === n.node.name}
-                from={[router.x + router.w / 2, corner[1] - 0.8 - j * 0.4, 0]} to={[n.cx, n.cy, SLAB_H]}
-                onHover={e => tip(e, { vpn: n.node })} onLeave={() => setHover(null)} />
+            {L.lanes.map(lp => (
+              <LaneTunnel key={lp.lane.key} lp={lp}
+                lit={hover?.lane?.key === lp.lane.key || hover?.client?.lane.key === lp.lane.key || lp.nodes.some(n => n.node.name === pickedNode)}
+                from={[router.x + router.w / 2, corner[1] - 0.8 - lp.k * 0.4, 0]}
+                onHover={e => tip(e, { lane: lp.lane })} onLeave={() => setHover(null)} />
             ))}
+          </g>
+          <g className="remote-clients">
+            {L.lanes.flatMap(lp => lp.clients.map(cp => (
+              <RemoteClientView key={lp.lane.key + (cp.c.ip ?? cp.c.name)} cp={cp} type={lp.lane.type}
+                lit={hover?.client?.c === cp.c}
+                onHover={e => tip(e, { client: { lane: lp.lane, c: cp.c } })} onLeave={() => setHover(null)} />
+            )))}
           </g>
         </g>
       </svg>
@@ -1270,7 +1306,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <button onClick={pz.reset} title="Fit">⤢</button>
       </div>
 
-      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.datastore || hover.vpn || hover.site || hover.svc || hover.record) && (
+      {hover && (hover.pod || hover.staged || hover.router || hover.gate || hover.backup || hover.provider || hover.datastore || hover.lane || hover.client || hover.site || hover.svc || hover.record) && (
         <div className="tooltip" style={{ left: hover.x + 16, top: hover.y + 12 }}>
           {hover.svc && <SvcTip v={hover.svc} />}
           {hover.record && <RecordTip x={hover.record} recs={recs} site={siteByHost.get(hover.record.r.name)} />}
@@ -1279,7 +1315,8 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
           {hover.gate && <GateTip g={hover.gate} apps={units.filter(u => u.ingresses.length && sameGate(gateFor(u), hover.gate)).length} lanApps={units.filter(u => u.ingresses.length > 0).length} />}
           {hover.router && snap.router && <RouterTip r={snap.router} targets={fwd} />}
           {hover.provider && <ProviderTip p={hover.provider.p} />}
-          {hover.vpn && <VpnTip n={hover.vpn} />}
+          {hover.lane && <LaneTip lane={hover.lane} />}
+          {hover.client && <ClientTip lane={hover.client.lane} c={hover.client.c} />}
           {hover.datastore && store && <DatastoreTip d={store} servers={serverNodes(snap.nodes ?? []).length} />}
           {hover.backup && <BackupTip t={hover.backup.t} links={ups.filter(u => u.target === hover.backup!.t.id)} now={now} />}
           {hover.router && !snap.router && (

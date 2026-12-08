@@ -74,6 +74,17 @@ func demoLAN(now time.Time) *LAN {
 			Uptime: up(63.9),
 		},
 		Wired: len(demoNodes) + 1, Wireless: len(ap.Clients),
+		// Two ways in from away: WireGuard, which the Mac comes in by
+		// (it stands on the grid as its node), and Teleport.
+		RemoteAccess: []RemoteServer{
+			{Type: "teleport", Name: "Teleport", Subnet: "100.64.1.1/24", Clients: []RemoteClient{
+				{Name: "travel-router", IP: "100.64.1.6", Uptime: 583, RxBytes: int64(55e6 * wobble("tp-rx", now)), TxBytes: int64(264e6 * wobble("tp-tx", now))},
+			}},
+			{Type: "wireguard", Name: "WireGuard", Subnet: "100.64.0.1/24", Port: 51820, Clients: []RemoteClient{
+				{Name: "mac-01", IP: "100.64.0.10", Uptime: 86400 * 3, RxBytes: 9e9, TxBytes: 2e9},
+				{Name: "phone", IP: "100.64.0.12", Uptime: 1260, RxBytes: int64(12e6 * wobble("wg-rx", now)), TxBytes: int64(3e6 * wobble("wg-tx", now))},
+			}},
+		},
 	}
 }
 

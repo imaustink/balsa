@@ -33,6 +33,28 @@ type LAN struct {
 	// Clients on the LAN, wired and wireless (the router's count).
 	Wired    int `json:"wired"`
 	Wireless int `json:"wireless"`
+	// The ways into the site from away (the router's VPN servers, UniFi
+	// Teleport), with who is connected through each now. Nil: not reported.
+	RemoteAccess []RemoteServer `json:"remoteAccess,omitempty"`
+}
+
+// RemoteServer is one way into the site from away, from the router object's
+// status.site.remoteAccess (unifi-operator 0.11.0 and later).
+type RemoteServer struct {
+	Type    string         `json:"type"` // wireguard, openvpn, l2tp, teleport, ...
+	Name    string         `json:"name"`
+	Subnet  string         `json:"subnet,omitempty"`
+	Port    int64          `json:"port,omitempty"`
+	Clients []RemoteClient `json:"clients"`
+}
+
+// RemoteClient is a client connected through a RemoteServer now.
+type RemoteClient struct {
+	Name    string `json:"name,omitempty"`
+	IP      string `json:"ip,omitempty"`
+	Uptime  int64  `json:"uptime,omitempty"` // seconds connected
+	RxBytes int64  `json:"rxBytes,omitempty"`
+	TxBytes int64  `json:"txBytes,omitempty"`
 }
 
 // WAN is the router's internet link.
@@ -180,6 +202,17 @@ func siteStatus(n *LAN, o map[string]any) {
 	}
 	if c, ok := site["clients"].(map[string]any); ok {
 		n.Wired, n.Wireless = int(i64(c, "wired")), int(i64(c, "wireless"))
+	}
+	if _, ok := site["remoteAccess"]; ok {
+		n.RemoteAccess = []RemoteServer{}
+		for _, r := range list(site, "remoteAccess") {
+			srv := RemoteServer{Type: s(r, "type"), Name: s(r, "name"), Subnet: s(r, "subnet"), Port: i64(r, "port"), Clients: []RemoteClient{}}
+			for _, c := range list(r, "clients") {
+				srv.Clients = append(srv.Clients, RemoteClient{Name: s(c, "name"), IP: s(c, "ip"),
+					Uptime: i64(c, "uptime"), RxBytes: i64(c, "rxBytes"), TxBytes: i64(c, "txBytes")})
+			}
+			n.RemoteAccess = append(n.RemoteAccess, srv)
+		}
 	}
 }
 

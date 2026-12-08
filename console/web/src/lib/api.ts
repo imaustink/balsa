@@ -113,7 +113,11 @@ export interface NetDevice {
   observedAt?: string; ready: boolean; message?: string
 }
 export interface NetFirmware { version: string; status?: 'True' | 'False' | string; reason?: string; message?: string }
-export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number }
+export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number; remoteAccess?: RemoteServer[] }
+/** One way into the site from away (a VPN server on the router, UniFi
+ *  Teleport), with who is connected through it now. */
+export interface RemoteServer { type: string; name: string; subnet?: string; port?: number; clients: RemoteClient[] }
+export interface RemoteClient { name?: string; ip?: string; uptime?: number; rxBytes?: number; txBytes?: number }
 // Mirrors console/datastore.go: the Patroni cluster k3s keeps its state in
 // (kine). role: Patroni's (leader, replica, sync_standby, ...); role and
 // state are missing when unknown. lag: WAL bytes behind the primary.

@@ -67,15 +67,20 @@ test('the rack and the trace: the same cluster as lists', async ({ page }) => {
   await expect(page.locator('.flows')).toBeVisible() // remembered
 })
 
-test('a node away from home: off the plate, in through a WireGuard tunnel from the router', async ({ page }) => {
+test('from away: the router\'s ways in, a tunnel each from the router, and who is on them', async ({ page }) => {
   await open(page)
-  await expect(page.locator('.vpn-plate')).toContainText('AWAY · WIREGUARD HOME')
-  const tunnel = page.locator('.vpn-tunnel[data-node="mac-01"]')
-  await expect(tunnel).toHaveClass(/t-up/)
-  await expect(page.locator('.scene-motion .vpn-dots')).toHaveCount(1)
-  await tunnel.locator('.vpn-lock').hover({ force: true })
+  await expect(page.locator('.vpn-plate')).toContainText('FROM AWAY')
+  await expect(page.locator('.vpn-plate')).toContainText('2 ways in · 3 connected')
+  for (const k of ['teleport/Teleport', 'wireguard/WireGuard'])
+    await expect(page.locator(`.vpn-tunnel[data-lane="${k}"]`)).toHaveClass(/t-up/)
+  await expect(page.locator('.scene-motion .vpn-dots')).toHaveCount(2)
+  // the Mac stands in WireGuard's lane as its node; the phone and the travel router as clients
+  await expect(page.locator('.remote-client')).toHaveCount(2)
+  await page.locator('.remote-client[data-ip="100.64.1.6"]').hover({ force: true })
   const tip = page.locator('.tooltip')
-  await expect(tip).toContainText('WIREGUARD · home')
-  await expect(tip).toContainText('mac-01 comes in through it')
+  await expect(tip).toContainText('travel-router')
+  await expect(tip).toContainText('connected from away through Teleport')
+  await page.locator('.vpn-tunnel[data-lane="wireguard/WireGuard"] .vpn-lock').hover({ force: true })
+  await expect(tip).toContainText('mac-01 (node)')
   await expect(tip).toContainText('from MacWireGuard mac-system/mac-01')
 })

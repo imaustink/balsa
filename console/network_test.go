@@ -85,6 +85,11 @@ func TestNetworkRead(t *testing.T) {
 		"status": map[string]any{"site": map[string]any{
 			"wan":     map[string]any{"up": true, "ip": "198.51.100.1", "isp": "Fiber", "latencyMs": int64(9), "downloadBps": int64(1000), "uploadBps": int64(200), "uptime": int64(60), "availability": "99.9"},
 			"clients": map[string]any{"wired": int64(4), "wireless": int64(7)},
+			"remoteAccess": []any{
+				map[string]any{"type": "teleport", "name": "Teleport", "subnet": "192.0.2.129/28", "clients": []any{
+					map[string]any{"name": "travel-router", "ip": "192.0.2.134", "uptime": int64(583), "rxBytes": int64(55), "txBytes": int64(264)}}},
+				map[string]any{"type": "wireguard", "name": "WireGuard", "subnet": "192.0.2.145/28", "port": int64(51820)},
+			},
 		}},
 	})
 	k, _, _ := netKube(nil, testAP(), testSwitch(map[string]any{
@@ -114,6 +119,9 @@ func TestNetworkRead(t *testing.T) {
 	}
 	if n.WAN == nil || !n.WAN.Up || n.WAN.ISP != "Fiber" || n.WAN.LatencyMs != 9 || n.Wired != 4 || n.Wireless != 7 {
 		t.Errorf("site: %+v %+v", n.WAN, n)
+	}
+	if got := fmt.Sprintf("%+v", n.RemoteAccess); got != "[{Type:teleport Name:Teleport Subnet:192.0.2.129/28 Port:0 Clients:[{Name:travel-router IP:192.0.2.134 Uptime:583 RxBytes:55 TxBytes:264}]} {Type:wireguard Name:WireGuard Subnet:192.0.2.145/28 Port:51820 Clients:[]}]" {
+		t.Errorf("remoteAccess: %s", got)
 	}
 
 	none := &Kube{}

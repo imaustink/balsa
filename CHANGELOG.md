@@ -47,15 +47,22 @@
   console stops polling while its tab is hidden.
 - **console: the plan's spare cells are at the yard's edge**, not a bare
   patch at the plate's front corner.
-- **console: nodes in through a VPN stand off the plate**, on an away plate
-  of their own named for the tunnel, with a tunnel from the router to each:
-  a padlock, requests along it while it's up, amber while being set up,
-  dashed red when down. Hover it for the address, endpoint, routed networks
-  and state. The console reads skiff's `MacWireGuard` resources (its
-  ClusterRole gains get, list and watch on `macwireguards.skiff.kurpuis.com`)
-  and, first, the Node annotations `balsa.imaustink.github.io/vpn` and
-  `balsa.imaustink.github.io/vpn-address`, for any other VPN. With no node
-  away, nothing changes.
+- **console: the ways in from away, and who is on them.** Off the
+  network's right edge, a FROM AWAY plate has a lane for each way into the
+  lab (the router's VPN servers and UniFi Teleport), headed with how many
+  are connected, and a tunnel to it from the router: requests along it
+  while anyone is on it, faint and dashed while no one is. The clients
+  connected now stand in their lane as small devices, with their name,
+  address and how long they've been on; hover one for its traffic. The ways
+  in come from the router object's `status.site.remoteAccess`, which
+  unifi-operator reports from 0.11.0; without it, nothing changes.
+- **console: nodes in through a VPN stand off the plate**, as servers in the
+  lane of the way in they come by (or a lane of their own), amber while
+  their tunnel is being set up, dashed red when it's down. The console
+  reads skiff's `MacWireGuard` resources (its ClusterRole gains get, list
+  and watch on `macwireguards.skiff.kurpuis.com`) and, first, the Node
+  annotations `balsa.imaustink.github.io/vpn` and
+  `balsa.imaustink.github.io/vpn-address`, for any other VPN.
 - Console image 0.10.0.
 
 ## v0.36.0
