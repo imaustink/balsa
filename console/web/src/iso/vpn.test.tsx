@@ -49,11 +49,11 @@ describe('lib/vpn', () => {
     expect(vpnTitle(wg({ kind: 'tailscale', name: undefined }))).toBe('Tailscale')
   })
   it('subnets', () => {
-    expect(inSubnet('192.168.5.10', '192.168.5.1/24')).toBe(true)
-    expect(inSubnet('192.168.6.10', '192.168.5.1/24')).toBe(false)
+    expect(inSubnet('192.0.2.10', '192.0.2.1/24')).toBe(true)
+    expect(inSubnet('198.51.100.10', '192.0.2.1/24')).toBe(false)
     expect(inSubnet('100.64.0.10/32', '100.64.0.0/16')).toBe(true)
-    expect(inSubnet(undefined, '10.0.0.0/8')).toBe(false)
-    expect(inSubnet('10.0.0.1', 'nonsense')).toBe(false)
+    expect(inSubnet(undefined, '203.0.113.0/24')).toBe(false)
+    expect(inSubnet('203.0.113.1', 'nonsense')).toBe(false)
   })
   it('lanes: a node goes to the server holding its address and isn\'t also a client; a tunnel the router doesn\'t report gets its own', () => {
     const base = demoSnap().nodes![0]

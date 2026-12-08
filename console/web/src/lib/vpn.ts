@@ -61,7 +61,7 @@ function toInt(ip: string): number | null {
   return ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0
 }
 
-/** Whether ip is in cidr (IPv4; "10.0.5.1/24" counts as its /24). */
+/** Whether ip is in cidr (IPv4; "192.0.2.1/24" counts as its /24). */
 export function inSubnet(ip: string | undefined, cidr: string | undefined): boolean {
   if (!ip || !cidr) return false
   const [net, bits] = cidr.split('/')
