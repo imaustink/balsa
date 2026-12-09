@@ -616,6 +616,11 @@ remoteAccess:
   port: 51820
 ```
 
+The clients are whoever the router itself lists as connected. UniFi
+Network 11.1 lists Teleport clients but not WireGuard peers (its VPN health
+counts them as zero too), so there a WireGuard lane holds only the nodes
+that come in by it, from the sources below.
+
 A node is away when it comes in through a VPN, which the console learns
 from either of these, the annotations first:
 
