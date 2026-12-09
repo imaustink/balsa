@@ -49,7 +49,7 @@ describe('where a node is', () => {
       mac(base, { lan: wifi }), // at home on Default, tunnel up
       mac(base, { name: 'mac-02', vpn: undefined, ip: '203.0.113.20' }), // on IoT, no tunnel
       mac(base, { name: 'mac-03' }), // away
-      mac(base, { name: 'mac-04', vpn: undefined, ip: '10.9.9.9' }), // on no network the firewall knows
+      mac(base, { name: 'mac-04', vpn: undefined, ip: '100.64.9.9' }), // on no network the firewall knows
     )
     const net = nodeNetwork(s)!
     expect(net.net.name).toBe('Servers')

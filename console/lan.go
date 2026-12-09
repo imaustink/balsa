@@ -13,7 +13,7 @@ import (
 // the Wi-Fi.
 const (
 	// annMACs lists a node's hardware addresses on a network now,
-	// "aa:bb:cc:dd:ee:ff,...". Set it (or have an agent keep it) for a node
+	// "00:00:5e:00:53:01,...". Set it (or have an agent keep it) for a node
 	// the console should find by them.
 	annMACs = "balsa.imaustink.github.io/macs"
 	// skiff keeps the same on each Mac.
