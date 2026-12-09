@@ -61,12 +61,57 @@ describe('the graph: the datastore', () => {
   it('a station with a cylinder per host, the primary marked, a link from each server', () => {
     scene()
     const st = document.querySelector('.datastore-station')!
-    expect(st.textContent).toContain('K3S DATASTORE')
-    expect(st.textContent).toContain('db-c · replica · 16 KiB behind')
     expect([...st.querySelectorAll('.ds-member')].map(e => e.getAttribute('data-member'))).toEqual(['db-a', 'db-b', 'db-c'])
     expect(st.querySelector('.ds-member.primary')?.getAttribute('data-member')).toBe('db-a')
+    // the primary stands on a lit square, not taller: height is memory elsewhere
+    expect(st.querySelectorAll('.ds-mark')).toHaveLength(1)
+    expect(st.querySelector('.ds-member.primary .ds-mark')).not.toBeNull()
+    const tops = [...st.querySelectorAll('.ds-member ellipse')].map(e => Number(e.getAttribute('cy')) - Number(e.parentElement!.querySelector('path')!.getAttribute('d')!.match(/L[\d.-]+,([\d.-]+)/)![1]))
+    expect(new Set(tops.map(t => t.toFixed(1))).size).toBe(1)
     expect(st.classList).toContain('ds-ok')
     expect(document.querySelectorAll('.kine-link')).toHaveLength(3)
+  })
+  it('its hosts on the nodes\' network: on the plate, named on its slab like a node', () => {
+    scene()
+    const st = document.querySelector('.datastore-station')!
+    expect(st.textContent).toContain('DATASTORE')
+    expect(st.textContent).toContain('Patroni · 3 hosts')
+    expect(st.textContent).not.toContain('K3S DATASTORE') // the left-wall label
+  })
+  it('on the plate: a server per host, the primary signed, WAL streaming to each replica', () => {
+    scene()
+    const st = document.querySelector('.datastore-station')!
+    expect(st.querySelectorAll('.ds-member .node-slab')).toHaveLength(3)
+    expect([...st.querySelectorAll('.ds-member .chassis-front .node-name:not([visibility])')].map(e => e.lastChild!.textContent)).toEqual(['DB-A', 'DB-B', 'DB-C'])
+    expect(st.querySelector('.ds-member.primary .ds-sign')!.textContent).toContain('PRIMARY')
+    expect(st.querySelectorAll('.ds-sign')).toHaveLength(1)
+    // db-b a sync replica in sync, db-c 16 KiB behind: both streaming, dots on each line
+    const link = (n: string) => st.querySelector(`.ds-repl[data-member="${n}"]`)!
+    expect(st.querySelectorAll('.ds-repl')).toHaveLength(2)
+    expect(link('db-b').classList).toContain('repl-ok')
+    expect(link('db-c').classList).toContain('repl-behind')
+    // the dots are drawn in the motion layer over the scene
+    expect(document.querySelector('.ds-repl-dots[data-member="db-b"]')).not.toBeNull()
+    expect(document.querySelector('.ds-repl-dots[data-member="db-c"]')).not.toBeNull()
+    expect(st.querySelector('.ds-member[data-member="db-c"] .chassis-side')!.textContent).toContain('16 KiB behind')
+  })
+  it('a replica not streaming: its line dashed red, no dots', () => {
+    const s = demoSnap()
+    s.datastore!.members[2] = { ...s.datastore!.members[2], state: 'stopped' }
+    scene(s)
+    const l = document.querySelector('.ds-repl[data-member="db-c"]')!
+    expect(l.classList).toContain('repl-down')
+    expect(document.querySelector('.ds-repl-dots[data-member="db-c"]')).toBeNull()
+  })
+  it('its hosts elsewhere: outside the plate, along its left wall, every host listed', () => {
+    const s = demoSnap()
+    s.datastore!.members = s.datastore!.members.map((m, i) => ({ ...m, address: `198.51.100.${10 + i}` }))
+    scene(s)
+    const st = document.querySelector('.datastore-station')!
+    expect(st.textContent).toContain('K3S DATASTORE')
+    expect(st.textContent).toContain('db-c · replica · 16 KiB behind')
+    expect(st.querySelectorAll('.node-slab')).toHaveLength(0) // a pad, not servers
+    expect(st.querySelectorAll('.ds-repl')).toHaveLength(2)
   })
   it('hover: its links light, and it lists every host', () => {
     scene()

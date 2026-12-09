@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUnits, stagedApps } from '../lib/model'
 import { demoRepo, demoSnap } from '../test/api'
 import { ClusterScene, heightFor, layoutSites, mainContainer, podHeight, siteName, volumeHeight } from './ClusterScene'
-import { Beam, boxFaces, faceMatrix, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, pts, T, trafficStyle } from './iso'
+import { Beam, boxFaces, faceMatrix, IsoBox, IsoCylinder, IsoFloor, IsoLabel, IsoSlab, P, pts, T, trafficStyle, wirePath } from './iso'
 import { SETTLE_MS, usePanZoom } from './usePanZoom'
 import { pod } from '../test/fixtures'
 
@@ -68,6 +68,22 @@ describe('iso shapes', () => {
   })
 })
 
+describe('wires', () => {
+  const corners = (d: string) => d.split(' ').map(s => s.slice(1).split(',').map(Number))
+  it('along the floor: down, along the first axis, across, up', () => {
+    // from a point 1 up to a point 2 up: down, along y, along x, up
+    expect(corners(wirePath([0, 0, 1], [3, 2, 2], 'y'))).toEqual([P(0, 0, 1), P(0, 0, 0), P(0, 2, 0), P(3, 2, 0), P(3, 2, 2)].map(p => p.map(v => +v.toFixed(1))))
+  })
+  it('a lane: turns across there', () => {
+    expect(corners(wirePath([0, 0, 0], [3, 4, 0], 'y', 0, 1))).toEqual([P(0, 0), P(0, 1), P(3, 1), P(3, 4)].map(p => p.map(v => +v.toFixed(1))))
+  })
+  it('a wire beam: no end dot until it lights', () => {
+    const svg = (el: React.ReactNode) => render(<svg>{el}</svg>).container
+    expect(svg(<Beam from={[0, 0, 0]} to={[2, 2, 0]} wire="x" />).querySelector('circle')).toBeNull()
+    expect(svg(<Beam from={[0, 0, 0]} to={[2, 2, 0]} wire="x" active />).querySelector('circle')).not.toBeNull()
+  })
+})
+
 describe('sites', () => {
   it('are named without the cluster domain', () => {
     expect(siteName('recipes.example.com', 'example.com')).toBe('recipes')
@@ -75,14 +91,15 @@ describe('sites', () => {
     expect(siteName('example.com.evil.io', 'example.com')).toBe('example.com.evil.io')
     expect(siteName('site.example.com')).toBe('site.example.com')
   })
-  // A ring of 8 nodes, 3 wide, radius 12, with a gap at the back.
-  const nodes = Array.from({ length: 8 }, (_, i) => {
-    const a = (5 * Math.PI) / 4 + ((i + 1.5) * 2 * Math.PI) / 10
-    return { x: 12 * Math.cos(a) - 1.5, y: 12 * Math.sin(a) - 1.5, w: 3 }
-  })
+  // A 30-unit plate, its back corner at the origin, with nodes 3 wide on
+  // every cell of a 6-unit grid past its 4 nearest diagonals.
+  const nodes = Array.from({ length: 25 }, (_, i) => ({ c: i % 5, r: Math.floor(i / 5) }))
+    .filter(({ c, r }) => c + r >= 4).map(({ c, r }) => ({ x: c * 6, y: r * 6, w: 3 }))
+  const clear = (x: number, y: number) => x > 1 && y > 1 && x < 30 && y < 30 &&
+    nodes.every(n => x < n.x - 1 || x > n.x + n.w + 1 || y < n.y - 1 || y > n.y + n.w + 1)
   it.each([1, 7, 30])('%s in rows: in order, apart, clear of the nodes', n => {
     const items = Array.from({ length: n }, (_, i) => i)
-    const out = layoutSites(items, { R: 12, nodes, spacing: 2 })
+    const out = layoutSites(items, { origin: [0, 0], clear, spacing: 2 })
     expect(out.map(o => o.item).sort((a, b) => a - b)).toEqual(items)
     const sx = (o: { x: number; y: number }) => P(o.x, o.y)[0], sy = (o: { x: number; y: number }) => P(o.x, o.y)[1]
     for (const a of out) {
@@ -95,7 +112,8 @@ describe('sites', () => {
       }
     }
   })
-  it('none: nothing', () => expect(layoutSites([], { R: 12, nodes, spacing: 2 })).toEqual([]))
+  it('none: nothing', () => expect(layoutSites([], { origin: [0, 0], clear, spacing: 2 })).toEqual([]))
+  it('more than fit: the rest left out', () => expect(layoutSites(Array.from({ length: 500 }, (_, i) => i), { origin: [0, 0], clear, spacing: 2, maxD: 20 }).length).toBeLessThan(500))
 })
 
 describe('pod heights', () => {
@@ -195,8 +213,8 @@ describe('usePanZoom', () => {
   it('a gesture moves the painted layer at once, and redraws the scene once it rests', () => {
     vi.useFakeTimers()
     const { result, el } = setup()
-    const layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    ;(result.current.layer as { current: SVGSVGElement }).current = layer
+    const layer = document.createElement('div')
+    ;(result.current.layer as { current: HTMLDivElement }).current = layer
     const drawn = result.current.view
     // happy-dom's WheelEvent drops clientX/Y
     const wheel = () => Object.defineProperties(new WheelEvent('wheel', { deltaY: -100, cancelable: true }), { clientX: { value: 410 }, clientY: { value: 320 } })
@@ -251,6 +269,21 @@ describe('ClusterScene', () => {
   }
   const text = () => document.querySelector('.scene')!.textContent!
 
+  it('what moves is drawn in the motion layers, so the still ones never repaint', () => {
+    show()
+    const layers = [...document.querySelectorAll('.scene-layer > svg')].map(e => e.getAttribute('class'))
+    expect(layers).toEqual(['scene-back', 'scene-motion', 'scene-front', 'scene-motion'])
+    const [under, over] = document.querySelectorAll('.scene-motion')
+    expect(under.querySelectorAll('.beam-dots').length).toBeGreaterThan(0) // requests along the wires
+    expect(under.querySelector('.wan-line')).not.toBeNull()
+    expect(under.querySelectorAll('.bk-flow').length).toBeGreaterThan(0)
+    expect(over.querySelectorAll('.update-led').length).toBeGreaterThan(0) // lights that blink
+    expect(over.querySelectorAll('.ds-repl-dots')).toHaveLength(2) // WAL to the replicas
+    // nothing animated left in the still layers
+    for (const still of document.querySelectorAll('.scene-back, .scene-front'))
+      expect(still.querySelectorAll('.beam-dots, .beam-flow, .wan-line, .cloud-tether, .update-led, .alarm-mark, .ds-repl-dots')).toHaveLength(0)
+  })
+
   it("a pod's other containers and its volumes stand beside it, on its tile", () => {
     const s = demoSnap()
     const c = (name: string, memory: number, sidecar = false) => ({ name, image: '', sidecar, ready: true, restarts: 0, state: 'running' as const, cpu: 1, memory })
@@ -280,13 +313,14 @@ describe('ClusterScene', () => {
     for (const n of snap.nodes!) expect(text()).toContain(n.name.toUpperCase())
     expect(document.querySelectorAll('[data-pod]').length).toBe(snap.pods!.filter(p => p.status !== 'completed').length)
     expect(text()).toContain('ROUTER · gateway')
-    expect(text()).toContain(':2222→22 tcp ⟶ pi-01')
-    expect(text()).toContain(':443 tcp ⟶ ingress')
+    // forwards that are fine are counted; each is in the tooltip
+    expect(text()).toContain('4 port forwards')
+    expect(text()).not.toContain(':2222→22 tcp ⟶ pi-01')
     expect(text()).toContain('192.0.2.207') // blocky's gate
     expect(text()).toContain('internet · traefik-wan')
     expect(text()).toContain('STAGED · 1 PR')
     expect(text()).toContain('+ uptime')
-    expect(text()).toContain('CORDONED') // pi-04
+    expect(text()).toContain('DRAINED') // pi-04: cordoned, only per-node pods left
     expect(document.querySelectorAll('.alarm-mark').length).toBeGreaterThan(0) // the crashing dashboard
   })
 
@@ -592,7 +626,13 @@ describe('ClusterScene: node updates', () => {
     const signs = [...document.querySelectorAll('.update-title')].map(t => t.textContent)
     expect(signs).toContain('UPDATING')
     expect(document.querySelector('.node.picked .node-name')!.textContent!.toLowerCase()).toBe(names[0])
-    expect(document.querySelector('.node-meta')!.textContent).toContain('Ubuntu 24.04.3')
+    // the hardware on its front, its OS on its side over the meters
+    expect(document.querySelector('.chassis-front .node-meta')!.textContent).toMatch(/· \d+(\.\d)? CPU ·/)
+    expect(document.querySelector('.chassis-side .node-meta')!.textContent).toContain('Ubuntu 24.04.3')
+    // a 2U server: rack ears, four bays, a power light (amber when cordoned)
+    expect(document.querySelectorAll('.node')[0].querySelectorAll('.chassis-ear')).toHaveLength(2)
+    expect(document.querySelectorAll('.node')[0].querySelectorAll('.chassis-bay')).toHaveLength(4)
+    expect(document.querySelectorAll('.power-led').length).toBe(document.querySelectorAll('.chassis-ear').length / 2)
     fireEvent.click(document.querySelectorAll('.node .node-slab polygon')[0])
     expect(onSelectNode).toHaveBeenCalledTimes(1)
     expect(onSelect).not.toHaveBeenCalled() // the node took the click: not a deselect

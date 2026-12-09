@@ -132,6 +132,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		records []DNSRecord
 		plans   []unstructured.Unstructured
 		store   *Datastore
+		tunnels []unstructured.Unstructured
 		nodeUse map[string][2]int64
 		podUse  map[string]map[string][2]int64
 	)
@@ -168,6 +169,7 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	run("network", false, func() (err error) { network, err = k.network(ctx); return })
 	run("upgrades", false, func() (err error) { plans, err = k.upgrades(ctx); return })
 	run("datastore", false, func() (err error) { store, err = k.datastore(ctx); return })
+	run("vpn", false, func() (err error) { tunnels, err = k.tunnels(ctx); return })
 	wg.Wait()
 	if fatal != nil {
 		return nil, fatal
@@ -189,7 +191,10 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 		s.Nodes = append(s.Nodes, toNode(&n, nodeUse))
 	}
 	s.Upgrades = applyUpgrades(plans, nodes.Items, s.Nodes)
+	applyVPN(tunnels, nodes.Items, s.Nodes)
+	applyMACs(nodes.Items, s.Nodes)
 	applyPower(s, k.power, k.selfImage != "")
+	applyLAN(s)
 	if k.sites != nil {
 		k.sites.want(siteTargets(ings))
 		s.Sites = k.sites.read()

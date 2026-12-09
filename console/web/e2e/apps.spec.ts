@@ -5,7 +5,7 @@ test.describe('grid', () => {
     await open(page)
     await expect(page.locator('.scene svg').first()).toBeVisible()
     await expect(page.locator('.router-box')).toBeVisible()
-    await expect(page.locator('.cluster-sub').first()).toContainText('5 nodes')
+    await expect(page.locator('.cluster-sub').first()).toContainText('7 nodes') // with a Mac away, in through WireGuard, and one at home on the Wi-Fi
     await expect(page.locator('.tenant-row', { hasText: 'whoami' })).toBeVisible()
   })
 

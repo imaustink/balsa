@@ -5,33 +5,43 @@ that stays GitOps. Optional (`enabled: false` by default).
 
 ![The grid](screenshots/grid.png)
 
-- **Grid**: the nodes stand in a ring around the ingress; every pod is a
-  tower, colored by app. A tower's height is its memory, banded by container;
-  a dashed cage above it reaches its memory limit, and a strip on its side
-  fills up to its CPU limit (or requests). Per-node agents (DaemonSets) are
-  low gray tiles, so a drained node reads as empty. Every address traffic
-  comes in by (each LoadBalancer IP) is a gate on the hub in the middle,
-  lined up along its back edges toward the router: the ingress addresses
-  first (the one the router forwards to at the point), then the other
-  LoadBalancers. Ingress gates are wired to Traefik at the hub's center;
-  the others go straight to their app's pods. Beams run from each gate to
-  the pods behind it, public sites from the internet's gate and LAN-only
-  ones from the LAN's. Requests run along them (Traefik's metrics): a
-  pulse per request when they're few, a stream of dots that speeds up with
-  the traffic when they're many. The router sits at the back,
-  with its port forwards if an operator keeps them in the cluster (see
-  [the router](#the-router)). Each site's beam reaches its app's Service,
-  then the pods behind it, the way a request goes. The DNS
+- **Grid**: a floor plan. The network the nodes are on is one plate, the
+  router on its back corner, its name, VLAN and zone along its front edge
+  (when the router's firewall is in the cluster; see
+  [the firewall](#the-firewall)). Nodes stand on it in a grid, one to a
+  cell, each a 2U server: its name and hardware, drive bays, a power light
+  (amber when cordoned, red when not ready) and its update light on the
+  front, its OS and CPU and memory meters on its side. Every pod on top
+  of a node is a tower, colored by app. A tower's height is its
+  memory, banded by container; a dashed cage above it reaches its memory
+  limit, and a strip on its side fills up to its CPU limit (or requests).
+  Per-node agents (DaemonSets) are low gray tiles, so a drained node reads
+  as empty. The cells nearest the router are the yard: each site (an
+  Ingress host) and the Service it sends to stand there in rows, and the
+  yard grows a row of cells at a time to hold them. Every address traffic
+  comes in by (each LoadBalancer IP) is a gate in the plate's back walls,
+  beside the router: the internet's ingress first, then the LAN's, then
+  the other LoadBalancers. Wires run along the floor, square to the plan,
+  from each gate to its sites, on to their Services, then under the nodes
+  to the pods, the way a request goes; public sites from the internet's
+  gate and LAN-only ones from the LAN's. They're faint until you hover or
+  pick something, which lights its whole way in. Requests run along them
+  (Traefik's metrics): a pulse per request when they're few, a stream of
+  dots that speeds up with the traffic when they're many. The router lists
+  only its port forwards that are off, failing or leave the cluster, if an
+  operator keeps them in the cluster (see [the router](#the-router)); hover
+  it for all of them. The DNS
   records the cluster keeps (external-dns's `DNSEndpoint`s, with the
   [external-dns](../external-dns/) component) stand where they lead: the
   ones the internet uses (the home's address, the CNAMEs to it, names
   somewhere else) above the router, each CNAME wired to the A record it
   points at; the ones for a LoadBalancer's LAN address on that gate, inside
   the network, marked LAN only, since only the LAN can follow them. Hover
-  one for its whole way in. If the router's firewall is
-  in the cluster (see [the firewall](#the-firewall)), a dashed boundary
-  marks the network (VLAN) the nodes are on, and its zone. Failing pods
-  flash red; open pull requests float beside the cluster as holograms.
+  one for its whole way in. The k3s datastore's hosts stand on the plate as
+  servers when they're on the nodes' network (see [the datastore](#the-datastore)).
+  What's outside the network (the services controllers talk to, backup
+  buckets) stands in a row along the plate's left wall; open pull requests
+  float beside its right wall as holograms. Failing pods flash red.
 - **Apps**: every namespace, with its Argo CD sync and health, endpoints,
   pods and usage. Click one for details: Applications, hostnames, LAN
   addresses and the router port forwards they need, pods, volumes, its app
@@ -355,7 +365,8 @@ wired `clients`) and, on an access point, wireless `clients` (`mac`, `ip`,
 `name`, `essid`, `signal`, `rxBytes`, `txBytes`). With `BALSA_ROUTER` set
 (see [the router](#the-router)), the router object's `status.site` gives the
 internet link (`wan: {up, ip, isp, latencyMs, downloadBps, uploadBps,
-uptime, availability}`) and client counts. Only devices with an object are
+uptime, availability}`), client counts, and the ways in from away
+(`remoteAccess`, see [from away](#from-away)). Only devices with an object are
 shown: unifi-operator's `unifi-export` writes one for every adopted device.
 
 A client whose address is a node's is that node: its row says so, and the
@@ -463,7 +474,7 @@ blocklists and client groups are shown, and edited in the file itself.
 
 ## Backups
 
-The grid draws the backup bucket out past the ring, named after its
+The grid draws the backup bucket outside the plate, named after its
 provider (Cloudflare R2, AWS S3, Backblaze B2, MinIO, ... from
 `backups.s3.endpoint`). Links run from each backed-up pod to the controller
 that copies it out, and from the controller to the bucket, colored by how
@@ -520,12 +531,22 @@ from says so.
 ### The datastore
 
 With the k3s-patroni component, k3s keeps the cluster in PostgreSQL on hosts
-outside it (through kine), and the grid draws that database first in the
-row outside the cluster: **K3S DATASTORE**, a cylinder per host, the
-primary taller, with a link from each k3s server (control-plane node) to
-the primary. Each host's line says its role (primary, replica, sync
-replica) and anything wrong: stopped, not answering, or how far it's behind
-the primary. Hover it for every host's address, state and lag. Blue is
+outside it (through kine), and the grid draws that database, with a link
+from each k3s server (control-plane node) to the primary. When every
+host's address is on the nodes' network (known from the router's
+firewall), each host stands on the plate in a cell of its own, a server
+like a node: its name and address on the front, its role (primary,
+replica, sync replica), state and lag on its side, and the database on
+top. The primary is signed **PRIMARY** and its database stands on a lit
+square. WAL streams from it to each replica as dots along a line: steady
+when the replica is in sync, slower and amber when it's behind, a dashed
+red line with no dots when it isn't streaming. **DATASTORE** is written on
+the floor in front of the first host. Otherwise it's **K3S DATASTORE**,
+first in the row outside the plate: a pad with a cylinder per host, all
+the same height (height means memory elsewhere in the grid), the same
+streaming lines between them, and each host's line saying its role and
+anything wrong: stopped, not answering, or how far it's behind the
+primary. Hover it for every host's address, state and lag. Blue is
 fine; amber, a replica down or starting; red, no primary (a failover under
 way) or no host answering.
 
@@ -563,6 +584,88 @@ kills its Job).
 The grid's **rack** and **trace** buttons show the same cluster as lists:
 a rack unit per node with its pods slotted in, or each app from its way in
 to the nodes its pods run on.
+
+### From away
+
+The ways into the lab from away, and who is on them now, stand on a plate
+of their own off the network's right edge, **FROM AWAY**: a lane for each
+way in, headed along its side with what it is and how many are connected
+(`WIREGUARD · :51820`, `1 connected`). A tunnel runs to each lane from the
+router, along the outside of the right wall, with a padlock on it. Requests
+travel along it while anyone is connected; it's faint and dashed while no
+one is, amber while a node's tunnel is being set up, and dashed red with no
+dots when one is down. In the lane stand the clients connected through it,
+each a small device with its name, address and how long it's been on, and
+the nodes that come in by it, as servers. Hover a tunnel for what it is,
+where it gives addresses and everyone on it; hover a client for its
+traffic.
+
+The ways in come from the router object's `status.site.remoteAccess` (with
+`BALSA_ROUTER`; unifi-operator 0.11.0 and later reports the router's VPN
+servers and UniFi Teleport there):
+
+```yaml
+remoteAccess:
+- type: teleport          # wireguard, openvpn, l2tp, teleport, ...
+  name: Teleport
+  subnet: 192.0.2.129/28
+  clients: [{name: travel-router, ip: 192.0.2.134, uptime: 583, rxBytes: 55055532, txBytes: 264517032}]
+- type: wireguard
+  name: WireGuard
+  subnet: 192.0.2.145/28
+  port: 51820
+```
+
+The clients are whoever the router itself lists as connected. UniFi
+Network 11.1 lists Teleport clients but not WireGuard peers (its VPN health
+counts them as zero too), so there a WireGuard lane holds only the nodes
+that come in by it, from the sources below.
+
+A node is away when it comes in through a VPN, which the console learns
+from either of these, the annotations first:
+
+- **Annotations on the Node**: `balsa.imaustink.github.io/vpn` names the
+  kind of VPN (`wireguard`, `tailscale`, ...) and
+  `balsa.imaustink.github.io/vpn-address` the node's address in it. Use
+  these for any VPN the console doesn't read, or to override what it does.
+- **skiff's `MacWireGuard`** (`skiff.kurpuis.com/v1alpha1`): each node in
+  its `status.nodes` comes in through that tunnel, with its addresses,
+  peers' endpoint and allowed IPs, and its phase. Ones with `ensure:
+  absent` or `Disabled` are skipped. The console's ClusterRole can read
+  them (get, list, watch); without the CRD nothing changes.
+
+An away node stands in the lane of the way in whose subnet holds its
+tunnel address (or else the first of its kind), and isn't drawn again as a
+client there. One the router doesn't report gets a lane of its own, named
+for its tunnel. With no way in reported and no node away, the grid is as
+before.
+
+### At home, off the network
+
+The console looks for each node in the router's client lists (each access
+point's, and each switch port's), by the node's address or by one of its
+hardware addresses. Where it finds one is the node's `lan` in the
+snapshot: the access point and Wi-Fi network, or the switch and port.
+
+A node the router sees on a network other than the cluster's (a laptop on
+the Wi-Fi, say) stands on a plate of that network's own, in the column
+right of the cluster's plate and in front of FROM AWAY. The plate is named
+like the cluster's (`DEFAULT · INTERNAL ZONE`), with its subnet and a line
+for each of its nodes saying where the router sees it.
+
+A node in through a tunnel whose own address is the tunnel's is found by
+its hardware addresses. When the router sees it at home it's at home, on
+its network's plate, with `WireGuard up too`, and not away. The hardware
+addresses come from the Node, the first of these that is set:
+
+- `balsa.imaustink.github.io/macs`: `00:00:5e:00:53:01,...`. Set it, or
+  have an agent on the node keep it current, for any node.
+- `skiff.kurpuis.com/macs`, which skiff keeps current on each Mac (macOS
+  gives each Wi-Fi network a private address, so it changes as the Mac
+  moves).
+
+Networks come from the router's firewall; without it, every node at home
+stands on the cluster's plate as before.
 
 ### Node actions
 

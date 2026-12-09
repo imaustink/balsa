@@ -53,7 +53,7 @@ func fakeDynamic(objs ...runtime.Object) *dynamicfake.FakeDynamicClient {
 		gvrApplication: "ApplicationList", gvrPool: "IPAddressPoolList",
 		gvrForward: "PortForwardList", gvrController: "ControllerList",
 		gvrPolicy: "FirewallPolicyList", gvrZone: "FirewallZoneList", gvrNetwork: "NetworkList",
-		gvrPlan: "PlanList", gvrDNSEndpoint: "DNSEndpointList",
+		gvrPlan: "PlanList", gvrDNSEndpoint: "DNSEndpointList", gvrMacWireGuard: "MacWireGuardList",
 	}
 	for g, k := range backupKinds {
 		kinds[g] = k

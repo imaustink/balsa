@@ -1,6 +1,7 @@
-import type { DNSRecord, Firewall, Network, Service, Snapshot } from './api'
+import type { DNSRecord, Firewall, Network, Node, Service, Snapshot } from './api'
 import { isPrivate } from './dns'
 import { ipRange, networkOf, networkZone } from './firewall'
+import { homeIP } from './vpn'
 import { isIPv4 } from './ip'
 
 // The public DNS records the cluster keeps (external-dns's DNSEndpoints),
@@ -116,9 +117,9 @@ export function nodeNetwork(snap: Snapshot): { net: Network; zone: string; nodes
   const fw: Firewall | undefined = snap.router?.firewall
   if (!fw?.networks?.length) return undefined
   const count = new Map<string, { net: Network; n: number }>()
-  const nodes = (snap.nodes ?? []).filter(n => n.ip)
+  const nodes = (snap.nodes ?? []).filter(n => homeIP(n))
   for (const n of nodes) {
-    const net = networkOf(fw, n.ip)
+    const net = networkOf(fw, homeIP(n)!)
     if (!net) continue
     const c = count.get(net.id) ?? { net, n: 0 }
     c.n++
@@ -127,6 +128,22 @@ export function nodeNetwork(snap: Snapshot): { net: Network; zone: string; nodes
   const best = [...count.values()].sort((a, b) => b.n - a.n || a.net.name.localeCompare(b.net.name))[0]
   if (!best) return undefined
   return { net: best.net, zone: networkZone(fw, best.net), nodes: best.n, others: nodes.length - best.n }
+}
+
+/** The nodes at home on other networks than the plate's (net), by network,
+ *  in the firewall's order. A node on no network the firewall knows stays
+ *  on the plate. */
+export function nodesElsewhere(snap: Snapshot, net: Network | undefined): { net: Network; zone: string; nodes: Node[] }[] {
+  const fw: Firewall | undefined = snap.router?.firewall
+  if (!fw?.networks?.length || !net) return []
+  const by = new Map<string, Node[]>()
+  for (const n of snap.nodes ?? []) {
+    const ip = homeIP(n)
+    const at = ip ? networkOf(fw, ip) : undefined
+    if (!at || at.id === net.id) continue
+    by.set(at.id, [...(by.get(at.id) ?? []), n])
+  }
+  return fw.networks.filter(x => by.has(x.id)).map(x => ({ net: x, zone: networkZone(fw, x), nodes: by.get(x.id)! }))
 }
 
 /** "Servers · VLAN 4 · Servers zone": what's known of it. */

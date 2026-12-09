@@ -1,4 +1,18 @@
-import { useId, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
+import { createContext, useContext, useId, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
+import { createPortal } from 'react-dom'
+
+/** Where moving things are drawn: layers of their own over the still
+ *  scene, so a dot sliding along a wire repaints only the dots and not the
+ *  whole scene under it. `under` sits between the floor (wires, stations)
+ *  and the nodes; `over` above everything. Unset (tests, a lone component):
+ *  drawn in place. */
+export const MotionLayers = createContext<{ under: Element | null; over: Element | null }>({ under: null, over: null })
+
+/** Its children, in a motion layer. */
+export function Motion({ layer = 'under', children }: { layer?: 'under' | 'over'; children: ReactNode }) {
+  const target = useContext(MotionLayers)[layer]
+  return target ? createPortal(children, target) : <>{children}</>
+}
 
 // Isometric projection: world x runs to the lower right, y to the lower
 // left, z up. One world unit is T pixels along an axis.
@@ -52,7 +66,7 @@ export interface BoxProps extends Omit<SVGProps<SVGGElement>, 'style' | 'x' | 'y
 /** A box with three shaded faces and lit edges. */
 export function IsoBox({ x, y, z = 0, w, d, h, hue, sat = 90, light = 56, variant = 'solid', glow, edge, children, style, ...rest }: BoxProps) {
   const f = boxFaces(x, y, z, w, d, h)
-  const stroke = edge ?? `hsl(${hue} 100% ${Math.min(light + 26, 88)}%)`
+  const stroke = edge ?? `hsl(${hue} 80% ${Math.min(light + 24, 86)}%)`
   if (variant !== 'solid') {
     const holo = variant === 'holo'
     return (
@@ -66,7 +80,7 @@ export function IsoBox({ x, y, z = 0, w, d, h, hue, sat = 90, light = 56, varian
   }
   return (
     <g style={style} {...rest}>
-      {glow && <polygon points={f.hull} fill="none" stroke={stroke} strokeWidth={6} opacity={0.22} strokeLinejoin="round" />}
+      {glow && <polygon points={f.hull} fill="none" stroke={stroke} strokeWidth={3} opacity={0.2} strokeLinejoin="round" />}
       <polygon points={f.left} fill={`hsl(${hue} ${sat}% ${light * 0.52}%)`} />
       <polygon points={f.right} fill={`hsl(${hue} ${sat}% ${light * 0.34}%)`} />
       <polygon points={f.top} fill={`hsl(${hue} ${sat}% ${light}%)`} />
@@ -82,7 +96,7 @@ export function IsoSlab({ x, y, z = 0, w, d, h, hue, active, dashed, children }:
   x: number; y: number; z?: number; w: number; d: number; h: number; hue: number; active?: boolean; dashed?: boolean; children?: ReactNode
 }) {
   const f = boxFaces(x, y, z, w, d, h)
-  const rim = `hsl(${hue} 100% 66%)`
+  const rim = `hsl(${hue} 70% 64%)`
   const grid: ReactNode[] = []
   for (let i = 1; i < Math.floor(w); i++) {
     const a = P(x + i, y, z + h), b = P(x + i, y + d, z + h)
@@ -94,11 +108,11 @@ export function IsoSlab({ x, y, z = 0, w, d, h, hue, active, dashed, children }:
   }
   return (
     <g className={active ? 'slab active' : 'slab'}>
-      <polygon points={f.hull} fill="none" stroke={rim} strokeWidth={10} opacity={active ? 0.16 : 0.06} strokeLinejoin="round" />
+      {active && <polygon points={f.hull} fill="none" stroke={rim} strokeWidth={5} opacity={0.14} strokeLinejoin="round" />}
       <polygon points={f.left} fill={`hsl(${hue} 60% 9%)`} stroke={rim} strokeOpacity={0.35} strokeWidth={1} strokeDasharray={dashed ? '4 4' : undefined} />
       <polygon points={f.right} fill={`hsl(${hue} 60% 6%)`} stroke={rim} strokeOpacity={0.25} strokeWidth={1} strokeDasharray={dashed ? '4 4' : undefined} />
       <polygon points={f.top} fill={`hsl(${hue} 70% 8% / 0.92)`} stroke={rim} strokeWidth={1.4} strokeOpacity={active ? 1 : 0.7} strokeDasharray={dashed ? '6 4' : undefined} />
-      <g stroke={rim} strokeOpacity={0.09} strokeWidth={1}>{grid}</g>
+      <g stroke={rim} strokeOpacity={0.05} strokeWidth={1}>{grid}</g>
       {children}
     </g>
   )
@@ -161,7 +175,7 @@ export function IsoCloud({ x, y, z = CLOUD_Z, pad = 0.5, hue, scale = 1.4, child
       {/* its light on the pad, and tethers up to it */}
       <ellipse cx={cx} cy={py} rx={30 * scale} ry={15 * scale} fill={`hsl(${hue} 100% 60% / 0.12)`} stroke={lit} strokeOpacity={0.3} strokeDasharray="2 3" />
       {[-18, 0, 18].map(dx => (
-        <line key={dx} x1={cx + dx * scale} y1={py} x2={cx + dx * scale} y2={cy + (BASE[3] + depth - 2) * scale} className="cloud-tether" stroke={lit} />
+        <Motion key={dx}><line x1={cx + dx * scale} y1={py} x2={cx + dx * scale} y2={cy + (BASE[3] + depth - 2) * scale} className="cloud-tether" stroke={lit} /></Motion>
       ))}
       <g className="cloud-float">
       <g transform={`translate(${cx.toFixed(1)},${cy.toFixed(1)}) scale(${scale})`}>
@@ -202,37 +216,65 @@ export function IsoLabel({ x, y, z = 0, children, className, dx = 0, dy = 0, anc
   return <text x={sx + dx} y={sy + dy} textAnchor={anchor} className={className}>{children}</text>
 }
 
-/** Lines of text left of a world point, stacked upward from it, the first
- *  on top: a station's name and what it says, clear of what's below it. */
-export function LabelStack({ x, y, z = 0, lines }: { x: number; y: number; z?: number; lines: { text: ReactNode; className: string; key?: string }[] }) {
+/** Lines of text left (or right) of a world point, stacked upward from it,
+ *  the first on top: a station's name and what it says, clear of what's
+ *  below it. */
+export function LabelStack({ x, y, z = 0, lines, side = 'left' }: {
+  x: number; y: number; z?: number; lines: { text: ReactNode; className: string; key?: string }[]; side?: 'left' | 'right'
+}) {
   const [sx, sy] = P(x, y, z)
   const n = lines.length
+  const anchor = side === 'left' ? 'end' : 'start'
   return (
     <g className="label-stack">
       {lines.map((l, i) => (
-        <text key={l.key ?? i} x={sx - 14} y={sy - 6 - 13 * (n - 1 - i) - (i === 0 ? 3 : 0)} textAnchor="end" className={l.className}>{l.text}</text>
+        <text key={l.key ?? i} x={side === 'left' ? sx - 14 : sx + 14} y={sy - 6 - 13 * (n - 1 - i) - (i === 0 ? 3 : 0)} textAnchor={anchor}
+          style={side === 'right' ? { textAnchor: anchor } : undefined} className={l.className}>{l.text}</text>
       ))}
     </g>
   )
 }
 
-/** A beam of light between two world points, arcing upward. Active beams
- *  flow; `rps` (requests per second) sends requests along it (see
- *  trafficStyle). Idle beams are still, which keeps a big scene cheap. */
-export function Beam({ from, to, hue = 188, lift = 2.5, active, rps = 0, id }: {
-  from: [number, number, number]; to: [number, number, number]; hue?: number; lift?: number; active?: boolean; rps?: number; id?: string
-}) {
+type W3 = [number, number, number]
+
+/** A wire between two world points along the floor plan's axes: down to
+ *  height `z`, along x (or y, `first`), then the other axis, then up to its
+ *  end. Drawn under the nodes, the rises are hidden by what they reach. */
+export function wirePath(from: W3, to: W3, first: 'x' | 'y' = 'x', z = 0, lane?: number) {
+  // Along the first axis as far as the lane (or all the way), across, then on.
+  const l = lane ?? (first === 'x' ? to[0] : to[1])
+  const knees: W3[] = first === 'x' ? [[l, from[1], z], [l, to[1], z]] : [[from[0], l, z], [to[0], l, z]]
+  const list = [from, [from[0], from[1], z] as W3, ...knees, [to[0], to[1], z] as W3, to].map(w => P(...w))
+  return list.filter((p, i) => i === 0 || Math.hypot(p[0] - list[i - 1][0], p[1] - list[i - 1][1]) > 0.05)
+    .map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
+}
+
+/** An arc between two world points, `lift` over the higher end. */
+export function arcPath(from: W3, to: W3, lift: number) {
   const a = P(...from), b = P(...to)
   const mid = P((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + lift)
-  const d = `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`
+  return `M${a[0].toFixed(1)},${a[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`
+}
+
+/** A beam between two world points: an arc, or a wire along the floor
+ *  (`wire`, the axis it runs along first). Active beams flow; `rps`
+ *  (requests per second) sends requests along it (see trafficStyle). Idle
+ *  beams are still and faint, which keeps a big scene calm and cheap. */
+export function Beam({ from, to, hue = 188, lift = 2.5, active, rps = 0, id, wire, lane }: {
+  from: W3; to: W3; hue?: number; lift?: number; active?: boolean; rps?: number; id?: string; wire?: 'x' | 'y'
+  lane?: number // a wire: where it turns across, along its first axis
+}) {
+  const b = P(...to)
+  const d = wire ? wirePath(from, to, wire, 0, lane) : arcPath(from, to, lift)
   const [seed] = useState(Math.random)
   const t = rps > 0 ? trafficStyle(rps, seed) : null
   return (
-    <g className={active ? 'beam active' : 'beam'} data-id={id}>
-      {active && <path d={d} fill="none" stroke={`hsl(${hue} 100% 65%)`} strokeWidth={5} opacity={0.18} />}
-      <path d={d} fill="none" stroke={`hsl(${hue} 100% 75%)`} strokeWidth={active ? 1.6 : 1} className={active ? 'beam-flow' : undefined} opacity={active ? 1 : 0.22} />
-      {t && <path d={d} pathLength={100} stroke={`hsl(${hue} 100% 82%)`} {...t} />}
-      <circle cx={b[0]} cy={b[1]} r={active ? 3 : 2} fill={`hsl(${hue} 100% 80%)`} opacity={active ? 1 : 0.45} />
+    <g className={`beam${active ? ' active' : ''}${wire ? ' wire' : ''}`} data-id={id}>
+      {active
+        ? <Motion><path d={d} fill="none" stroke={`hsl(${hue} 90% 72%)`} strokeWidth={1.6} strokeLinejoin="round" className="beam-flow" /></Motion>
+        : <path d={d} fill="none" stroke={`hsl(${hue} 90% 72%)`} strokeWidth={1} strokeLinejoin="round" className="beam-idle" />}
+      {t && <Motion><path d={d} pathLength={100} stroke={`hsl(${hue} 100% 82%)`} {...t} /></Motion>}
+      {(active || !wire) && <circle cx={b[0]} cy={b[1]} r={active ? 2.6 : 2} fill={`hsl(${hue} 100% 80%)`} opacity={active ? 1 : 0.45} />}
     </g>
   )
 }

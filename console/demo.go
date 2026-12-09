@@ -492,6 +492,32 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 		}
 		s.Nodes = append(s.Nodes, node)
 	}
+	// A Mac away from home (skiff's), in through a WireGuard tunnel to the
+	// router. After the others: the pods are spread by their index.
+	s.Nodes = append(s.Nodes, Node{
+		Name: "mac-01", Ready: true, Arch: "arm64", IP: "100.64.0.10",
+		OS: "macOS 15.6", Kernel: "Darwin 24.6.0", Kubelet: "v0.4.0-skiff",
+		CPU: Resource{Capacity: 10000}, Memory: Resource{Capacity: 16 * gi}, PodCapacity: 0,
+		Created: d.start.Add(-40 * 24 * time.Hour),
+		VPN: &NodeVPN{
+			Kind: "wireguard", Name: "home", Address: "100.64.0.10/32", Endpoint: "vpn." + demoDomain + ":51820",
+			Networks: []string{"192.0.2.0/24"}, Phase: "Applied", From: "MacWireGuard mac-system/mac-01",
+		},
+	})
+	// And one at home on the Wi-Fi (the Default network, not the servers'),
+	// its tunnel up all the same: the router's client list finds it by the
+	// hardware address skiff reports.
+	s.Nodes = append(s.Nodes, Node{
+		Name: "mac-02", Ready: true, Arch: "arm64", IP: "100.64.0.11",
+		OS: "macOS 26.1", Kernel: "Darwin 25.1.0", Kubelet: "v0.4.0-skiff",
+		CPU: Resource{Capacity: 12000}, Memory: Resource{Capacity: 24 * gi}, PodCapacity: 0,
+		Created: d.start.Add(-12 * 24 * time.Hour),
+		MACs:    []string{demoMAC("mac-02")},
+		VPN: &NodeVPN{
+			Kind: "wireguard", Name: "home", Address: "100.64.0.11/32", Endpoint: "vpn." + demoDomain + ":51820",
+			Networks: []string{"192.0.2.0/24"}, Phase: "Applied", From: "MacWireGuard mac-system/mac-02",
+		},
+	})
 
 	addPod := func(p Pod, node int) {
 		p.Node = demoNodes[node].name
@@ -643,6 +669,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	d.sim.apply(s, now)
 	applyFirmware(s.Network, fw, d.sim, now, true)
 	applyPower(s, demoPower, true)
+	applyLAN(s)
 	sort.Slice(s.Apps, func(i, j int) bool { return s.Apps[i].Name < s.Apps[j].Name })
 	return s, nil
 }

@@ -17,6 +17,28 @@ export interface Node {
   upgrades?: NodeUpgrade[]
   rebootRequired?: boolean // undefined: unknown (no kured)
   power?: NodePower // how the console can power it from outside; undefined: it can't
+  vpn?: NodeVPN // the tunnel it comes in through, when it's away
+  macs?: string[] // its hardware addresses on a network now (console/lan.go)
+  lan?: NodeLAN // where the router sees it; one in through a tunnel that's seen here is at home
+}
+/** Where the router sees a node: the access point or switch port it's on. */
+export interface NodeLAN {
+  ip?: string; mac: string
+  device: string // the access point's or switch's name
+  wired: boolean
+  port?: number; portName?: string // on a switch
+  essid?: string // on an access point
+}
+/** A node away from home, in through a VPN tunnel (console/vpn.go). */
+export interface NodeVPN {
+  kind: string // wireguard, or what the node's annotation says
+  name?: string // the tunnel's
+  address?: string // this end's, with its prefix
+  endpoint?: string // the server it dials, host:port
+  networks?: string[] // what goes through it
+  phase?: string // skiff's: Applied, Pending, Failed...
+  message?: string
+  from: string // where the console learned of it
 }
 export interface NodePoE { device: string /* namespace/name */; name: string; port: number; portName?: string; powerW?: string; requested?: string }
 export interface NodePower {
@@ -101,7 +123,11 @@ export interface NetDevice {
   observedAt?: string; ready: boolean; message?: string
 }
 export interface NetFirmware { version: string; status?: 'True' | 'False' | string; reason?: string; message?: string }
-export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number }
+export interface LAN { devices: NetDevice[]; wan?: WAN; wired: number; wireless: number; remoteAccess?: RemoteServer[] }
+/** One way into the site from away (a VPN server on the router, UniFi
+ *  Teleport), with who is connected through it now. */
+export interface RemoteServer { type: string; name: string; subnet?: string; port?: number; clients: RemoteClient[] }
+export interface RemoteClient { name?: string; ip?: string; uptime?: number; rxBytes?: number; txBytes?: number }
 // Mirrors console/datastore.go: the Patroni cluster k3s keeps its state in
 // (kine). role: Patroni's (leader, replica, sync_standby, ...); role and
 // state are missing when unknown. lag: WAL bytes behind the primary.
@@ -235,10 +261,14 @@ export function useSnapshot(every = 4000) {
       } catch (e) {
         if (alive) setError((e as Error).message)
       }
-      if (alive) timer = window.setTimeout(tick, every)
+      // A hidden tab (a phone in a pocket) stops asking, and asks again the
+      // moment it's back.
+      if (alive && !document.hidden) timer = window.setTimeout(tick, every)
     }
+    const back = () => { if (!document.hidden) { clearTimeout(timer); tick() } }
+    document.addEventListener('visibilitychange', back)
     tick()
-    return () => { alive = false; clearTimeout(timer) }
+    return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
   }, [every])
   return { snap, error, history }
 }

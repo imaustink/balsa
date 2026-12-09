@@ -1,5 +1,82 @@
 # Changelog
 
+## v0.37.0
+
+- **console: the grid is a floor plan.** The network the nodes are on is
+  one rectangular plate, its name, VLAN and zone along its front edge,
+  replacing the dashed ellipse. The router stands on its back corner. Nodes
+  stand on it in a grid instead of a ring. The cells nearest the router are
+  the yard, where sites and Services stand in rows; it grows to hold them,
+  so the plate stays filled however many nodes and sites there are. Gates
+  are doorways in the plate's back walls. The datastore, providers and
+  backup buckets line up along its left wall, and staged changes sit along
+  its right.
+- **console: wires instead of beams.** Traffic, backup and datastore links
+  run along the floor at right angles to the plan, under the nodes. They're
+  faint until something is hovered or picked, which lights its whole way in.
+  Requests still travel along them. Before, every link arced across the
+  scene at the same brightness.
+- **console: a calmer grid.** No glows on the node slabs, softer pod
+  colors, square pads instead of round ones, and labels in the display
+  face. The router lists only the port forwards that are off, failing or
+  leave the cluster; hover it for all of them.
+- **console: the k3s datastore's hosts are servers on the plate** when
+  they're on the nodes' network (known from the router's firewall): one
+  per cell, drawn like a node, with the database on top and its role,
+  state and lag on its side. The primary is signed PRIMARY. WAL streams
+  from it to each replica as dots along a line: steady when in sync,
+  slower and amber when behind, dashed red with no dots when not
+  streaming. Otherwise the datastore stays outside along the left wall,
+  with the same streaming lines. All hosts are drawn the same height now,
+  since height means memory elsewhere in the grid. Before, the datastore
+  was one pad outside the plate and the primary was drawn taller.
+- **console: nodes are servers.** Each node is a 2U chassis, more than
+  twice as tall as the old slab, so its labels fit. The front has rack
+  ears, its name and hardware (`arm64 · 4 CPU · 8.0Gi`), four drive bays,
+  a power light (green when ready, amber when cordoned, red when not
+  ready) and the update light. The side has its OS over the CPU and memory
+  meters, now readable. Before, the name, spec and meters were squeezed
+  onto a thin slab and shrank to fit.
+- **console: the grid is much lighter on phones.** Everything that moves
+  (request dots, WAL streaming, backup flows, blinking lights) is drawn in
+  layers of its own over the still scene, so an animation frame repaints a
+  few dots instead of the whole grid. On a phone-sized page at 4× CPU
+  throttling, idle paint went from about 113 to 31 ms a second and raster
+  from about 100 to 13. Drop-shadow glows on lights are gone, and
+  a crashing pod no longer pulses (its alarm above it still bobs). The
+  console stops polling while its tab is hidden.
+- **console: the plan's spare cells are at the yard's edge**, not a bare
+  patch at the plate's front corner.
+- **console: the ways in from away, and who is on them.** Off the
+  network's right edge, a FROM AWAY plate has a lane for each way into the
+  lab (the router's VPN servers and UniFi Teleport), headed with how many
+  are connected, and a tunnel to it from the router: requests along it
+  while anyone is on it, faint and dashed while no one is. The clients
+  connected now stand in their lane as small devices, with their name,
+  address and how long they've been on; hover one for its traffic. The ways
+  in come from the router object's `status.site.remoteAccess`, which
+  unifi-operator reports from 0.11.0; without it, nothing changes.
+- **console: nodes in through a VPN stand off the plate**, as servers in the
+  lane of the way in they come by (or a lane of their own), amber while
+  their tunnel is being set up, dashed red when it's down. The console
+  reads skiff's `MacWireGuard` resources (its ClusterRole gains get, list
+  and watch on `macwireguards.skiff.kurpuis.com`) and, first, the Node
+  annotations `balsa.imaustink.github.io/vpn` and
+  `balsa.imaustink.github.io/vpn-address`, for any other VPN.
+- **console: nodes at home on another network get a plate for it.** The
+  console finds each node in the router's client lists (each access
+  point's and switch port's), by its address or by its hardware
+  addresses. A node seen on a network other than the cluster's (a Mac on
+  the Wi-Fi, say) stands on a plate for that network, in front of FROM
+  AWAY. The plate is named for the network and says where the router sees
+  the node (`mac-02 · Hallway AP, Wi-Fi home`). A node in through a tunnel
+  that the router sees at home is at home, not away. Hardware addresses
+  come from the Node annotation `balsa.imaustink.github.io/macs` or skiff's
+  `skiff.kurpuis.com/macs`, which skiff keeps current on each Mac. Nodes
+  also gain `lan` (where the router sees them) in the snapshot. Without the
+  router's devices or a firewall, nothing changes.
+- Console image 0.10.0.
+
 ## v0.36.0
 
 - **managed-macs: Argo CD health for skiff's new kinds**: `MacUser`,

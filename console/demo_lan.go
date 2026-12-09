@@ -65,6 +65,9 @@ func demoLAN(now time.Time) *LAN {
 			Signal: -45 - int64(hash(c.name)%30), RxBytes: int64(float64(hash(c.name)%900+20) * 1e6 * w), TxBytes: int64(float64(hash(c.name)%90+5) * 1e6 * w),
 		})
 	}
+	// mac-02, at home on the Default network.
+	ap.Clients = append(ap.Clients, NetClient{MAC: demoMAC("mac-02"), IP: "198.51.100.42", Name: "Mac", ESSID: "home", Signal: -52,
+		RxBytes: int64(310e6 * wobble("mac-02rx", now)), TxBytes: int64(45e6 * wobble("mac-02tx", now))})
 	return &LAN{
 		Devices: []NetDevice{gw, sw, ap},
 		WAN: &WAN{
@@ -74,6 +77,17 @@ func demoLAN(now time.Time) *LAN {
 			Uptime: up(63.9),
 		},
 		Wired: len(demoNodes) + 1, Wireless: len(ap.Clients),
+		// Two ways in from away: WireGuard, which the Mac comes in by
+		// (it stands on the grid as its node), and Teleport.
+		RemoteAccess: []RemoteServer{
+			{Type: "teleport", Name: "Teleport", Subnet: "100.64.1.1/24", Clients: []RemoteClient{
+				{Name: "travel-router", IP: "100.64.1.6", Uptime: 583, RxBytes: int64(55e6 * wobble("tp-rx", now)), TxBytes: int64(264e6 * wobble("tp-tx", now))},
+			}},
+			{Type: "wireguard", Name: "WireGuard", Subnet: "100.64.0.1/24", Port: 51820, Clients: []RemoteClient{
+				{Name: "mac-01", IP: "100.64.0.10", Uptime: 86400 * 3, RxBytes: 9e9, TxBytes: 2e9},
+				{Name: "phone", IP: "100.64.0.12", Uptime: 1260, RxBytes: int64(12e6 * wobble("wg-rx", now)), TxBytes: int64(3e6 * wobble("wg-tx", now))},
+			}},
+		},
 	}
 }
 

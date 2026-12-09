@@ -61,7 +61,7 @@ apps:
       {{- $patroni := include "balsa.enabled" (dict "root" . "name" "k3s-patroni" "entry" (index $cat "k3s-patroni" | default dict)) }}
       {{- $datastoreNS := dig "apps" "postgres-gateway" "namespace" "postgres" (index $cat "k3s-patroni" | default dict) }}
       {{- $datastore := and $patroni (ne (toString $console.datastore) "false") }}
-      {{- $image := "ghcr.io/imaustink/balsa-console:0.9.0" }}
+      {{- $image := "ghcr.io/imaustink/balsa-console:0.10.0" }}
       name: balsa-console
       image: {{ $image }}
       port: 8080
@@ -195,6 +195,10 @@ apps:
             # OS and k3s upgrades: system-upgrade-controller's Plans.
             - apiGroups: [upgrade.cattle.io]
               resources: [plans]
+              verbs: [get, list, watch]
+            # Nodes on a VPN: skiff's WireGuard tunnels (managed-macs).
+            - apiGroups: [skiff.kurpuis.com]
+              resources: [macwireguards]
               verbs: [get, list, watch]
             {{- if $externalDNS }}
             # Public DNS records: external-dns's DNSEndpoints.

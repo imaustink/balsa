@@ -99,8 +99,15 @@ describe('the graph: backups', () => {
   it('a link: a curve, brighter when active', () => {
     const { container } = render(<svg><BackupLink from={[0, 0, 0]} to={[4, 4, 1]} state="ok" active feed /></svg>)
     expect(container.querySelector('.bk-link.feed.active')).not.toBeNull()
-    expect(container.querySelectorAll('path')).toHaveLength(2)
+    expect(container.querySelectorAll('path')).toHaveLength(1)
     expect(container.querySelector('path')!.getAttribute('d')).toMatch(/^M.* Q/)
+  })
+  it('a wire: along the floor, square corners, no end dot until lit', () => {
+    const { container } = render(<svg><BackupLink from={[0, 0, 1]} to={[4, 4, 1]} state="ok" wire="y" /></svg>)
+    expect(container.querySelector('.bk-link.wire')).not.toBeNull()
+    expect(container.querySelector('path')!.getAttribute('d')).not.toContain('Q')
+    expect(container.querySelector('path')!.getAttribute('d')!.split('L')).toHaveLength(5)
+    expect(container.querySelector('circle')).toBeNull()
   })
 })
 
