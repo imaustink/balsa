@@ -63,6 +63,18 @@
   and watch on `macwireguards.skiff.kurpuis.com`) and, first, the Node
   annotations `balsa.imaustink.github.io/vpn` and
   `balsa.imaustink.github.io/vpn-address`, for any other VPN.
+- **console: nodes at home on another network get a plate for it.** The
+  console finds each node in the router's client lists (each access
+  point's and switch port's), by its address or by its hardware
+  addresses. A node seen on a network other than the cluster's (a Mac on
+  the Wi-Fi, say) stands on a plate for that network, in front of FROM
+  AWAY. The plate is named for the network and says where the router sees
+  the node (`mac-02 · Hallway AP, Wi-Fi home`). A node in through a tunnel
+  that the router sees at home is at home, not away. Hardware addresses
+  come from the Node annotation `balsa.imaustink.github.io/macs` or skiff's
+  `skiff.kurpuis.com/macs`, which skiff keeps current on each Mac. Nodes
+  also gain `lan` (where the router sees them) in the snapshot. Without the
+  router's devices or a firewall, nothing changes.
 - Console image 0.10.0.
 
 ## v0.36.0

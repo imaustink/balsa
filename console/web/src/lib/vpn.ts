@@ -18,6 +18,20 @@ export function kindName(kind: string): string {
 }
 export const vpnKind = (v: NodeVPN) => kindName(v.kind)
 
+/** Away: in through a tunnel, and not seen on the network at home. A node
+ *  the router sees is at home, tunnel or not. */
+export const isAway = (n: Node) => !!n.vpn && !n.lan
+
+/** A node's address on the network at home: where the router sees it, or
+ *  else its own (none when it's away). */
+export const homeIP = (n: Node): string | undefined => n.lan?.ip || (isAway(n) ? undefined : n.ip || undefined)
+
+/** "Hallway AP, Wi-Fi home", "Rack switch port 4": where the router sees it. */
+export function lanPlace(l: NonNullable<Node['lan']>): string {
+  if (!l.wired) return [l.device, l.essid && `Wi-Fi ${l.essid}`].filter(Boolean).join(', ')
+  return `${l.device}${l.port ? ` port ${l.port}` : ''}${l.portName && l.portName !== `Port ${l.port}` ? ` (${l.portName})` : ''}`
+}
+
 /** "WireGuard home": the kind and the tunnel's name. */
 export const vpnTitle = (v: NodeVPN) => [vpnKind(v), v.name].filter(Boolean).join(' ')
 

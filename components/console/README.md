@@ -640,6 +640,33 @@ client there. One the router doesn't report gets a lane of its own, named
 for its tunnel. With no way in reported and no node away, the grid is as
 before.
 
+### At home, off the network
+
+The console looks for each node in the router's client lists (each access
+point's, and each switch port's), by the node's address or by one of its
+hardware addresses. Where it finds one is the node's `lan` in the
+snapshot: the access point and Wi-Fi network, or the switch and port.
+
+A node the router sees on a network other than the cluster's (a laptop on
+the Wi-Fi, say) stands on a plate of that network's own, in the column
+right of the cluster's plate and in front of FROM AWAY. The plate is named
+like the cluster's (`DEFAULT · INTERNAL ZONE`), with its subnet and a line
+for each of its nodes saying where the router sees it.
+
+A node in through a tunnel whose own address is the tunnel's is found by
+its hardware addresses. When the router sees it at home it's at home, on
+its network's plate, with `WireGuard up too`, and not away. The hardware
+addresses come from the Node, the first of these that is set:
+
+- `balsa.imaustink.github.io/macs`: `00:00:5e:00:53:01,...`. Set it, or
+  have an agent on the node keep it current, for any node.
+- `skiff.kurpuis.com/macs`, which skiff keeps current on each Mac (macOS
+  gives each Wi-Fi network a private address, so it changes as the Mac
+  moves).
+
+Networks come from the router's firewall; without it, every node at home
+stands on the cluster's plate as before.
+
 ### Node actions
 
 Some things aren't a state to keep in git, just something to do now. They're

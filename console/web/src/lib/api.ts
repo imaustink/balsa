@@ -18,6 +18,16 @@ export interface Node {
   rebootRequired?: boolean // undefined: unknown (no kured)
   power?: NodePower // how the console can power it from outside; undefined: it can't
   vpn?: NodeVPN // the tunnel it comes in through, when it's away
+  macs?: string[] // its hardware addresses on a network now (console/lan.go)
+  lan?: NodeLAN // where the router sees it; one in through a tunnel that's seen here is at home
+}
+/** Where the router sees a node: the access point or switch port it's on. */
+export interface NodeLAN {
+  ip?: string; mac: string
+  device: string // the access point's or switch's name
+  wired: boolean
+  port?: number; portName?: string // on a switch
+  essid?: string // on an access point
 }
 /** A node away from home, in through a VPN tunnel (console/vpn.go). */
 export interface NodeVPN {

@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Container, Forward, Node, Pod, RemoteClient, Router, Service, SiteCheck, Snapshot, Volume } from '../lib/api'
-import { chainDown, chainUp, classifyRecords, goesLabel, networkLabel, nodeNetwork, subnetParts, type Rec } from '../lib/records'
+import { chainDown, chainUp, classifyRecords, goesLabel, networkLabel, nodeNetwork, nodesElsewhere, subnetParts, type Rec } from '../lib/records'
 import { networkOf } from '../lib/firewall'
 import { columnH, columnOffsets, recordColumns, RecordColumnView, type RecColumn } from './PublicDNS'
 import { ago, fmtBytes, fmtCPU, podLimits, servedPods, type StagedApp, type Unit } from '../lib/model'
@@ -15,11 +15,13 @@ import { DatastoreStation, DatastoreTip, memberTop, type DatastorePlace } from '
 import { usePanZoom, type Bounds } from './usePanZoom'
 import { newestKernels, nodeUpdate, toneHue } from '../lib/nodes'
 import { FitText, Server, SideMeter, SLAB_H } from './Server'
-import { remoteLanes, type Lane } from '../lib/vpn'
+import { isAway, remoteLanes, type Lane } from '../lib/vpn'
 import { ClientTip, LaneTip, LaneTunnel, RemoteClientView, RemotePlate, type LanePlace } from './Vpn'
+import { HomeNetPlate, type HomePlate } from './HomeNet'
 
 const PAD = 0.45
 const AWAY_GAP = 3.2, AWAY_M = 1.2 // the away plate: its gap from the network's, its margin
+const HOME_GAP = 2.2 // between the plates in that column: room for a plate's name in front of it
 const LANE_HEAD = 0.3, LANE_MIN = 3.2, LANE_GAP = 0.6 // a lane's room before its first item, its least length (its header runs along it), and the room between lanes
 const CUBE = 0.64
 const H_MAX = 2.3
@@ -275,9 +277,12 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   const unitIdx = new Map<string, number>()
   units.forEach((u, i) => { unitOf.set(u.id, u); unitIdx.set(u.id, i) })
   const all = snap.nodes ?? []
-  // The nodes on the network stand on its plate; those in through a VPN,
-  // off it, on a plate of their own.
-  const nodes = all.filter(n => !n.vpn), awayNodes = all.filter(n => n.vpn)
+  // The nodes on the network stand on its plate; those at home on another
+  // network, on a plate for it; those in through a VPN (and not seen at
+  // home), off it, on a plate of their own.
+  const elsewhere = nodesElsewhere(snap, nodeNetwork(snap)?.net)
+  const moved = new Set(elsewhere.flatMap(e => e.nodes.map(n => n.name)))
+  const nodes = all.filter(n => !isAway(n) && !moved.has(n.name)), awayNodes = all.filter(isAway)
   const byNode = new Map<string, Pod[]>()
   for (const n of all) byNode.set(n.name, [])
   const unscheduled: Pod[] = []
@@ -347,7 +352,7 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
   // come to it along the outside of the right wall.
   const ax = plate.x1 + AWAY_GAP + AWAY_M
   const lanes = remoteLanes(snap.network?.remoteAccess, awayNodes)
-  const away: NodePlace[] = []
+  const off: NodePlace[] = [] // the nodes off the network's plate
   const cs = Math.min(1.1, w * 0.3) // a client's box
   const step = Math.min(0.3, (AWAY_M - 0.5) / Math.max(1, lanes.length - 1))
   let y = 0
@@ -356,7 +361,7 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
     y += LANE_HEAD
     const ns = lane.nodes.map(node => {
       const p: NodePlace = { node, w, x: ax, y, cx: ax + w / 2, cy: y + w / 2, pods: place(byNode.get(node.name)!, ax, y, side) }
-      away.push(p)
+      off.push(p)
       y += pitch
       return p
     })
@@ -375,7 +380,22 @@ function layout(snap: Snapshot, units: Unit[], K = 0, extra = 0) {
     return lp
   })
   const awayPlate = lanes.length ? { x0: ax - AWAY_M, y0: -AWAY_M, x1: ax + w + AWAY_M, y1: y - LANE_GAP + AWAY_M * 0.6 } : null
-  return { placed: [...placed, ...away], away, lanes: lanePlaces, awayPlate, pending, extras, w, plate, K }
+  // At home, on other networks: a plate for each in the same column, in
+  // front of the away plate (its tunnels come in behind them).
+  let hy = awayPlate ? awayPlate.y1 + HOME_GAP + AWAY_M : 0
+  const homePlates: HomePlate[] = elsewhere.map(e => {
+    const y0 = hy
+    const ns = e.nodes.map(node => {
+      const p: NodePlace = { node, w, x: ax, y: hy, cx: ax + w / 2, cy: hy + w / 2, pods: place(byNode.get(node.name)!, ax, hy, side) }
+      off.push(p)
+      hy += pitch
+      return p
+    })
+    const p = { x0: ax - AWAY_M, y0: y0 - AWAY_M, x1: ax + w + AWAY_M, y1: hy - NODE_GAP + AWAY_M * 0.6 }
+    hy = p.y1 + HOME_GAP + AWAY_M
+    return { ...e, p, nodes: ns }
+  })
+  return { placed: [...placed, ...off], lanes: lanePlaces, awayPlate, homePlates, pending, extras, w, plate, K }
 }
 
 const statusClass = (p: Pod) => `pod s-${p.status}`
@@ -760,7 +780,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
     corners.push(P(router.x, router.y, 6.5), P(router.x - 3, router.y + 3, 0), P(router.x + 3, router.y, 0))
     for (const g of gates) { const [gx, gy] = P(...g.top); corners.push([gx - 70, gy - 40], [gx + 70, gy]) }
     if (staged.length) corners.push(P(holo.x, holo.y, 4), P(holo.x + holo.w, holo.y, 3), P(holo.x + holo.w, holo.y + holo.d, 0))
-    if (L.awayPlate) { const a = L.awayPlate; corners.push(P(a.x0, a.y0), P(a.x1, a.y0), P(a.x0, a.y1, 0), P(a.x1, a.y1)); corners.push([P(a.x0, a.y1)[0] - 10, P(a.x0, a.y1)[1] + 40]) }
+    for (const a of [...(L.awayPlate ? [L.awayPlate] : []), ...L.homePlates.map(h => h.p)]) { corners.push(P(a.x0, a.y0), P(a.x1, a.y0), P(a.x0, a.y1, 0), P(a.x1, a.y1)); corners.push([P(a.x0, a.y1)[0] - 10, P(a.x0, a.y1)[1] + 40]) }
     if (dstation) corners.push(P(dstation.x, dstation.y, 3), P(dstation.x - 4, dstation.y + 2.4 + 3, 0), P(dstation.x + dstation.w, dstation.y + 2.4, 0))
     for (const s of [...stations, ...pstations]) corners.push(P(s.x, s.y, 3), P(s.x - 4, s.y + s.w + 3, 0), P(s.x + s.w, s.y + s.w, 0))
     // Public DNS: each column's foot, its chips, and the sign left of them.
@@ -1065,6 +1085,7 @@ export function ClusterScene({ snap, units, staged, focus, filter, onSelect, onS
         <g transform={viewT}>
           {floor}
           {L.awayPlate && <RemotePlate p={L.awayPlate} lanes={L.lanes} />}
+          {L.homePlates.map(h => <HomeNetPlate key={h.net.id} h={h} />)}
 
 
           {/* DNS the internet uses, behind the router: records, and where each goes */}

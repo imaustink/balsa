@@ -65,6 +65,9 @@ func demoLAN(now time.Time) *LAN {
 			Signal: -45 - int64(hash(c.name)%30), RxBytes: int64(float64(hash(c.name)%900+20) * 1e6 * w), TxBytes: int64(float64(hash(c.name)%90+5) * 1e6 * w),
 		})
 	}
+	// mac-02, at home on the Default network.
+	ap.Clients = append(ap.Clients, NetClient{MAC: demoMAC("mac-02"), IP: "198.51.100.42", Name: "Mac", ESSID: "home", Signal: -52,
+		RxBytes: int64(310e6 * wobble("mac-02rx", now)), TxBytes: int64(45e6 * wobble("mac-02tx", now))})
 	return &LAN{
 		Devices: []NetDevice{gw, sw, ap},
 		WAN: &WAN{

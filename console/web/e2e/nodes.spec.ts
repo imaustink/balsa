@@ -57,7 +57,7 @@ test('roll an OS upgrade across the nodes: a pull request, then node by node', a
 test('the rack and the trace: the same cluster as lists', async ({ page }) => {
   await open(page)
   await page.getByRole('tab', { name: 'rack' }).click()
-  await expect(page.locator('.ru')).toHaveCount(6)
+  await expect(page.locator('.ru')).toHaveCount(7)
   await expect(page.locator('.ru.cordoned')).toContainText('pi-04')
   await page.locator('.ru', { hasText: 'nuc-01' }).locator('.bezel').click()
   await expect(page.locator('.node-panel').getByRole('heading', { name: 'nuc-01' })).toBeVisible()
@@ -83,4 +83,14 @@ test('from away: the router\'s ways in, a tunnel each from the router, and who i
   await page.locator('.vpn-tunnel[data-lane="wireguard/WireGuard"] .vpn-lock').hover({ force: true })
   await expect(tip).toContainText('mac-01 (node)')
   await expect(tip).toContainText('from MacWireGuard mac-system/mac-01')
+})
+
+test('at home off the cluster\'s network: a Mac the router sees on the Wi-Fi stands on that network\'s plate, not away', async ({ page }) => {
+  await open(page)
+  const home = page.locator('.home-net[data-network="Default"]')
+  await expect(home).toContainText('DEFAULT')
+  await expect(home).toContainText('198.51.100.0/24 · 1 node here')
+  await expect(home).toContainText('mac-02 · Hallway AP, Wi-Fi home · WireGuard up too')
+  // its tunnel is up, but it isn't in WireGuard's lane
+  await expect(page.locator('.vpn-plate')).toContainText('2 ways in · 3 connected')
 })

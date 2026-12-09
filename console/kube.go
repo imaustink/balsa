@@ -192,7 +192,9 @@ func (k *Kube) Snapshot(ctx context.Context) (*Snapshot, error) {
 	}
 	s.Upgrades = applyUpgrades(plans, nodes.Items, s.Nodes)
 	applyVPN(tunnels, nodes.Items, s.Nodes)
+	applyMACs(nodes.Items, s.Nodes)
 	applyPower(s, k.power, k.selfImage != "")
+	applyLAN(s)
 	if k.sites != nil {
 		k.sites.want(siteTargets(ings))
 		s.Sites = k.sites.read()
