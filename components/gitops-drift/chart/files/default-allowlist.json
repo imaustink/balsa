@@ -54,6 +54,8 @@
     {"namespace": "monitoring", "resource": "secrets", "name": "kps-kube-prometheus-stack-admission", "reason": "kube-prometheus-stack's admission webhook certificate, made by its patch Job"},
     {"namespace": "longhorn-system", "resource": "secrets", "name": "longhorn-webhook-(tls|ca)", "reason": "Longhorn's webhook certificates, made by longhorn-manager"},
     {"namespace": "tofu-system", "resource": "secrets", "name": "terraform-runner\\.tls-[0-9]+", "reason": "tofu-controller's TLS for talking to its runner pods, made and rotated by the controller"},
+    {"resource": "secrets", "name": "tfstate-.*", "label": "tfstate", "reason": "OpenTofu state tofu-controller keeps in its Kubernetes backend (a stack with no backend of its own, such as a plan-only one)"},
+    {"resource": "externalartifacts\\.source\\.toolkit\\.fluxcd\\.io", "label": "source\\.extensions\\.fluxcd\\.io/generator", "reason": "per-stack artifacts made by Flux's source-watcher (tofu-controller's perStackArtifacts)"},
     {"namespace": "longhorn-system", "resource": "(deployments\\.apps|daemonsets\\.apps|services|csidrivers\\.storage\\.k8s\\.io)", "name": "csi-.*|longhorn-csi-plugin|longhorn-.*|driver\\.longhorn\\.io", "reason": "Longhorn's CSI components, deployed by longhorn-driver-deployer"},
     {"resource": "csidrivers\\.storage\\.k8s\\.io", "name": "driver\\.longhorn\\.io", "reason": "Longhorn's CSI driver, registered by longhorn-driver-deployer"},
     {"resource": "mutatingwebhookconfigurations\\.admissionregistration\\.k8s\\.io|validatingwebhookconfigurations\\.admissionregistration\\.k8s\\.io", "name": "longhorn-webhook-.*", "reason": "Longhorn's webhooks, registered by longhorn-manager"},

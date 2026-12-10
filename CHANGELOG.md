@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.37.1
+
+- **gitops-drift: tofu-controller's runtime objects are no longer drift.**
+  The default allowlist now covers the per-stack `ExternalArtifact`s that
+  Flux's source-watcher makes (`perStackArtifacts`) and the `tfstate-*`
+  Secrets tofu-controller writes for a stack with no backend of its own.
+  Before, the scan failed every day once either existed.
+
 ## v0.37.0
 
 - **console: the grid is a floor plan.** The network the nodes are on is
