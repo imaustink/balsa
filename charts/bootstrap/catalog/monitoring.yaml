@@ -26,11 +26,14 @@ apps:
       {{- if index $on "oauth2-proxy" }}{{ $mw = printf "%s,oauth2-proxy-forward-auth@kubernetescrd" $mw }}{{ end }}
       {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" $d) }}
       {{- if index $on "managed-macs" }}
-      # managed-macs ships these two without the Macs (a closed lid is normal).
+      # managed-macs ships these without the Macs (a closed lid is normal,
+      # and so is the skiff pod on it going unready).
       defaultRules:
         disabled:
           KubeNodeNotReady: true
           KubeNodeUnreachable: true
+          KubePodNotReady: true
+          KubeDaemonSetRolloutStuck: true
       {{- end }}
       prometheus:
         ingress:

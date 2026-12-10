@@ -28,9 +28,10 @@ secretReaders: []
 nodeNamePattern: "mac-.*"
 
 # Alerts (needs the monitoring component; the catalog switches this on with
-# it). kube-prometheus-stack's KubeNodeNotReady and KubeNodeUnreachable are
-# replaced by the same rules minus the Macs, since a closed lid is normal,
-# plus MacNotSeen.
+# it). kube-prometheus-stack's KubeNodeNotReady, KubeNodeUnreachable,
+# KubePodNotReady and KubeDaemonSetRolloutStuck are replaced by the same
+# rules minus the Macs and skiff's DaemonSet, since a closed lid is normal,
+# plus SkiffNotReady (a Mac is up but not managed) and MacNotSeen.
 monitoring:
   enabled: false
   kubeStateMetricsJob: kube-state-metrics

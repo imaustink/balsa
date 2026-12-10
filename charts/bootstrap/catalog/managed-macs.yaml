@@ -1,7 +1,8 @@
 description: Manage Macs from the cluster with skiff. Homebrew, defaults, files, launchd, SSH and system settings are custom resources that a root daemon on each Mac reconciles and reports on. Optional.
 enabled: false
-# The CRDs and what every Mac needs come from skiff's repo, at the same
-# revision as each other (main by default; pin with targetRevision on both),
+# The CRDs, what every Mac needs and skiff's DaemonSet come from skiff's
+# repo, at the same revision as each other (main by default; pin with
+# targetRevision on all three),
 # so they always match the kinds a skiff binary knows. The cluster's own
 # choices (who may join, which Macs read Secrets, alerts) are this
 # component's chart.
@@ -32,6 +33,21 @@ apps:
     source:
       repoURL: https://github.com/imaustink/skiff.git
       path: deploy/access
+      targetRevision: main
+    helm: false
+    application:
+      spec:
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true]
+  # skiff's DaemonSet: a Mac reconciles while its skiff pod is on it, and
+  # shows up as a workload (get pods, describe, logs). Without it, Macs join
+  # but manage nothing.
+  skiff-workload:
+    namespace: mac-system
+    source:
+      repoURL: https://github.com/imaustink/skiff.git
+      path: deploy/workload
       targetRevision: main
     helm: false
     application:

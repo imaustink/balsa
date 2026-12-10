@@ -10,16 +10,19 @@ Optional (`enabled: false` by default).
 
 Each Mac joins as a Node (`mac-<hostname>`) so `kubectl get nodes` shows it
 and its labels (`skiff.kurpuis.com/macos`, `…/model`, `…/laptop`) can select
-resources. Its pod capacity is 0 and it carries a NoSchedule taint: nothing
-runs on a Mac as a pod.
+resources. It carries a NoSchedule taint. The one pod a Mac runs is skiff's
+own, from the `skiff` DaemonSet: the Mac reconciles while that pod is on it,
+so `kubectl -n mac-system get pods`, `describe` and `logs` show each Mac's
+skiff. Any other pod sent to a Mac is refused, never run.
 
 | App | What | Source | Sync |
 |---|---|---|---|
 | `skiff-crds` (wave -1) | the CRDs | skiff repo, `deploy/crds` | never pruned |
 | `skiff-access` | namespace `mac-system`; Macs' read access and the `skiff-mac-content` Role; the policy that lets a Mac write only its own status | skiff repo, `deploy/access` | prune |
+| `skiff-workload` | the `skiff` DaemonSet: which Macs are managed | skiff repo, `deploy/workload` | prune |
 | `managed-macs` (wave 1) | who may join, which Macs read Secrets, alerts | this chart | prune |
 
-The two skiff apps follow skiff's `main`, so the CRDs always match what a
+The skiff apps follow skiff's `main`, so the CRDs always match what a
 current skiff binary knows. The chart is the part that differs between
 clusters.
 
@@ -78,7 +81,7 @@ When this component is on:
 
 ## Bend it
 
-- **Pin skiff.** Set the same commit on both skiff apps:
+- **Pin skiff.** Set the same commit on all three skiff apps:
 
   ```yaml
   components:
@@ -87,7 +90,12 @@ When this component is on:
       apps:
         skiff-crds:   { targetRevision: <sha> }
         skiff-access: { targetRevision: <sha> }
+        skiff-workload: { targetRevision: <sha> }
   ```
+- **Take a Mac out of management** without unjoining it: narrow the
+  DaemonSet's `nodeSelector` (skiff's `deploy/workload`), or turn
+  `skiff-workload` off (`apps: {skiff-workload: {enabled: false}}`) to stop
+  managing every Mac.
 
 - **Tokens in another group** (a dedicated one, so ordinary k3s join tokens
   can't make Macs): `bootstrap.groups: [system:bootstrappers:macs]`.
