@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.38.0
+
+- **managed-macs: skiff runs as a workload.** A new app, `skiff-workload`,
+  deploys skiff's `skiff` DaemonSet (`deploy/workload`). A Mac reconciles
+  while its skiff pod is on it, so `kubectl -n mac-system get pods`,
+  `describe` and `logs` show each Mac's skiff, and narrowing the DaemonSet
+  takes a Mac out of management. Needs a skiff with the DaemonSet support;
+  Macs on it manage nothing without this app. With monitoring,
+  `KubePodNotReady` and `KubeDaemonSetRolloutStuck` are replaced by the same
+  rules minus the Macs (an asleep Mac's pod is unready), plus
+  `SkiffNotReady`: a Mac is up but its skiff pod isn't Ready.
+
 ## v0.37.1
 
 - **gitops-drift: tofu-controller's runtime objects are no longer drift.**
