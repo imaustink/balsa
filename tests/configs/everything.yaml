@@ -54,6 +54,11 @@ components:
     apps:
       managed-macs:
         values: { secretReaders: [mac-example] }
+  dynamic-dns:
+    enabled: true
+    apps:
+      dynamic-dns-operator:
+        values: { records: [{ name: home, namespace: external-dns, dnsName: home.example.com }] }
   ack: { enabled: true }
   vault:
     apps:

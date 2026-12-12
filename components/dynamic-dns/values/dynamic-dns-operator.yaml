@@ -1,0 +1,19 @@
+# balsa's defaults for the dynamic-dns-operator chart
+# (oci://ghcr.io/imaustink/charts/dynamic-dns-operator). Your overrides:
+# <config.path>/dynamic-dns-operator/values.yaml.
+#
+# Derived from the cluster config (charts/bootstrap/catalog/dynamic-dns.yaml):
+# priorityClassName, and metrics with a ServiceMonitor and alert rule when
+# monitoring is enabled.
+
+# Records to keep on the public address: a DynamicDNSRecord spec plus a name
+# and namespace. None by default. Or keep them anywhere else in git; the
+# operator watches every namespace.
+records: []
+
+# Requests and memory limits: without requests the pod is BestEffort (first
+# evicted under memory pressure). It's idle between checks. No CPU limit: on
+# small nodes it only throttles.
+resources:
+  requests: { cpu: 5m, memory: 32Mi }
+  limits: { memory: 128Mi }
