@@ -41,6 +41,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [argocd](components/argocd/) | GitOps: deploys everything, manages itself | on |
 | [cert-manager](components/cert-manager/) | Let's Encrypt certificates (HTTP-01, DNS-01 for wildcards) | on |
 | [external-dns](components/external-dns/) | DNS records from DNSEndpoint resources (Route 53) | on |
+| [dynamic-dns](components/dynamic-dns/) | Keeps DNS records on the cluster's public IP when the ISP changes it | off |
 | [external-secrets](components/external-secrets/) | Secrets from the secret store into Kubernetes | on |
 | [vault](components/vault/) | The secret store: Vault, run by the Bank-Vaults operator, snapshots to S3 | on |
 | [traefik](components/traefik/) | Configures k3s's bundled Traefik: HTTPS redirect, LAN-only middleware | on |

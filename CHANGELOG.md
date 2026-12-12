@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.39.0
+
+- **dynamic-dns: a new component, off by default.** Keeps DNS records on
+  the cluster's public IPv4 address with
+  [dynamic-dns-operator](https://github.com/imaustink/dynamic-dns-operator).
+  A `DynamicDNSRecord` names a record; the operator asks Google, OpenDNS and
+  Cloudflare for the address over DNS (no HTTP services), takes the answer
+  a majority agrees on, and writes it into an external-dns `DNSEndpoint`,
+  which the external-dns component publishes. A failed check keeps the last
+  address. With monitoring, it gets a ServiceMonitor and the
+  `DynamicDNSRecordNotReady` alert. Records go in the app's `records` value
+  or anywhere in your config repo. To move a static record over, see the
+  component's README: add the record first, remove the old `DNSEndpoint`
+  after.
+
 ## v0.38.0
 
 - **managed-macs: skiff runs as a workload.** A new app, `skiff-workload`,

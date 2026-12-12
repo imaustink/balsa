@@ -1,0 +1,40 @@
+description: Dynamic DNS. Keeps DNS records on the cluster's public IP, learned over DNS and published through external-dns. Optional.
+enabled: false
+apps:
+  # The operator, its DynamicDNSRecord CRD (never pruned or deleted) and the
+  # records listed in its values (`records`). Each record's DNSEndpoint goes
+  # next to it, for external-dns to publish.
+  dynamic-dns-operator:
+    namespace: dynamic-dns
+    chart:
+      repoURL: ghcr.io/imaustink/charts
+      name: dynamic-dns-operator
+      version: 0.1.0
+      oci:
+        secretName: repo-dynamic-dns-operator-oci
+        name: dynamic-dns-operator-charts
+    releaseName: dynamic-dns-operator
+    defaults: components/dynamic-dns/values/dynamic-dns-operator.yaml
+    # Metrics, a ServiceMonitor and the DynamicDNSRecordNotReady alert when
+    # monitoring is enabled.
+    values: |
+      {{- $cat := include "balsa.catalog" . | fromYaml }}
+      {{- $mon := include "balsa.enabled" (dict "root" . "name" "monitoring" "entry" (index $cat "monitoring" | default dict)) }}
+      {{- with include "balsa.priorityClassName" . }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- if $mon }}
+      metrics:
+        enabled: true
+        serviceMonitor: { enabled: true }
+        prometheusRule: { enabled: true }
+      {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          # The CRD carries Prune=false,Delete=false: pruning removes only a
+          # record taken out of `records` (and so its DNS record).
+          automated: { prune: true, selfHeal: true }
+          # Records in `records` are applied with the CRD in one sync.
+          syncOptions: [CreateNamespace=true, ServerSideApply=true, SkipDryRunOnMissingResource=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }
