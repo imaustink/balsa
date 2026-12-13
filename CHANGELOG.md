@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.40.0
+
+- **traefik: `lanOnly.sourceRanges` replaces the `lan-only` allowlist.**
+  When set, it is the whole list, in place of `network.lanCIDRs`,
+  `network.podCIDR` and `lanOnly.extraSourceRanges`. Traefik's allowlist
+  can't exclude an address, so this is how to leave one out, such as the
+  router's hairpin NAT address. Through it, anything that may reach the
+  internet from a hairpinned network (pods limited to public addresses, say)
+  reached the LAN-only names; the component README explains when that's
+  safe to close. Unset, nothing changes.
+
 ## v0.39.1
 
 - **managed-macs: a renamed or removed Mac no longer holds a resource's
