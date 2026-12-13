@@ -1,0 +1,24 @@
+description: Local-disk volumes (rancher's local-path-provisioner) for workloads that replicate themselves, such as CloudNativePG clusters. Optional.
+enabled: false
+apps:
+  local-path:
+    namespace: local-path-storage
+    # The chart isn't published to a Helm repository: it lives in the
+    # provisioner's git repo, pinned to a release tag.
+    source:
+      repoURL: https://github.com/rancher/local-path-provisioner.git
+      path: deploy/chart/local-path-provisioner
+      targetRevision: v0.0.38
+    releaseName: local-path
+    defaults: components/local-path/values/local-path-provisioner.yaml
+    values: |
+      {{- with include "balsa.priorityClassName" . }}
+      priorityClassName: {{ . }}
+      {{- end }}
+    application:
+      spec:
+        syncPolicy:
+          # No CRDs, and pruning the StorageClass leaves its volumes alone.
+          automated: { prune: true, selfHeal: true }
+          syncOptions: [CreateNamespace=true, ServerSideApply=true]
+          retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

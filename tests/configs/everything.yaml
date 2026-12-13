@@ -60,6 +60,7 @@ components:
       dynamic-dns-operator:
         values: { records: [{ name: home, namespace: external-dns, dnsName: home.example.com }] }
   ack: { enabled: true }
+  local-path: { enabled: true }
   vault:
     apps:
       vault:

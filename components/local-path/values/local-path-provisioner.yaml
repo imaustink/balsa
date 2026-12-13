@@ -1,0 +1,44 @@
+# balsa's defaults for rancher's local-path-provisioner chart
+# (https://github.com/rancher/local-path-provisioner, deploy/chart).
+# Your overrides: <config.path>/local-path/values.yaml, or
+# components.local-path.apps.local-path.values in the cluster config.
+
+storageClass:
+  create: true
+  name: local-path
+  # Never the default class: a volume here lives and dies with one node's
+  # disk, so a workload should ask for it by name.
+  defaultClass: false
+  # `local` PVs, not `hostPath`: the kubelet reports their usage
+  # (kubelet_volume_stats_*) and applies the pod's fsGroup.
+  defaultVolumeType: local
+  # The volume is made on the node the pod is scheduled to, after the
+  # scheduler has picked it with the pod's own affinity.
+  volumeBindingMode: WaitForFirstConsumer
+  # Deleting the PVC deletes the directory. Workloads that replicate
+  # themselves (CloudNativePG) delete a broken instance's PVC to rebuild it,
+  # and left-behind directories would fill the node's disk.
+  reclaimPolicy: Delete
+
+# Where volumes go on every node. A node can be given other paths, or `[]`
+# to refuse volumes, with its own entry (`node: <name>`).
+nodePathMap:
+  - node: DEFAULT_PATH_FOR_NON_LISTED_NODES
+    paths:
+      - /var/lib/local-path-provisioner
+
+# The helper pod that makes and deletes a volume's directory on its node.
+# Pinned instead of the chart's busybox:latest.
+helperImage:
+  repository: docker.io/library/busybox
+  tag: "1.37"
+
+helperPod:
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
+# ~15Mi on a Raspberry Pi.
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }
