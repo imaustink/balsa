@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.41.0
+
+- **local-path: a new component, off by default.** Rancher's
+  [local-path-provisioner](https://github.com/rancher/local-path-provisioner)
+  with StorageClass `local-path` (not the default class): a volume is a
+  directory on the disk of the node its pod runs on. It's for workloads
+  that replicate themselves, such as CloudNativePG clusters: Postgres on
+  local disks with streaming replication keeps its copies without a storage
+  engine, iSCSI and replica processes under every write. Volumes are `local`
+  PVs, bound when the pod is scheduled, deleted with their PVC, and their
+  size isn't enforced. The component README says how to move an existing
+  CloudNativePG cluster onto it, one instance at a time.
+
 ## v0.40.0
 
 - **traefik: `lanOnly.sourceRanges` replaces the `lan-only` allowlist.**

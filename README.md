@@ -48,6 +48,7 @@ component. Upgrading balsa means changing `balsa.targetRevision`.
 | [coredns](components/coredns/) | Keeps k3s's bundled CoreDNS at 2+ replicas, with a PodDisruptionBudget | off |
 | [metallb](components/metallb/) | LoadBalancer IPs on bare metal (L2 or BGP) | on |
 | [longhorn](components/longhorn/) | Replicated block storage, backups to S3 | on |
+| [local-path](components/local-path/) | Local-disk volumes for workloads that replicate themselves (CloudNativePG) | off |
 | [cloudnative-pg](components/cloudnative-pg/) | Postgres for apps, backups to S3 (Barman Cloud plugin) | on |
 | [pocket-id](components/pocket-id/) | Single sign-on with passkeys; OIDC clients as Kubernetes resources | on |
 | [oauth2-proxy](components/oauth2-proxy/) | Sign-in in front of apps that have none | on |
