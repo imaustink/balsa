@@ -43,19 +43,19 @@ address they reach the LAN-only names. If a LAN-only name's DNS record points
 straight at Traefik's LAN address, nothing needs the hairpin path to reach
 it, and you can leave the router's addresses out with `lanOnly.sourceRanges`:
 Traefik can't exclude an address from a range, so list the networks without
-it, e.g. `10.0.0.0/24` minus a router at `10.0.0.1`:
+it, e.g. `192.0.2.0/24` minus a router at `192.0.2.1`:
 
 ```yaml
 lanOnly:
   sourceRanges:
-    - 10.0.0.0/32
-    - 10.0.0.2/31
-    - 10.0.0.4/30
-    - 10.0.0.8/29
-    - 10.0.0.16/28
-    - 10.0.0.32/27
-    - 10.0.0.64/26
-    - 10.0.0.128/25
+    - 192.0.2.0/32
+    - 192.0.2.2/31
+    - 192.0.2.4/30
+    - 192.0.2.8/29
+    - 192.0.2.16/28
+    - 192.0.2.32/27
+    - 192.0.2.64/26
+    - 192.0.2.128/25
     - 10.42.0.0/16   # the pod network, which the default list includes
 ```
 
