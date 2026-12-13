@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.39.1
+
+- **managed-macs: a renamed or removed Mac no longer holds a resource's
+  health.** Argo CD's health check for skiff resources leaves out
+  `status.nodes` entries from Macs the resource no longer selects by name
+  (`kubernetes.io/hostname` in its `nodeSelector`). Only a Mac can write
+  its own entry, so a Mac that was renamed or removed left entries that
+  kept the resource Progressing or Degraded for good. Selectors on other
+  labels count every entry, as before.
+
 ## v0.39.0
 
 - **dynamic-dns: a new component, off by default.** Keeps DNS records on
