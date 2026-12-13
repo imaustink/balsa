@@ -23,3 +23,11 @@ for app in examples/apps/*.yaml; do
   grep -qE '^(chart|manifests|source|sources):' "$app" && continue
   helm lint --quiet charts/app -f "$globals" -f "$app"
 done
+
+# tofu-stacks' provider cache runs its chown in the runner image of the
+# tofu-controller version the catalog pins: keep the two in step.
+tofu_version=$(awk '/^  tofu-controller:/ { f = 1 } f && /version:/ { print $2; exit }' charts/bootstrap/catalog/tofu-controller.yaml)
+grep -q "initImage: ghcr.io/flux-iac/tf-runner:v${tofu_version}\$" components/tofu-controller/stacks/values.yaml || {
+  echo "components/tofu-controller/stacks/values.yaml: providerCache.initImage should be ghcr.io/flux-iac/tf-runner:v${tofu_version}" >&2
+  exit 1
+}
