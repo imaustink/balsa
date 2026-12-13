@@ -24,7 +24,7 @@ keeps it and configures it, rather than installing another one.
 | Reference | What |
 | --- | --- |
 | `default-redirect-https@kubernetescrd` | HTTP to HTTPS, permanent |
-| `kube-system-lan-only@kubernetescrd` | Allows only `network.lanCIDRs`, `network.podCIDR` and `lanOnly.extraSourceRanges` |
+| `kube-system-lan-only@kubernetescrd` | Allows only `network.lanCIDRs`, `network.podCIDR` and `lanOnly.extraSourceRanges`, or exactly `lanOnly.sourceRanges` when that is set |
 
 **A LAN-only name needs `lan-only`.** Traefik routes by Host header, so if
 your router forwards 80/443 to Traefik, a name that only resolves on the LAN
@@ -36,10 +36,31 @@ traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kuberne
 ```
 
 Requests from inside the LAN to your public address (hairpin NAT) arrive from
-the router's LAN address, so they're allowed.
+the router's LAN address, so they're allowed. That includes anything that can
+reach the internet from a network the router hairpins for, pods with an egress
+policy that admits only public addresses among them: through your public
+address they reach the LAN-only names. If a LAN-only name's DNS record points
+straight at Traefik's LAN address, nothing needs the hairpin path to reach
+it, and you can leave the router's addresses out with `lanOnly.sourceRanges`:
+Traefik can't exclude an address from a range, so list the networks without
+it, e.g. `10.0.0.0/24` minus a router at `10.0.0.1`:
+
+```yaml
+lanOnly:
+  sourceRanges:
+    - 10.0.0.0/32
+    - 10.0.0.2/31
+    - 10.0.0.4/30
+    - 10.0.0.8/29
+    - 10.0.0.16/28
+    - 10.0.0.32/27
+    - 10.0.0.64/26
+    - 10.0.0.128/25
+    - 10.42.0.0/16   # the pod network, which the default list includes
+```
 
 **`lan-only` is a second layer, never the only one.** It trusts the source
-address Traefik sees, and the router's own LAN address is inside the
+address Traefik sees, and the router's own LAN address is usually inside the
 allowlist. A router that source-NATs forwarded connections (some do when the
 forward target is outside every network they're configured with, such as a
 MetalLB address announced over BGP) makes every internet client look like

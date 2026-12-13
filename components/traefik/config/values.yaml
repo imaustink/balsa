@@ -49,6 +49,11 @@ helmChartConfig:
 lanOnly:
   enabled: true
   extraSourceRanges: []
+  # The whole allowlist, in place of lanCIDRs + podCIDR + extraSourceRanges.
+  # Traefik's allowlist can't exclude an address, so this is how to leave one
+  # out of a network, e.g. the router's hairpin NAT address (see the
+  # component README).
+  sourceRanges: []
 
 # Middleware default/redirect-https (default-redirect-https@kubernetescrd):
 # HTTP -> HTTPS, permanent.
