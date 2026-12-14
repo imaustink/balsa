@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.43.0
+
+- **k3s-patroni: `datastore.yml` replaces a db host.** A reinstalled host
+  (say, after its disk died) now rejoins the running cluster with
+  `datastore.yml --limit <host>`. Before, that took several steps by hand.
+  The `postgres_ha` role sees a host with no etcd data whose peers already
+  form a cluster, removes the member left behind under its name, adds it back
+  as a learner, starts it with `ETCD_INITIAL_CLUSTER_STATE=existing` and
+  promotes it once it has caught up, sending the promote to the leader (etcd
+  3.4 drops the credentials of one forwarded by a follower). Patroni then
+  copies the leader. See the module README, "Replacing a host".
+- **k3s-patroni: no default PostgreSQL cluster on new hosts.** Installing
+  `postgresql-<v>` ran initdb for a `main` cluster in Patroni's data
+  directory, so a new cluster started from it without data checksums, and a
+  joining host stopped with `system ID mismatch`. Before the first install the
+  role now installs `postgresql-common` (a fresh Ubuntu image lacks the PGDG
+  setup script), sets `create_main_cluster = false`, and creates only the
+  configuration files Patroni uses.
+- **k3s-patroni: the first run on a new cluster no longer fails** applying
+  `pg_parameters` because Patroni hadn't published its configuration yet.
+
+Hosts already running are left as they are: every change applies only to a
+host without PostgreSQL or without etcd data, and `/etc/default/etcd`
+renders byte for byte as before. No upgrade step.
+
 ## v0.42.0
 
 - **tofu-controller: an optional provider cache, `cacheProviders`.** Every

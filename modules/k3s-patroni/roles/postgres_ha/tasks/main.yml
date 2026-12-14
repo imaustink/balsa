@@ -15,6 +15,34 @@
       secrets listed in roles/postgres_ha/defaults/main.yml.
   no_log: true
 
+# The PGDG task below runs postgresql-common's script, which a fresh Ubuntu
+# Server image doesn't have.
+- name: postgresql-common (the PGDG setup script and pg_createcluster's config)
+  ansible.builtin.apt:
+    name: postgresql-common
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Installing the server package would otherwise run initdb for a default
+# `main` cluster in Patroni's data_dir: a new cluster would then start from
+# that one (without data checksums), and a host joining a running cluster
+# would stop with "system ID mismatch". Patroni creates the data directory
+# itself (initdb on a new cluster, a copy of the leader on a standby). Only
+# set before the server is installed, so hosts already running are left
+# alone.
+- name: Is PostgreSQL {{ pg_version }} installed yet
+  ansible.builtin.stat:
+    path: /usr/lib/postgresql/{{ pg_version }}/bin/postgres
+  register: pg_installed
+
+- name: Don't let the server package create a default cluster
+  when: not pg_installed.stat.exists
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql-common/createcluster.conf
+    regexp: '^#?\s*create_main_cluster\s*='
+    line: create_main_cluster = false
+
 - name: PGDG apt repository (PostgreSQL and Patroni come from it)
   ansible.builtin.shell: |
     ls /etc/apt/sources.list.d/ | grep -q pgdg && exit 0
@@ -35,6 +63,24 @@
     update_cache: true
     cache_valid_time: 3600
 
+# Patroni's config_dir is Debian's /etc/postgresql/<v>/main: after initdb it
+# renames the postgresql.conf there to postgresql.base.conf and includes it.
+# A host with neither that file nor a data directory gets the Debian layout
+# from pg_createcluster, and the data directory it just made is removed again
+# so Patroni creates its own. Nothing that existed before is touched.
+- name: PostgreSQL configuration files, without a data directory
+  ansible.builtin.shell: |
+    set -e
+    conf=/etc/postgresql/{{ pg_version }}/main/postgresql.conf
+    data=/var/lib/postgresql/{{ pg_version }}/main
+    [ -e "$conf" ] && exit 0
+    [ -e "$data" ] && { echo "$data exists but $conf doesn't; not touching it" >&2; exit 1; }
+    pg_createcluster {{ pg_version }} main >/dev/null
+    rm -rf "$data"
+    echo changed
+  register: pg_conf_files
+  changed_when: "'changed' in pg_conf_files.stdout"
+
 # ---- etcd ---------------------------------------------------------------
 # Ubuntu's package starts a single-node "default" member on install. Throw
 # that away once, then form the multi-member cluster. Refuse to touch a data
@@ -53,17 +99,95 @@
   changed_when: false
   check_mode: false
 
+# A fresh host whose peers already form a cluster (a replaced disk, a
+# reinstalled host) has to join it rather than start a new one: the old
+# member with its name is removed, it's added back as a learner, starts with
+# ETCD_INITIAL_CLUSTER_STATE=existing and is promoted once it has caught up.
+# A learner doesn't vote, so quorum never depends on the new host. The
+# package's default etcd listens on localhost only, so a peer answering on
+# its address is a configured member, not another fresh host.
+- name: The other members' client URLs
+  ansible.builtin.set_fact:
+    etcd_peer_client_urls: >-
+      {%- set urls = [] -%}
+      {%- for h in groups[db_group] if h != inventory_hostname -%}
+      {%- set _ = urls.append('http://' ~ (hostvars[h].patroni_address | default(hostvars[h].ansible_host | default(h))) ~ ':' ~ etcd_client_port) -%}
+      {%- endfor -%}
+      {{ urls }}
+
+- name: Is an etcd cluster already running on the other hosts
+  when: etcd_state.stdout == 'fresh'
+  ansible.builtin.shell: |
+    for u in $PEERS; do
+      curl -fsS --max-time 5 "$u/version" >/dev/null 2>&1 && { echo running; exit 0; }
+    done
+    echo none
+  environment:
+    PEERS: "{{ etcd_peer_client_urls | join(' ') }}"
+  register: etcd_peers_state
+  changed_when: false
+  check_mode: false
+
+- name: Join a running cluster, not start a new one
+  ansible.builtin.set_fact:
+    etcd_join: "{{ etcd_state.stdout == 'fresh' and (etcd_peers_state.stdout | default('')) == 'running' }}"
+
 - name: Stop the package's default single-node etcd and discard its data
   ansible.builtin.shell: |
     systemctl stop etcd
     rm -rf /var/lib/etcd/default
   when: etcd_state.stdout == 'fresh'
 
+# Joining: etcdctl against the other members, as root (the password from
+# the environment, never the command line; a cluster whose auth isn't on yet
+# rejects credentials, so retry without them). Any member already named after
+# this host or on its peer URL (the one that died with the old disk, or a
+# learner from an attempt that didn't finish) is removed first.
+- name: Remove this host's old member and add it back as a learner
+  when: etcd_join
+  throttle: 1
+  no_log: true
+  ansible.builtin.shell: |
+    set -eu
+    export ETCDCTL_API=3 ETCDCTL_ENDPOINTS="$PEERS" ETCDCTL_DIAL_TIMEOUT=10s ETCDCTL_COMMAND_TIMEOUT=30s
+    ec() {
+      if out=$(ETCDCTL_USER="root:$ROOT_PW" etcdctl "$@" 2>&1); then printf '%s\n' "$out"; return 0; fi
+      case "$out" in *"authentication is not enabled"*) etcdctl "$@" ;; *) printf '%s\n' "$out" >&2; return 1 ;; esac
+    }
+    healthy=""
+    for u in $(echo "$PEERS" | tr , ' '); do
+      curl -fsS --max-time 10 "$u/health" 2>/dev/null | grep -q '"health":"true"' && healthy=1
+    done
+    [ -n "$healthy" ] || {
+      echo "no other etcd member reports a healthy cluster (no leader?); not changing its members" >&2; exit 1; }
+    for id in $(ec member list -w json | python3 -c '
+    import json, sys
+    name, peer = sys.argv[1], sys.argv[2]
+    for m in json.load(sys.stdin).get("members", []):
+        if m.get("name") == name or peer in m.get("peerURLs", []):
+            print(format(m["ID"], "x"))' "$NAME" "$PEER"); do
+      ec member remove "$id" >/dev/null
+    done
+    ec member add "$NAME" --learner --peer-urls="$PEER" >/dev/null
+    echo changed
+  environment:
+    PEERS: "{{ etcd_peer_client_urls | join(',') }}"
+    NAME: "{{ inventory_hostname }}"
+    PEER: "http://{{ patroni_address }}:2380"
+    ROOT_PW: "{{ etcd_root_password }}"
+  register: etcd_member_added
+  changed_when: "'changed' in etcd_member_added.stdout"
+
+# `existing` only while joining; the file is rendered with `new` again once
+# this host is a member (etcd ignores the initial-* settings when it has
+# data), so later runs see no change and don't restart it.
 - name: etcd configuration
   ansible.builtin.template:
     src: etcd.env.j2
     dest: /etc/default/etcd
     mode: "0644"
+  vars:
+    etcd_initial_cluster_state: "{{ 'existing' if etcd_join else 'new' }}"
   register: etcd_conf
 
 # After a power cut every db host boots at once. The stock unit only Wants
@@ -106,6 +230,57 @@
     name: etcd
     state: "{{ 'restarted' if etcd_conf.changed and etcd_state.stdout != 'joined' else 'started' }}"
     enabled: true
+
+# A learner is promoted once it has caught up with the leader. The request
+# goes to the leader's own endpoint: etcd 3.4 forwards a promote from a
+# follower without the caller's credentials ("auth: user name is empty") and
+# it times out.
+- name: Promote this host to a voting member once it has caught up
+  when: etcd_join
+  throttle: 1
+  no_log: true
+  ansible.builtin.shell: |
+    set -u
+    export ETCDCTL_API=3 ETCDCTL_DIAL_TIMEOUT=10s ETCDCTL_COMMAND_TIMEOUT=30s
+    ec() {
+      if out=$(ETCDCTL_USER="root:$ROOT_PW" etcdctl "$@" 2>&1); then printf '%s\n' "$out"; return 0; fi
+      case "$out" in *"authentication is not enabled"*) etcdctl "$@" ;; *) printf '%s\n' "$out" >&2; return 1 ;; esac
+    }
+    for _ in $(seq 150); do
+      me=$(ETCDCTL_ENDPOINTS="$PEERS" ec member list -w json 2>/dev/null | python3 -c '
+    import json, sys
+    for m in json.load(sys.stdin).get("members", []):
+        if sys.argv[1] in m.get("peerURLs", []):
+            print(format(m["ID"], "x"), "learner" if m.get("isLearner") else "voter")' "$PEER")
+      case "$me" in
+        *" voter") echo changed; exit 0 ;;
+        *" learner")
+          leader=$(ETCDCTL_ENDPOINTS="$PEERS" ec endpoint status --cluster -w json 2>/dev/null | python3 -c '
+    import json, sys
+    for e in json.load(sys.stdin):
+        if e["Status"]["leader"] == e["Status"]["header"]["member_id"]:
+            print(e["Endpoint"])' | head -1)
+          [ -n "$leader" ] && ETCDCTL_ENDPOINTS="$leader" ec member promote "${me%% *}" >/dev/null 2>&1 && { echo changed; exit 0; } ;;
+      esac
+      sleep 2
+    done
+    echo "{{ inventory_hostname }} joined etcd as a learner but wasn't promoted within 5 minutes (still catching up?); promote it against the leader's endpoint" >&2
+    exit 1
+  environment:
+    PEERS: "{{ etcd_peer_client_urls | join(',') }}"
+    PEER: "http://{{ patroni_address }}:2380"
+    ROOT_PW: "{{ etcd_root_password }}"
+  register: etcd_promoted
+  changed_when: "'changed' in etcd_promoted.stdout"
+
+- name: etcd configuration, back to its steady state
+  when: etcd_join
+  ansible.builtin.template:
+    src: etcd.env.j2
+    dest: /etc/default/etcd
+    mode: "0644"
+  vars:
+    etcd_initial_cluster_state: new
 
 # A running cluster: restart one member at a time and wait until it's healthy
 # again, so the cluster keeps its quorum and Patroni its leader lock.
@@ -225,6 +400,12 @@
   ansible.builtin.shell: |
     set -e
     P="runuser -u postgres -- patronictl -c /etc/patroni/config.yml"
+    # A cluster bootstrapped seconds ago may not have published its
+    # configuration yet (show-config prints nothing).
+    for _ in $(seq 60); do
+      [ -n "$($P show-config 2>/dev/null)" ] && break
+      sleep 2
+    done
     changed=""
     {% for k, v in pg_parameters.items() %}
     cur=$($P show-config | python3 -c 'import sys,yaml;print(yaml.safe_load(sys.stdin).get("postgresql",{}).get("parameters",{}).get("{{ k }}",""))')
