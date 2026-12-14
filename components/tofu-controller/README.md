@@ -183,6 +183,30 @@ components:
 - **`spec`** on a stack is merged into the `Terraform` object as is, for any
   other [tofu-controller setting](https://flux-iac.github.io/tofu-controller/References/terraform/).
 - **`enabled: false`** on a stack stops reconciling it.
+- **`cacheProviders: true`** (in `stackDefaults` for every stack, or on one)
+  keeps OpenTofu's provider cache on the node. Off by default. Every plan
+  runs in a new runner pod, so without it `tofu init` downloads and unpacks
+  every provider into the pod's scratch space on the node's disk each time:
+  hashicorp/aws is ~850 MB, about 80 GiB a day at a 15-minute interval,
+  which wears out SD cards. With it, each node keeps a hostPath cache,
+  `/var/cache/tofu-plugins/<stack>-tf-runner` (one directory per stack, so
+  concurrent runs never share one), and a provider version is downloaded
+  once per node. Its env, volume and init container are appended to
+  anything a stack's `spec.runnerPodTemplate` already sets. It needs
+  `tofu-system` to allow hostPath volumes and a root init container (which
+  only `chown`s the directory to the runner's user). `providerCache` in
+  [values.yaml](stacks/values.yaml) sets the path, the runner's uid and the
+  init image, and explains why the lock file check is relaxed. To clear the
+  cache, delete the directory on the nodes.
+
+  ```yaml
+  stackDefaults:
+    cacheProviders: true
+  stacks:
+    github:
+      path: terraform/github
+      cacheProviders: false     # this one downloads every time
+  ```
 
 ## Safety
 

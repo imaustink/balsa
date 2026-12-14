@@ -98,6 +98,39 @@ stackDefaults:
   # A change in any of them re-runs it.
   #   - terraform/modules/common
   extraPaths: []
+  # true: the runner keeps OpenTofu's provider cache on the node (see
+  # providerCache below) instead of downloading every provider again on
+  # every run. Set it here for every stack, or per stack.
+  cacheProviders: false
+
+# The provider cache, for stacks with cacheProviders. tofu-controller starts a
+# new runner pod for every plan, so without it `tofu init` downloads and
+# unpacks each provider into the pod's scratch space on the node's disk every
+# time: hashicorp/aws is ~850 MB, which at a 15-minute interval is ~80 GiB a
+# day written to that disk, hard on SD cards. With it, each node keeps a
+# hostPath cache with one directory per stack (`<hostPath>/<stack>-tf-runner`,
+# so stacks running at once never share one), downloads a provider version
+# once, and links it into later runs.
+#
+# Needs pods in this namespace to be allowed hostPath volumes and a root init
+# container (Pod Security `privileged`, the namespace's default when it has
+# no label). The init container gives the directory to the runner's user:
+# runnerPodTemplate can't set a pod-level fsGroup.
+#
+# The runner inits with -upgrade, so it may pick provider versions the
+# stack's lock file doesn't list, and OpenTofu ignores the cache for those
+# unless told it may (TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE). The
+# cache only holds packages OpenTofu verified when it downloaded them, and
+# the run's lock file goes away with the pod.
+#
+# To clear it, delete the directory on the nodes; the next run fills it again.
+providerCache:
+  hostPath: /var/cache/tofu-plugins
+  # The runner image's user (ghcr.io/flux-iac/tf-runner runs as 65532).
+  runnerUser: 65532
+  # Runs the chown. The runner's own image, already on the node: keep its tag
+  # with the tofu-controller chart's version (tests/lint checks it).
+  initImage: ghcr.io/flux-iac/tf-runner:v0.17.0
 
 # One entry per stack: its directory in the repository, plus anything from
 # stackDefaults to change. `spec` is merged into the Terraform object's spec

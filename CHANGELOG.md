@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.42.0
+
+- **tofu-controller: an optional provider cache, `cacheProviders`.** Every
+  plan runs in a new runner pod, so `tofu init` downloaded and unpacked every
+  provider into the pod's scratch space on the node's disk each time:
+  hashicorp/aws is ~850 MB a run, about 80 GiB a day at the default
+  15-minute interval, which wears out SD cards. With `cacheProviders: true`
+  in the `tofu-stacks` app's `stackDefaults` (or on one stack), each node
+  keeps a hostPath cache, `/var/cache/tofu-plugins/<stack>-tf-runner`, and a
+  provider version is downloaded once per node. It needs `tofu-system` to
+  allow hostPath volumes and a root init container. Off by default: nothing
+  changes until it's set. `providerCache` sets the path, the runner's uid
+  and the init image.
+
 ## v0.41.0
 
 - **local-path: a new component, off by default.** Rancher's

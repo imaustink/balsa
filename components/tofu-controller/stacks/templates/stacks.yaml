@@ -72,6 +72,16 @@ spec:
 {{- $_ := set $spec "runnerPodTemplate" (dict "spec" (dict "envFrom" .)) }}
 {{- end }}
 {{- $spec = mergeOverwrite $spec (deepCopy ($s.spec | default dict)) }}
+{{- if $o.cacheProviders }}
+{{- $add := include "tofu-stacks.providerCache" $.Values.providerCache | fromYaml }}
+{{- $rpt := $spec.runnerPodTemplate | default dict }}
+{{- $rs := $rpt.spec | default dict }}
+{{- range $k := list "env" "volumes" "volumeMounts" "initContainers" }}
+{{- $_ := set $rs $k (concat (get $rs $k | default list) (get $add $k)) }}
+{{- end }}
+{{- $_ := set $rpt "spec" $rs }}
+{{- $_ := set $spec "runnerPodTemplate" $rpt }}
+{{- end }}
 ---
 apiVersion: infra.contrib.fluxcd.io/v1alpha2
 kind: Terraform
