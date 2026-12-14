@@ -145,6 +145,34 @@ ssh db-a $P reinit k3s-datastore db-b      # rebuild a broken standby from the p
 - **The primary moves.** Anything you run "on the primary" (restores, manual
   dumps): check `patronictl list` first.
 
+### Replacing a host
+
+A db host whose disk died comes back with `datastore.yml`, limited to it, once
+its OS is reinstalled with the same name and address and the other two
+are running:
+
+```sh
+ansible-playbook -i inventory.ini datastore.yml --limit db-b -e @secrets.yml
+ansible-playbook -i inventory.ini db-base.yml --limit db-b -e @secrets.yml
+```
+
+The role sees a host with no etcd data whose peers already form a cluster,
+and joins it instead of starting a new one: it removes the member left
+behind under the host's name, adds the host back as a **learner** (it
+doesn't vote, so quorum never depends on it), starts etcd with
+`ETCD_INITIAL_CLUSTER_STATE=existing`, and promotes it once it has caught up.
+`/etc/default/etcd` is then rendered with `new` again (etcd ignores the
+initial-cluster settings once it has data), so later runs change nothing.
+Patroni finds an empty data directory and copies the current leader. Check
+`patronictl list` (the host `streaming`) and `etcdctl member list` (three
+members, no learner), then verify the copy with a full scan before relying on
+it (see [When the primary's disk goes bad](#when-the-primarys-disk-goes-bad)).
+
+Replace one host at a time. If a join stops halfway (etcd started but the
+host was never promoted), the next run refuses to touch its etcd data: on
+that host `sudo systemctl stop etcd && sudo rm -rf /var/lib/etcd/default`,
+then run it again; it removes the half-joined member first.
+
 ### Applying config from git (host_pull)
 
 `host-pull.yml` installs a timer on each host that applies its config from
@@ -261,10 +289,11 @@ The cost of failing over is the writes between the bad record and the check:
 seconds to a minute at the default interval, so the Kubernetes API can go
 back that far. Restart the k3s servers afterwards if anything looks stale.
 
-**After a fence:** replace the host's storage, reinstall it (`datastore.yml`),
-`sudo rm /var/lib/patroni-guard/fenced`, then rebuild it as a standby
-(`patronictl reinit`). Verify it with a full scan before relying on it (see
-below).
+**After a fence:** replace the host's storage and reinstall it
+([Replacing a host](#replacing-a-host)); it comes back as a standby copied
+from the new primary. If you keep the old disk after all, `sudo rm
+/var/lib/patroni-guard/fenced` and `patronictl reinit` it instead. Verify it
+with a full scan before relying on it (see below).
 
 **By hand**, when the guard didn't act (it's off, the loss was over the
 limit, or no standby could take over): `K3sDatastoreNoFailoverCandidate`
@@ -394,6 +423,19 @@ datastore): keep old tokens when you rotate.
   <data_dir>`, start Patroni, `patronictl resume`, start k3s. Then start each
   standby's Patroni and `patronictl reinit` it (a standby must have the same
   setting as the primary; don't enable it on standbys separately).
+- **etcd 3.4 can't promote a learner through a follower when auth is on.**
+  The follower forwards `member promote` to the leader without the caller's
+  credentials; the leader logs `error promoting member … (auth: user name is
+  empty)` and the client gets `request timed out`. Send it to the leader's own
+  endpoint (`etcdctl endpoint status --cluster` shows which); the role does.
+- **The PostgreSQL package creates a cluster of its own.** Installed on its
+  own, `postgresql-<v>` runs initdb for a default `main` cluster in the same
+  data directory Patroni uses. A new cluster would then start from it, without
+  data checksums, and a host joining a running cluster stops with `system ID
+  mismatch`. The role sets `create_main_cluster = false` before the first
+  install and makes only the configuration files (Patroni's `config_dir`,
+  which it expects in Debian's layout). On a fresh Ubuntu image even the PGDG
+  setup script is missing until `postgresql-common` is installed.
 - **smartd fails on SD cards.** node_exporter's package pulls in
   smartmontools, whose daemon exits when no disk has SMART data. The
   `db_monitoring` role turns it off on such hosts.
