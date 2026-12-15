@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.43.2
+
+- **tofu-controller: `cacheProviders` really keeps one directory per stack.**
+  The cache path was `<hostPath>/$(BALSA_RUNNER_POD)`, meant to expand to the
+  runner pod's name, but tofu-controller hands the runner its env as written,
+  so every stack on a node shared one directory literally named
+  `$(BALSA_RUNNER_POD)`, and two stacks running at once could write to it
+  together. The path is now rendered per stack,
+  `<hostPath>/<stack>-tf-runner`, as the docs said. The first run of each
+  stack on a node downloads its providers again. The old directory isn't
+  removed: delete `<hostPath>/$(BALSA_RUNNER_POD)` on the nodes (quote it in
+  the shell).
+
 ## v0.43.1
 
 - **system-upgrade-controller: `agent-plan` selects only Linux nodes.** It

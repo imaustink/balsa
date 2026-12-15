@@ -1,14 +1,14 @@
 {{/*
 What a stack with cacheProviders adds to its runner pod (values.yaml,
-providerCache). Lists, appended to whatever the stack's spec already sets.
+providerCache). Called with (dict "pc" .Values.providerCache "name" <stack>). Lists, appended to whatever the stack's spec already sets.
 */}}
 {{- define "tofu-stacks.providerCache" -}}
-{{- $pc := . -}}
+{{- $pc := .pc -}}
 env:
-  - name: BALSA_RUNNER_POD
-    valueFrom: { fieldRef: { fieldPath: metadata.name } }
+  {{- /* The stack's name, rendered in: tofu-controller hands the runner
+         this env as written, so a $(VAR) reference is never expanded. */}}
   - name: TF_PLUGIN_CACHE_DIR
-    value: {{ printf "%s/$(BALSA_RUNNER_POD)" (trimSuffix "/" $pc.hostPath) | quote }}
+    value: {{ printf "%s/%s-tf-runner" (trimSuffix "/" $pc.hostPath) .name | quote }}
   - name: TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE
     value: "true"
 volumes:
