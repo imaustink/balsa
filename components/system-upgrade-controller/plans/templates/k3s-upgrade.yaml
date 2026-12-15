@@ -31,6 +31,12 @@ spec:
     matchExpressions:
     - key: node-role.kubernetes.io/control-plane
       operator: DoesNotExist
+    # k3s runs only on Linux: skip virtual-kubelet nodes (a Mac, a cloud
+    # backend), whose Job would stay Pending forever.
+    - key: kubernetes.io/os
+      operator: In
+      values:
+      - linux
   {{- with .Values.k3sUpgrade.agentTolerations }}
   tolerations:
     {{- toYaml . | nindent 2 }}

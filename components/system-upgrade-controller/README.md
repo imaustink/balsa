@@ -17,8 +17,8 @@ needs the external-secrets component.
 
 | Plan | Default | What |
 |---|---|---|
-| `nodes-os` | on | `apt-get dist-upgrade` on each node selected by `nodesOs.nodeSelector`, one at a time, not cordoned (`nodesOs.cordon`: a cordon makes CloudNativePG fail over any primary on the node). Never reboots: apt leaves `/run/reboot-required` and kured reboots the node in its window. Change `nodesOs.run` to roll an upgrade across the nodes. |
-| `server-plan`, `agent-plan` | off | k3s upgrades to `k3sUpgrade.version`: control-plane nodes first, one at a time, then the others. Many people apply these by hand instead, as an upgrade is a deliberate act. `k3sUpgrade.agentTolerations` lets tainted nodes be upgraded too. |
+| `nodes-os` | on | `apt-get dist-upgrade` on each node selected by `nodesOs.nodeSelector`, one at a time, not cordoned (`nodesOs.cordon`: a cordon makes CloudNativePG fail over any primary on the node). Never reboots: apt leaves `/run/reboot-required` and kured reboots the node in its window. Change `nodesOs.run` to roll an upgrade across the nodes. The default selects Linux nodes; a `nodesOs.nodeSelector` of your own replaces it, so keep `kubernetes.io/os In [linux]` in it. |
+| `server-plan`, `agent-plan` | off | k3s upgrades to `k3sUpgrade.version`: control-plane nodes first, one at a time, then the others. Many people apply these by hand instead, as an upgrade is a deliberate act. `k3sUpgrade.agentTolerations` lets tainted nodes be upgraded too. Both select only Linux nodes, so virtual-kubelet nodes are left out. |
 
 The `nodes-os` script finishes interrupted dpkg runs first
 (`dpkg --configure -a`), waits up to 15 minutes for the dpkg lock
