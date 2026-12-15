@@ -45,6 +45,9 @@ nodesOs:
   # to move, and a cordon makes CloudNativePG switch any Postgres primary off
   # the node, a needless failover (which has left a standby diverged).
   cordon: false
+  # Setting nodeSelector replaces this one: keep the kubernetes.io/os
+  # expression, or virtual-kubelet nodes (a Mac, a cloud backend) get a Job
+  # that stays Pending forever.
   nodeSelector:
     matchExpressions:
       - { key: kubernetes.io/os, operator: In, values: [linux] }

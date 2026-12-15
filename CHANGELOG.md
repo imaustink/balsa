@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.43.1
+
+- **system-upgrade-controller: `agent-plan` selects only Linux nodes.** It
+  selected every node that isn't a control plane, so a virtual-kubelet node
+  (a Mac joined to the cluster, say) got a k3s upgrade Job that stayed
+  Pending forever. Linux nodes are upgraded as before: the Plan's hash
+  doesn't cover the selector, so nothing runs again on upgrade.
+- **The `nodesOs.nodeSelector` default is documented as replaced, not
+  merged.** A selector of your own needs `kubernetes.io/os In [linux]` too.
+
 ## v0.43.0
 
 - **k3s-patroni: `datastore.yml` replaces a db host.** A reinstalled host
