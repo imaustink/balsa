@@ -73,7 +73,7 @@ spec:
 {{- end }}
 {{- $spec = mergeOverwrite $spec (deepCopy ($s.spec | default dict)) }}
 {{- if $o.cacheProviders }}
-{{- $add := include "tofu-stacks.providerCache" $.Values.providerCache | fromYaml }}
+{{- $add := include "tofu-stacks.providerCache" (dict "pc" $.Values.providerCache "name" $name) | fromYaml }}
 {{- $rpt := $spec.runnerPodTemplate | default dict }}
 {{- $rs := $rpt.spec | default dict }}
 {{- range $k := list "env" "volumes" "volumeMounts" "initContainers" }}
