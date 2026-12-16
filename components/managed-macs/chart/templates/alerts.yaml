@@ -95,8 +95,40 @@ spec:
             summary: DaemonSet rollout is stuck.
             description: 'DaemonSet {{`{{ $labels.namespace }}/{{ $labels.daemonset }}`}} has not finished or progressed for at least 15m.'
             runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubedaemonsetrolloutstuck
+    # kube-prometheus-stack's TargetDown without skiff's scrape job: a
+    # sleeping Mac can't be scraped, and that's normal. The catalog disables
+    # the original. SkiffMetricsDown below covers a Mac that's up.
+    - name: general-without-macs
+      rules:
+        - alert: TargetDown
+          expr: 100 * (count(up{job!="{{ .Values.metrics.jobName }}"} == 0) BY (cluster, job, namespace, service) / count(up{job!="{{ .Values.metrics.jobName }}"}) BY (cluster, job, namespace, service)) > 10
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: One or more targets are unreachable.
+            description: '{{`{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in {{ $labels.namespace }} namespace are down.`}}'
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/general/targetdown
     - name: managed-macs-skiff
       rules:
+        {{- if .Values.metrics.enabled }}
+        - alert: SkiffMetricsDown
+          # The Mac is up, but Prometheus can't read skiff's metrics through
+          # the API server: a skiff without the metrics endpoints, or the
+          # skiff-metrics ClusterRole missing this Mac (metrics.nodes).
+          expr: |-
+            up{job="{{ .Values.metrics.jobName }}"} == 0
+            and on (node)
+            kube_node_status_condition{job="{{ $job }}", condition="Ready", status="true"} == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: skiff's metrics can't be scraped from a Mac that's up.
+            description: >-
+              {{`{{ $labels.node }}`}} is Ready, but scraping skiff through
+              /api/v1/nodes/{{`{{ $labels.node }}`}}/proxy/metrics has failed
+              for 15 minutes. Check that the Mac runs a skiff with metrics and
+              is in metrics.nodes.
+        {{- end }}
         - alert: SkiffNotReady
           # The Mac is up but its skiff pod isn't Ready: the reconciler
           # can't start (kubectl -n {{ .Release.Namespace }} logs and describe
