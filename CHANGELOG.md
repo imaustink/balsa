@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.44.0
+
+- **managed-macs: Prometheus metrics from skiff** (`metrics.enabled`, off by
+  default; `metrics.nodes` lists the Macs). A Mac's kubelet API is only
+  reachable through the API server, so a `ScrapeConfig` reads skiff's
+  `/metrics` through the node proxy, as a `skiff-metrics` ServiceAccount
+  that may use `nodes/proxy` on the listed Macs only. `SkiffMetricsDown`
+  fires when a Mac that's up can't be scraped. Needs a skiff that serves
+  `/metrics`.
+- **managed-macs replaces `TargetDown`**, as it already did the node alerts:
+  the catalog disables kube-prometheus-stack's when managed-macs is on, and
+  managed-macs ships the same rule without skiff's job, since a sleeping
+  Mac's scrape fails. With metrics off it fires exactly as before.
+
 ## v0.43.2
 
 - **tofu-controller: `cacheProviders` really keeps one directory per stack.**

@@ -39,4 +39,24 @@ monitoring:
   # Prometheus's retention (balsa's default is 15d). "" turns it off.
   notSeenFor: 7d
 
+# Prometheus metrics from skiff (skiff with the kubelet metrics endpoints;
+# needs monitoring too). A Mac's kubelet API listens on its loopback and only
+# the API server reaches it, through k3s's tunnel, so Prometheus can't scrape
+# it directly: it goes through the API server's node proxy
+# (/api/v1/nodes/<mac>/proxy/metrics), as a ServiceAccount of its own that may
+# use nodes/proxy on the Macs listed here and on nothing else. nodes/proxy on
+# a real kubelet allows exec, so it's never granted on every node.
+#
+# A sleeping Mac's scrape fails, so the catalog's TargetDown is replaced by
+# one without this job (alerts.yaml), and SkiffMetricsDown fires only when a
+# Ready Mac can't be scraped.
+metrics:
+  enabled: false
+  # Macs (node names) to scrape.
+  #   nodes: [mac-studio, mac-air]
+  nodes: []
+  interval: 60s
+  # Prometheus's job label.
+  jobName: skiff
+
 extraObjects: []

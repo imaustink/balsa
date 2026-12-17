@@ -61,7 +61,27 @@ Argo CD.
 | `secretReaders` | `[]` | Macs (node names) that may read Secrets and ConfigMaps in `mac-system`, for `contentFrom`, `privateKeyFrom` and the other `*From` fields. One RoleBinding each |
 | `nodeNamePattern` | `mac-.*` | which nodes are Macs, for the alerts |
 | `monitoring.notSeenFor` | `7d` | `MacNotSeen` after a Mac hasn't been Ready once in this long; `""` turns it off |
+| `metrics.enabled` | `false` | scrape skiff's metrics (Mac CPU, memory, disk, battery; skiff's reconciles) with Prometheus, through the API server. Needs monitoring, and a skiff that serves `/metrics` |
+| `metrics.nodes` | `[]` | the Macs (node names) to scrape; required when `metrics.enabled`. The only nodes the scraper may proxy to |
+| `metrics.interval`, `metrics.jobName` | `60s`, `skiff` | scrape interval and Prometheus job label |
 | `extraObjects` | `[]` | your own objects, rendered as is |
+
+## Metrics
+
+A Mac's kubelet API listens on its loopback, and only the API server reaches
+it, through k3s's tunnel. Prometheus and metrics-server connect to a node's
+kubelet directly, so neither can reach a Mac: leave Macs out of
+kube-prometheus-stack's kubelet scrape
+(`prometheusOperator.kubeletService.selector: skiff.kurpuis.com/managed!=true`),
+and `kubectl top` shows `<unknown>` for them.
+
+With `metrics.enabled`, Prometheus reads skiff's `/metrics` through the API
+server's node proxy (`/api/v1/nodes/<mac>/proxy/metrics`): a `ScrapeConfig`
+in this namespace, authenticated as the `skiff-metrics` ServiceAccount. That
+account may `get nodes/proxy` on the Macs in `metrics.nodes` and nothing
+else: `nodes/proxy` on a real kubelet allows exec, so it's never granted on
+every node. A sleeping Mac can't be scraped, so `TargetDown` leaves this job
+out, and `SkiffMetricsDown` fires only for a Mac that's up.
 
 ## What it changes elsewhere
 

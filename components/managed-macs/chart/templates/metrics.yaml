@@ -1,0 +1,81 @@
+{{- /* Scraping skiff through the API server's node proxy (values.yaml, metrics). */ -}}
+{{- if and .Values.metrics.enabled .Values.monitoring.enabled }}
+{{- $nodes := .Values.metrics.nodes }}
+{{- if not $nodes }}{{ fail "metrics.nodes: list the Macs to scrape" }}{{ end }}
+{{- range $nodes }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" .) }}{{ fail (printf "metrics.nodes: %q is not a node name" .) }}{{ end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: skiff-metrics
+  namespace: {{ .Release.Namespace }}
+---
+# A token for the ScrapeConfig (it reads credentials from a Secret). The
+# ServiceAccount may only GET nodes/proxy on the listed Macs.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: skiff-metrics-token
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    kubernetes.io/service-account.name: skiff-metrics
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: skiff-metrics
+rules:
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+    resourceNames: {{ toJson $nodes }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: skiff-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: skiff-metrics
+subjects:
+  - kind: ServiceAccount
+    name: skiff-metrics
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: skiff
+  namespace: {{ .Release.Namespace }}
+spec:
+  jobName: {{ .Values.metrics.jobName }}
+  scrapeInterval: {{ .Values.metrics.interval }}
+  scheme: HTTPS
+  authorization:
+    type: Bearer
+    credentials: { name: skiff-metrics-token, key: token }
+  tlsConfig:
+    ca:
+      configMap: { name: kube-root-ca.crt, key: ca.crt }
+    serverName: kubernetes.default.svc
+  kubernetesSDConfigs:
+    - role: Node
+  relabelings:
+    # Only the Macs it may proxy to.
+    - sourceLabels: [__meta_kubernetes_node_name]
+      {{- $re := list }}{{ range $nodes }}{{ $re = append $re (regexQuoteMeta .) }}{{ end }}
+      regex: {{ printf "(%s)" (join "|" $re) | quote }}
+      action: keep
+    - targetLabel: __address__
+      replacement: kubernetes.default.svc:443
+    - sourceLabels: [__meta_kubernetes_node_name]
+      targetLabel: __metrics_path__
+      replacement: /api/v1/nodes/${1}/proxy/metrics
+    - sourceLabels: [__meta_kubernetes_node_name]
+      targetLabel: instance
+    - sourceLabels: [__meta_kubernetes_node_name]
+      targetLabel: node
+{{- end }}

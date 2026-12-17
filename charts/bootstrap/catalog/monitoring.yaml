@@ -27,13 +27,15 @@ apps:
       {{- $issuer := .Values.sso.issuer | default (printf "https://pocket-id.%s" $d) }}
       {{- if index $on "managed-macs" }}
       # managed-macs ships these without the Macs (a closed lid is normal,
-      # and so is the skiff pod on it going unready).
+      # and so is the skiff pod on it going unready, or its metrics scrape
+      # failing).
       defaultRules:
         disabled:
           KubeNodeNotReady: true
           KubeNodeUnreachable: true
           KubePodNotReady: true
           KubeDaemonSetRolloutStuck: true
+          TargetDown: true
       {{- end }}
       prometheus:
         ingress:
