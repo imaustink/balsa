@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.44.1
+
+- **console: the cluster's CPU and memory leave out dedicated nodes.** A
+  node with a `NoSchedule` or `NoExecute` taint (a bastion, a skiff Mac, a
+  tainted control plane) adds capacity ordinary pods can't use, so the
+  cluster gauges and sparklines no longer count it, and the panel names
+  what it left out. Taints Kubernetes adds by itself
+  (`node.kubernetes.io/*`: cordoned, not ready, under pressure) and
+  `PreferNoSchedule` don't count as dedicated. If every node is tainted,
+  all are counted. Each node's own CPU and memory are shown as before, and
+  its panel lists its taints. Nodes gain `taints` in the snapshot.
+- Console image 0.10.1.
+
 ## v0.44.0
 
 - **managed-macs: Prometheus metrics from skiff** (`metrics.enabled`, off by

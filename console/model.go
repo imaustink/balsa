@@ -93,6 +93,12 @@ type Resource struct {
 	Used     int64 `json:"used"`     // -1: unknown (no metrics)
 }
 
+type Taint struct {
+	Key    string `json:"key"`
+	Value  string `json:"value,omitempty"`
+	Effect string `json:"effect"`
+}
+
 type Node struct {
 	Name          string    `json:"name"`
 	Roles         []string  `json:"roles"`
@@ -107,6 +113,9 @@ type Node struct {
 	Memory        Resource  `json:"memory"`
 	PodCapacity   int64     `json:"podCapacity"`
 	Created       time.Time `json:"created"`
+	// Its taints. The UI leaves a node that keeps ordinary pods off (a
+	// bastion, a Mac) out of the cluster's CPU and memory totals.
+	Taints []Taint `json:"taints,omitempty"`
 	// The system-upgrade-controller Plans that run on this node (OS and
 	// k3s upgrades), and whether this node has had each one's latest run.
 	Upgrades []NodeUpgrade `json:"upgrades,omitempty"`

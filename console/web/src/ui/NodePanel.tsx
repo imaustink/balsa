@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { nodeAction, type Node, type NodeActionName, type RepoState, type Snapshot } from '../lib/api'
 import { fmtBytes, fmtCPU } from '../lib/model'
 import { canPower, powerCycleBy, powerOnBy, powerWays } from '../lib/network'
-import { canAct, newestKernels, nextRun, nodeUpdate, readRun, rollablePlan, setRun, stagedRolls, toneHue } from '../lib/nodes'
+import { canAct, dedicatedBy, newestKernels, nextRun, nodeUpdate, readRun, rollablePlan, setRun, stagedRolls, toneHue } from '../lib/nodes'
 import { StageModal } from './StageModal'
 import { IconClose, IconWarn } from './icons'
 
@@ -109,6 +109,10 @@ export function NodePanel({ snap, repo, name, onClose, onStaged }: Props) {
         <div className="kv"><span>OS</span><b>{node.os}</b></div>
         <div className="kv"><span>Kernel</span><b className="mono">{node.kernel}{up.behind && <em className="warn-text"> · others run {up.behind}</em>}</b></div>
         <div className="kv"><span>k3s</span><b className="mono">{node.kubelet}</b></div>
+        {node.taints?.length ? (
+          <div className="kv"><span>Taints</span><b className="mono">{node.taints.map(t => `${t.key}${t.value ? '=' + t.value : ''}:${t.effect}`).join(', ')}
+            {dedicatedBy(node) && <em> · not in the cluster's CPU and memory totals</em>}</b></div>
+        ) : null}
       </section>
 
       <section className="insp-sec">

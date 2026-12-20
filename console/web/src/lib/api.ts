@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { workloadNodes } from './nodes'
 
 // Mirrors console/model.go.
 export interface Resource { capacity: number; used: number }
@@ -8,12 +9,14 @@ export interface Cluster {
   argocdURL?: string; lanCIDRs?: string[]; user?: string; signOut?: string
   actions?: string[] // what this person may do to the cluster directly: 'nodes', 'power', 'network'
 }
+export interface Taint { key: string; value?: string; effect: 'NoSchedule' | 'PreferNoSchedule' | 'NoExecute' | string }
 export type UpgradeState = 'current' | 'pending' | 'applying'
 export interface NodeUpgrade { plan: string; kind: 'os' | 'k3s'; version?: string; state: UpgradeState }
 export interface Node {
   name: string; roles: string[] | null; ready: boolean; unschedulable: boolean
   arch: string; os: string; kernel: string; kubelet: string; ip: string
   cpu: Resource; memory: Resource; podCapacity: number; created: string
+  taints?: Taint[]
   upgrades?: NodeUpgrade[]
   rebootRequired?: boolean // undefined: unknown (no kured)
   power?: NodePower // how the console can power it from outside; undefined: it can't
@@ -251,7 +254,7 @@ export function useSnapshot(every = 4000) {
         setError(null)
         if (s.time !== last.current) {
           last.current = s.time
-          const nodes = s.nodes ?? []
+          const nodes = workloadNodes(s.nodes ?? []).counted
           const cap = nodes.reduce((a, n) => a + n.cpu.capacity, 0) || 1
           const mcap = nodes.reduce((a, n) => a + n.memory.capacity, 0) || 1
           const used = nodes.reduce((a, n) => a + Math.max(0, n.cpu.used), 0)

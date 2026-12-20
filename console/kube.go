@@ -271,6 +271,9 @@ func toNode(n *corev1.Node, use map[string][2]int64) Node {
 		}
 	}
 	sort.Strings(out.Roles)
+	for _, t := range n.Spec.Taints {
+		out.Taints = append(out.Taints, Taint{Key: t.Key, Value: t.Value, Effect: string(t.Effect)})
+	}
 	for _, c := range n.Status.Conditions {
 		if c.Type == corev1.NodeReady {
 			out.Ready = c.Status == corev1.ConditionTrue
