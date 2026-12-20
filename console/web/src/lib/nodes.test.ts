@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Node } from './api'
-import { newestKernels, nextRun, nodeUpdate, osLabel, readRun, setRun, summarizeUpdates, versionCmp } from './nodes'
+import { dedicatedBy, newestKernels, workloadNodes, nextRun, nodeUpdate, osLabel, readRun, setRun, summarizeUpdates, versionCmp } from './nodes'
 
 const node = (o: Partial<Node> = {}): Node => ({
   name: 'n', roles: [], ready: true, unschedulable: false, arch: 'arm64', os: 'Ubuntu 24.04.5 LTS', kernel: '6.8.0-1068-raspi',
@@ -12,6 +12,22 @@ describe('nodes', () => {
     expect(osLabel('Ubuntu 24.04.5 LTS')).toBe('Ubuntu 24.04.5')
     expect(osLabel('Debian GNU/Linux 13 (trixie)')).toBe('Debian 13')
     expect(osLabel('Talos (v1.9.0)')).toBe('Talos')
+  })
+
+  it('leaves nodes tainted to keep pods off out of the totals', () => {
+    const plain = node({ name: 'plain' })
+    const cordoned = node({ name: 'cordoned', taints: [{ key: 'node.kubernetes.io/unschedulable', effect: 'NoSchedule' }] })
+    const soft = node({ name: 'soft', taints: [{ key: 'gpu', effect: 'PreferNoSchedule' }] })
+    const mac = node({ name: 'mac', taints: [{ key: 'skiff.kurpuis.com/managed', value: 'true', effect: 'NoSchedule' }] })
+    const bastion = node({ name: 'bastion', taints: [{ key: 'bastion', effect: 'NoExecute' }] })
+    expect(dedicatedBy(mac)).toBe('skiff.kurpuis.com/managed=true:NoSchedule')
+    expect(dedicatedBy(cordoned)).toBeNull()
+    expect(dedicatedBy(soft)).toBeNull()
+    const w = workloadNodes([plain, cordoned, soft, mac, bastion])
+    expect(w.counted.map(n => n.name)).toEqual(['plain', 'cordoned', 'soft'])
+    expect(w.left.map(n => n.name)).toEqual(['mac', 'bastion'])
+    // A cluster of nothing but tainted nodes still has totals.
+    expect(workloadNodes([mac, bastion])).toEqual({ counted: [mac, bastion], left: [] })
   })
 
   it('compares versions by their numbers', () => {

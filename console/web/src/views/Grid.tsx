@@ -4,7 +4,7 @@ import { ago, fmtBytes, issues, type StagedApp, type Unit } from '../lib/model'
 import { ClusterScene, type Filter } from '../iso/ClusterScene'
 import { Dot, Gauge, Panel, Sparkline } from '../ui/hud'
 import { IconWarn } from '../ui/icons'
-import { summarizeUpdates } from '../lib/nodes'
+import { dedicatedBy, summarizeUpdates, workloadNodes } from '../lib/nodes'
 import { Topology } from './Topology'
 
 type Mode = 'map' | 'rack' | 'trace'
@@ -52,11 +52,12 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
   const [sheet, setSheet] = useState(false)
   const narrow = useNarrow()
   const nodes = snap.nodes ?? []
-  const cap = nodes.reduce((a, n) => a + n.cpu.capacity, 0)
-  const used = nodes.reduce((a, n) => a + Math.max(0, n.cpu.used), 0)
-  const mcap = nodes.reduce((a, n) => a + n.memory.capacity, 0)
-  const mused = nodes.reduce((a, n) => a + Math.max(0, n.memory.used), 0)
-  const cpuKnown = nodes.some(n => n.cpu.used >= 0), memKnown = nodes.some(n => n.memory.used >= 0)
+  const { counted, left: dedicated } = workloadNodes(nodes)
+  const cap = counted.reduce((a, n) => a + n.cpu.capacity, 0)
+  const used = counted.reduce((a, n) => a + Math.max(0, n.cpu.used), 0)
+  const mcap = counted.reduce((a, n) => a + n.memory.capacity, 0)
+  const mused = counted.reduce((a, n) => a + Math.max(0, n.memory.used), 0)
+  const cpuKnown = counted.some(n => n.cpu.used >= 0), memKnown = counted.some(n => n.memory.used >= 0)
   const pods = units.flatMap(u => u.pods)
   const running = pods.filter(p => p.status === 'running').length
   const apps = (snap.apps ?? []).filter(a => a.kind !== 'root')
@@ -85,6 +86,11 @@ export function Grid({ snap, units, staged, history, focus, onSelect, onOpenStag
         <Gauge value={cap && cpuKnown ? used / cap : null} label="CPU" sub={`${cpuKnown ? (used / 1000).toFixed(1) : '?'} / ${Math.round(cap / 1000)} cores`} />
         <Gauge value={mcap && memKnown ? mused / mcap : null} label="Memory" sub={`${memKnown ? fmtBytes(mused) : '?'} / ${fmtBytes(mcap)}`} />
       </div>
+      {dedicated.length > 0 && (
+        <div className="cluster-sub mono" title={dedicated.map(n => `${n.name}: ${dedicatedBy(n)}`).join('\n') + '\nTainted to keep ordinary pods off, so their CPU and memory aren\'t counted.'}>
+          not counted: {dedicated.map(n => n.name).join(', ')}
+        </div>
+      )}
       <div className="spark-row"><span>CPU</span><Sparkline data={history} k="cpu" w={196} h={30} /></div>
       <div className="spark-row"><span>Mem</span><Sparkline data={history} k="mem" w={196} h={30} hue={300} /></div>
       <div className="counters">

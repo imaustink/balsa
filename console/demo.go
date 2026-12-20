@@ -365,6 +365,9 @@ var demoNodes = []demoNode{
 // The demo's last node is cordoned and drained: only per-node pods are left.
 var demoSchedulable = len(demoNodes) - 1
 
+// skiff's Macs keep every pod but its own off.
+var demoMacTaints = []Taint{{Key: "skiff.kurpuis.com/managed", Value: "true", Effect: "NoSchedule"}}
+
 // A platform workload: n pods (or one per node for daemonsets).
 type demoWorkload struct {
 	ns, app, component string
@@ -495,7 +498,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	// A Mac away from home (skiff's), in through a WireGuard tunnel to the
 	// router. After the others: the pods are spread by their index.
 	s.Nodes = append(s.Nodes, Node{
-		Name: "mac-01", Ready: true, Arch: "arm64", IP: "100.64.0.10",
+		Name: "mac-01", Ready: true, Taints: demoMacTaints, Arch: "arm64", IP: "100.64.0.10",
 		OS: "macOS 15.6", Kernel: "Darwin 24.6.0", Kubelet: "v0.4.0-skiff",
 		CPU: Resource{Capacity: 10000}, Memory: Resource{Capacity: 16 * gi}, PodCapacity: 0,
 		Created: d.start.Add(-40 * 24 * time.Hour),
@@ -508,7 +511,7 @@ func (d *Demo) Snapshot(ctx context.Context) (*Snapshot, error) {
 	// its tunnel up all the same: the router's client list finds it by the
 	// hardware address skiff reports.
 	s.Nodes = append(s.Nodes, Node{
-		Name: "mac-02", Ready: true, Arch: "arm64", IP: "100.64.0.11",
+		Name: "mac-02", Ready: true, Taints: demoMacTaints, Arch: "arm64", IP: "100.64.0.11",
 		OS: "macOS 26.1", Kernel: "Darwin 25.1.0", Kubelet: "v0.4.0-skiff",
 		CPU: Resource{Capacity: 12000}, Memory: Resource{Capacity: 24 * gi}, PodCapacity: 0,
 		Created: d.start.Add(-12 * 24 * time.Hour),

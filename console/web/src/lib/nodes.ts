@@ -19,6 +19,27 @@ export function versionCmp(a: string, b: string): number {
   return 0
 }
 
+// Taints Kubernetes itself puts on and takes off as a node's state changes
+// (not ready, unreachable, cordoned, under pressure, not yet initialised):
+// they say nothing about what the node is for.
+const transientTaint = /^node\.kubernetes\.io\/|^node\.cloudprovider\.kubernetes\.io\/uninitialized$/
+
+/** A taint that keeps ordinary pods off the node for good, so it's there for
+ *  something else (a bastion, a Mac, a tainted control plane), or null. */
+export function dedicatedBy(n: Node): string | null {
+  const t = (n.taints ?? []).find(t => (t.effect === 'NoSchedule' || t.effect === 'NoExecute') && !transientTaint.test(t.key))
+  return t ? t.key + (t.value ? '=' + t.value : '') + ':' + t.effect : null
+}
+
+/** The nodes whose CPU and memory count toward the cluster's totals: the
+ *  ones ordinary pods can go to. A node tainted to keep them off adds
+ *  capacity nothing can use, so it's left out, unless every node is. */
+export function workloadNodes(nodes: Node[]): { counted: Node[]; left: Node[] } {
+  const left = nodes.filter(n => dedicatedBy(n))
+  if (left.length === nodes.length) return { counted: nodes, left: [] }
+  return { counted: nodes.filter(n => !dedicatedBy(n)), left }
+}
+
 export type UpdateTone = 'current' | 'pending' | 'applying' | 'reboot' | 'behind' | 'unknown'
 
 /** A node's update state in one word, worst first, and what's behind it. */
