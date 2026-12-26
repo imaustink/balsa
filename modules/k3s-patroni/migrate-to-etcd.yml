@@ -1,0 +1,395 @@
+# Moves a running cluster from the external PostgreSQL datastore to k3s's
+# embedded etcd, on the k3s servers. README, "Moving to embedded etcd".
+#
+#   ansible-playbook -i inventory.ini migrate-to-etcd.yml            # rehearse
+#   ansible-playbook -i inventory.ini migrate-to-etcd.yml -e migrate=yes
+#
+# Without migrate=yes it's a rehearsal: it checks the servers and their disks,
+# exports the live datastore (one SELECT), builds and verifies the etcd
+# snapshot on the first server, deletes both, and touches nothing k3s uses.
+#
+# If a server fails to join, the first one is already serving the API on etcd:
+# fix the cause, then carry on with -e migrate=yes --tags join.
+#
+# With migrate=yes, the Kubernetes API is down from "Stop k3s" until the first server
+# is back. Containers keep running. PostgreSQL is only read, so
+# rollback-from-etcd.yml can go back to it.
+- name: Check the servers
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  any_errors_fatal: true
+  vars: &vars
+    migrating: "{{ migrate | default(false) | bool }}"
+    first: "{{ k3s_first_server | default(groups[k3s_server_group | default('k3s_servers')][0]) }}"
+    join_url: "{{ k3s_first_server_url | default('https://' ~ (hostvars[first].ansible_host | default(first)) ~ ':6443') }}"
+    work: /var/lib/rancher/k3s-sql-to-etcd
+    db_data: /var/lib/rancher/k3s/server/db
+    # Any 3.6 or later: older ones can't raise the revision. Not newer than the
+    # etcd inside your k3s (k3s --version's release notes say which).
+    etcd_version: "{{ migrate_etcd_version | default('v3.6.18') }}"
+    etcd_sha256: "{{ migrate_etcd_sha256 | default({
+      'arm64': '99804bec39d07ab315e28e37c0428d6da995908d81b8a21a5cfd91b2f3a5c577',
+      'amd64': '3482439e0971c6f538b477356fc86825c3a792d2a8d5e67b15550b552e35f3cb'}) }}"
+    max_fsync_p99_ms: "{{ migrate_max_fsync_p99_ms | default(10) }}"
+  tasks:
+    - name: An odd number of servers, at least 3
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length >= 3
+          - ansible_play_hosts_all | length is odd
+        fail_msg: >-
+          etcd needs 3 (or 5) servers; this group has {{ ansible_play_hosts_all | length }}.
+          Make the others agents first. (Don't use --limit.)
+      run_once: true
+
+    - name: Is there etcd data already?
+      ansible.builtin.stat:
+        path: "{{ db_data }}/etcd/member"
+      register: etcd_data
+
+    - name: Not on etcd yet
+      ansible.builtin.assert:
+        that: not etcd_data.stat.exists
+        fail_msg: "{{ inventory_hostname }} has etcd data in {{ db_data }}: k3s would start on that, whatever its flags say."
+
+    - name: Is the endpoint in a config file?
+      ansible.builtin.command: grep -rlsE '^ *"?(datastore-endpoint|cluster-init)' /etc/rancher/k3s
+      register: config_endpoint
+      changed_when: false
+      failed_when: config_endpoint.rc not in [0, 1, 2] or config_endpoint.stdout | length > 0
+
+    # Servers on an external datastore don't use --server after their install,
+    # so a join address missing from the certificate shows up only now: check
+    # it before stopping anything.
+    - name: The servers' certificate is valid for the address they join through
+      ansible.builtin.command: >-
+        python3 -c "import ssl, sys, urllib.request as u;
+        u.urlopen(sys.argv[1] + '/cacerts', timeout=10,
+        context=ssl.create_default_context(cafile='/var/lib/rancher/k3s/server/tls/server-ca.crt'))"
+        {{ join_url }}
+      register: join_check
+      changed_when: false
+      failed_when: false
+
+    - name: The join address works
+      ansible.builtin.assert:
+        that: join_check.rc == 0
+        quiet: true
+        fail_msg: >-
+          {{ join_url }}: {{ join_check.stderr_lines | last | default('failed') }}.
+          The other servers couldn't join etcd through it. If it's the certificate, add the
+          address to tls-san in k3s_server_config and run k3s.yml.
+
+    - name: Work directory
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: The migration tool
+      ansible.builtin.copy:
+        src: files/k3s-sql-to-etcd
+        dest: "{{ work }}/k3s-sql-to-etcd"
+        mode: "0700"
+
+    - name: Is the disk fast enough for etcd?
+      ansible.builtin.command: "{{ work }}/k3s-sql-to-etcd fsync --dir /var/lib/rancher --max-p99-ms {{ max_fsync_p99_ms }}"
+      register: fsync
+      changed_when: false
+
+    - name: Disk latency
+      ansible.builtin.debug:
+        msg: "{{ fsync.stdout }}"
+
+    - name: Download etcd (for the snapshot only; k3s runs its own)
+      when: inventory_hostname == first
+      vars:
+        arch: "{{ {'aarch64': 'arm64', 'x86_64': 'amd64'}[ansible_facts.architecture] }}"
+        name: "etcd-{{ etcd_version }}-linux-{{ arch }}"
+      block:
+        - name: Fetch it
+          ansible.builtin.get_url:
+            url: "https://github.com/etcd-io/etcd/releases/download/{{ etcd_version }}/{{ name }}.tar.gz"
+            dest: "{{ work }}/{{ name }}.tar.gz"
+            checksum: "sha256:{{ etcd_sha256[arch] }}"
+            mode: "0600"
+        - name: Unpack it
+          ansible.builtin.unarchive:
+            src: "{{ work }}/{{ name }}.tar.gz"
+            dest: "{{ work }}"
+            remote_src: true
+            extra_opts: [--strip-components=1]
+            creates: "{{ work }}/etcdutl"
+
+- name: Find the PostgreSQL primary
+  hosts: "{{ db_group | default('dbs') }}"
+  become: true
+  any_errors_fatal: true
+  vars: *vars
+  tasks:
+    - name: In recovery?
+      ansible.builtin.command:
+        cmd: psql -XAtc 'select pg_is_in_recovery()'
+        chdir: /
+      become_user: postgres
+      register: in_recovery
+      changed_when: false
+
+    - name: The primary
+      ansible.builtin.group_by:
+        key: "{{ 'migrate_primary' if in_recovery.stdout == 'f' else 'migrate_standby' }}"
+      changed_when: false
+
+    - name: Exactly one
+      ansible.builtin.assert:
+        that: groups['migrate_primary'] | default([]) | length == 1
+      run_once: true
+
+- name: Stop k3s on every server
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars: *vars
+  tasks:
+    - name: Stop k3s (containers keep running)
+      ansible.builtin.systemd:
+        name: k3s
+        state: stopped
+      when: migrating
+
+- name: Export the datastore
+  hosts: migrate_primary
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars:
+    <<: *vars
+    export_dir: /var/lib/postgresql/k3s-sql-to-etcd
+  tasks:
+    - name: Nobody else is writing to it
+      ansible.builtin.command:
+        cmd: psql -XAtc "select count(*) from pg_stat_activity where datname = '{{ k3s_datastore_db | default('kubernetes') }}' and pid <> pg_backend_pid() and usename = '{{ k3s_datastore_user | default('k3s') }}'"
+        chdir: /
+      become_user: postgres
+      register: writers
+      changed_when: false
+      until: writers.stdout == '0'
+      retries: 15
+      delay: 2
+      when: migrating
+
+    - name: Export
+      block:
+        - name: Private directory
+          ansible.builtin.file:
+            path: "{{ export_dir }}"
+            state: directory
+            owner: postgres
+            group: postgres
+            mode: "0700"
+        - name: The migration tool
+          ansible.builtin.copy:
+            src: files/k3s-sql-to-etcd
+            dest: "{{ export_dir }}/k3s-sql-to-etcd"
+            owner: postgres
+            group: postgres
+            mode: "0700"
+        - name: No export from an earlier run
+          ansible.builtin.file:
+            path: "{{ export_dir }}/export.gz"
+            state: absent
+        - name: Export every key
+          ansible.builtin.command:
+            cmd: ./k3s-sql-to-etcd export --database {{ k3s_datastore_db | default('kubernetes') }} --out export.gz
+            chdir: "{{ export_dir }}"
+          become_user: postgres
+          register: export
+          changed_when: false
+        - name: What was exported
+          ansible.builtin.debug:
+            msg: "{{ export.stdout }}"
+        # Through memory, not a file on this machine: it's every Secret.
+        - name: Read it
+          ansible.builtin.slurp:
+            src: "{{ export_dir }}/export.gz"
+          register: export_file
+          no_log: true
+        - name: Hand it to the first server
+          ansible.builtin.copy:
+            content: "{{ export_file.content }}"
+            dest: "{{ work }}/export.gz.b64"
+            owner: root
+            group: root
+            mode: "0600"
+          delegate_to: "{{ first }}"
+          no_log: true
+      always:
+        - name: Delete the export here
+          ansible.builtin.file:
+            path: "{{ export_dir }}"
+            state: absent
+
+- name: Build and check the etcd snapshot
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars: *vars
+  tasks:
+    - name: On the first server
+      when: inventory_hostname == first
+      block:
+        - name: Nothing left from an earlier run
+          ansible.builtin.file:
+            path: "{{ work }}/{{ item }}"
+            state: absent
+          loop: [export.gz, snapshot.db]
+        - name: Unpack the export
+          ansible.builtin.shell: umask 077 && base64 -d export.gz.b64 > export.gz
+          args:
+            chdir: "{{ work }}"
+          changed_when: false
+        - name: Build it, and compare every key with the export
+          ansible.builtin.command: ./k3s-sql-to-etcd build --export export.gz --bin-dir . --out snapshot.db
+          args:
+            chdir: "{{ work }}"
+          register: build
+          changed_when: false
+        - name: The snapshot
+          ansible.builtin.debug:
+            msg: "{{ build.stdout }}"
+      always:
+        - name: Delete the export
+          ansible.builtin.file:
+            path: "{{ work }}/{{ item }}"
+            state: absent
+          loop: [export.gz, export.gz.b64]
+
+    - name: Rehearsal, so delete everything
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: absent
+      when: not migrating
+
+    - name: Rehearsal done
+      ansible.builtin.debug:
+        msg: The live datastore converts cleanly. Nothing was changed. Run it with -e migrate=yes to migrate.
+      when: not migrating
+      run_once: true
+
+- name: Start the first server on etcd
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars: *vars
+  tasks:
+    - name: On the first server
+      when: migrating and inventory_hostname == first
+      block:
+        - name: Take the datastore endpoint out of its unit
+          ansible.builtin.script: files/k3s-drop-datastore-endpoint
+          register: dropped
+          changed_when: "'changed' in dropped.stdout_lines"
+
+        # The token comes from server/token, the settings from config.yaml(.d).
+        - name: Restore the snapshot
+          ansible.builtin.command: >-
+            timeout 600 /usr/local/bin/k3s server --cluster-reset --cluster-reset-restore-path={{ work }}/snapshot.db
+          register: restore
+          changed_when: true
+          failed_when: "'Managed etcd cluster membership has been reset' not in restore.stdout ~ restore.stderr"
+
+        - name: Start k3s
+          ansible.builtin.systemd:
+            name: k3s
+            state: started
+            daemon_reload: true
+
+        - name: The API answers
+          ansible.builtin.command: k3s kubectl get --raw /readyz
+          register: ready
+          changed_when: false
+          until: ready.rc == 0
+          retries: 60
+          delay: 5
+
+        - name: It kept its history (revisions above the old datastore's)
+          ansible.builtin.shell: >-
+            k3s kubectl get --raw '/api/v1/namespaces?limit=1' |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["metadata"]["resourceVersion"])'
+          register: rv
+          changed_when: false
+          failed_when: rv.stdout | int < (hostvars[first].build.stdout | from_json).revision
+
+- name: Join the other servers, one at a time
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  tags: [join]
+  vars: *vars
+  tasks:
+    - name: Join
+      when: migrating and inventory_hostname != first
+      block:
+        - name: Take the datastore endpoint out of its unit
+          ansible.builtin.script: files/k3s-drop-datastore-endpoint
+          register: dropped
+          changed_when: "'changed' in dropped.stdout_lines"
+
+        - name: The address it joins through answers
+          ansible.builtin.uri:
+            url: "{{ join_url }}/cacerts"
+            validate_certs: false
+          register: cacerts
+          until: cacerts.status == 200
+          retries: 60
+          delay: 5
+
+        - name: Start k3s
+          ansible.builtin.systemd:
+            name: k3s
+            state: started
+            daemon_reload: true
+
+        - name: It's a voting etcd member and Ready
+          ansible.builtin.command: >-
+            k3s kubectl wait node/{{ k3s_node_name | default(inventory_hostname) }}
+            --for=condition=EtcdIsVoter --for=condition=Ready --timeout=20s
+          register: voter
+          changed_when: false
+          until: voter.rc == 0
+          retries: 30
+          delay: 5
+
+- name: Finish
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  gather_facts: false
+  tags: [join]
+  vars: *vars
+  tasks:
+    - name: Delete the snapshot and the tools
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: absent
+      when: migrating
+
+    - name: Take a first snapshot of the new datastore
+      ansible.builtin.command: k3s etcd-snapshot save --name after-migration
+      when: migrating and inventory_hostname == first
+      changed_when: true
+
+    - name: Next steps
+      ansible.builtin.debug:
+        msg: >-
+          On embedded etcd. Now set k3s_datastore: embedded and run k3s.yml. PostgreSQL still holds the
+          state from before; *.pre-etcd next to each k3s.service holds its password. Delete those when
+          you no longer want to roll back.
+      when: migrating
+      run_once: true

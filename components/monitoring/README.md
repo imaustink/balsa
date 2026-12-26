@@ -67,6 +67,7 @@ balsa's alert rules, each group switched on with its component:
 | `longhorn` | longhorn | a degraded (10 min) or faulted (2 min) volume |
 | `cloudnative-pg` | cloudnative-pg | instance down, standby not streaming, lag, WAL archiving failing, no backup in 30 h, volume filling |
 | `k3s-datastore` | `datastore.enabled` | the k3s + Patroni datastore: member or Postgres down, no primary, standbys not streaming or lagging, paused, failsafe, etcd down or slow, read-only root, no backup |
+| `k3s-etcd` | `embeddedEtcd.enabled` | k3s's embedded etcd: a member down, no leader, slow disk, database near its limit, no snapshot, or none uploaded to S3, in 26 h |
 
 The chart's own Kubernetes rules (node, kubelet, workloads) are on as well.
 kured checks the Longhorn, CNPG and node alerts before rebooting a node.
@@ -84,6 +85,9 @@ kured checks the Longhorn, CNPG and node alerts before rebooting a node.
 | `datastore.hosts` | `[]` | `- { name: pg1, address: 192.0.2.11 }` per host; `name` becomes the `instance` label |
 | `datastore.ports` | `8008` / `2379` / `9100` | Patroni REST API, etcd, node_exporter |
 | `datastore.scope` | `k3s-datastore` | the Patroni cluster name, used in alert text |
+| `embeddedEtcd.enabled` | `false` | scrape and alert on k3s's embedded etcd; needs `etcd-expose-metrics: true` on the servers |
+| `embeddedEtcd.hosts` | `[]` | `- { name: node-a, address: 192.0.2.21 }` per server; `name` becomes the `instance` label |
+| `embeddedEtcd.snapshotMaxAgeHours` | `26` | alert when no server has taken a snapshot for this long |
 | `extraObjects` | `[]` | objects of your own, deployed as is |
 
 ## Operating it

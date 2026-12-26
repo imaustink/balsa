@@ -1,4 +1,5 @@
-# k3s servers on the external datastore, and agents. Installs k3s only where
+# k3s servers (k3s_datastore, in roles/common: on the external datastore or
+# embedded etcd), and agents. Installs k3s only where
 # /usr/local/bin/k3s is missing; on existing servers it checks their flags
 # against k3s_server_flags. Upgrades belong to system-upgrade-controller, not
 # this role.
@@ -18,6 +19,11 @@ k3s_version: v1.37.2+k3s1    # keep in step with your upgrade Plans
 # start. With an external datastore they all read the same state.
 k3s_first_server: "{{ groups[k3s_server_group][0] }}"
 k3s_first_server_url: "https://{{ hostvars[k3s_first_server].ansible_host | default(k3s_first_server) }}:6443"
+# Embedded etcd only: let k3s_first_server start a new cluster. Pass it with
+# -e, once, for a brand-new cluster; never keep it in your settings. Without
+# it a fresh k3s_first_server joins through k3s_first_server_url like any
+# other, so reinstalling it can't start a second, empty cluster.
+k3s_cluster_init: false
 # What agents join through: a load-balanced API address (kube-vip) if you have
 # one, else the first server.
 k3s_api_url: "{{ k3s_first_server_url }}"
@@ -91,7 +97,8 @@ k3s_catch_up_timeout_seconds: 600
 #     systemd starts it again (Restart=always). Running containers survive
 #     (KillMode=process). A normal start takes well under a minute.
 # Hosts to wait for, as host:port. Null: every host in db_group, at its
-# patroni_address (or ansible_host), port pg_port. []: don't wait.
+# patroni_address (or ansible_host), port pg_port. []: don't wait. With
+# embedded etcd there's nothing to wait for.
 k3s_datastore_wait_targets: null
 k3s_datastore_wait_seconds: 300
 k3s_start_timeout: 15min

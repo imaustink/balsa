@@ -28,6 +28,7 @@ What's here:
 | [`k3s.yml`](k3s.yml) | OS prep (`node_base`), then k3s servers on the datastore and agents (`k3s`) |
 | [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
 | [`db-base.yml`](db-base.yml) | the db hosts' settings that are safe to run on a schedule: their OS (`db_base`: SSH hardening, an exact `authorized_keys`, a journal cap, etcd/Patroni/PostgreSQL held back from unattended-upgrades and never restarted by needrestart, leftovers that stay gone), patroni-guard (`patroni_guard`, off by default: fails over away from a primary whose disk returns bad WAL) and per-role connection limits (`pg_role_connection_limits`) |
+| [`migrate-to-etcd.yml`](migrate-to-etcd.yml), [`rollback-from-etcd.yml`](rollback-from-etcd.yml) | move a running cluster from PostgreSQL to k3s's embedded etcd, and back ([Moving to embedded etcd](#moving-to-embedded-etcd)) |
 | [`site.yml`](site.yml) | all of it, in order |
 | [`host-pull.yml`](host-pull.yml) | lets hosts apply their own config from git on a timer, in check or apply mode (`host_pull`) |
 | [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
@@ -349,6 +350,99 @@ sudo -u postgres pg_restore -d kubernetes --no-owner --role=k3s /tmp/k.pgdump
 Start k3s on the servers one at a time. A dump only works with the k3s token
 the cluster had when it was taken (the token encrypts bootstrap data in the
 datastore): keep old tokens when you rotate.
+
+## Moving to embedded etcd
+
+If your k3s servers have SSDs, their own etcd can hold the cluster's state and
+the db hosts become free. `migrate-to-etcd.yml` moves a running cluster.
+What changes: with three servers the API needs two of them up (on PostgreSQL
+any one server is enough while the datastore is), and etcd writes on the
+servers' own disks.
+
+k3s itself imports only SQLite. That import also restarts revisions near zero,
+while every running client holds much higher ones. So the playbook reads
+PostgreSQL directly and builds an etcd snapshot whose revisions carry on above
+the old ones, marked compacted: clients get "410 Gone" and list again. It
+leaves out keys with a TTL (events, API server leases), which would otherwise
+never expire, and compares every other key and value with the export.
+
+**Before:**
+
+- Exactly the servers that will run etcd in `k3s_server_group`: 3 (or 5), on
+  SSDs. Turn the others into agents first.
+- `k3s_first_server_url` in the servers' certificate (`tls-san`). The servers
+  don't use it on an external datastore, so the playbook checks it.
+- Everything else that uses the db hosts' PostgreSQL moved elsewhere, if the
+  hosts are to go.
+- A fresh backup, and no k3s upgrade running.
+
+**Rehearse** as often as you like. This checks the servers, their disks (99%
+of synced writes under 10 ms: `migrate_max_fsync_p99_ms`) and that the live
+data converts, and changes nothing k3s uses:
+
+```sh
+ansible-playbook -i inventory.ini migrate-to-etcd.yml
+```
+
+**Migrate.** The Kubernetes API is down from stopping k3s until the first
+server is back (30 s on a small test cluster; the restore and k3s's start take
+longer on slow hosts). Containers keep running, but nothing is rescheduled.
+
+```sh
+ansible-playbook -i inventory.ini migrate-to-etcd.yml -e migrate=yes
+```
+
+If a server fails to join, the first is already serving: fix the cause and
+carry on with `-e migrate=yes --tags join`.
+
+**After:** set `k3s_datastore: embedded` in your settings and run `k3s.yml`; it
+refuses to run while the setting and the servers disagree. Set up snapshots
+(below), and the monitoring component's `embeddedEtcd`. Keep the db hosts as
+they are until you trust it.
+
+**Going back** loses everything written since the migration:
+
+```sh
+ansible-playbook -i inventory.ini rollback-from-etcd.yml -e rollback=yes
+```
+
+It moves etcd's data aside first: k3s starts on etcd whenever it finds etcd
+data, even with a datastore endpoint set. For the same reason, never copy a
+server's `server/db` to another host.
+
+Once you won't go back, delete `/etc/systemd/system/k3s.service*.pre-etcd`
+(they hold the token and the database password) and
+`/var/lib/rancher/k3s/server/db.etcd-*` on the servers.
+
+### Running on embedded etcd
+
+- **Settings** go in `k3s_server_config`, for example:
+
+  ```yaml
+  k3s_datastore: embedded
+  k3s_server_config:
+    etcd-expose-metrics: true          # for the monitoring component's embeddedEtcd
+    etcd-snapshot-schedule-cron: "0 */6 * * *"
+    etcd-snapshot-retention: 28
+    etcd-s3: true
+    etcd-s3-config-secret: k3s-etcd-s3 # in kube-system
+  ```
+
+  The Secret's keys are `etcd-s3-endpoint`, `etcd-s3-bucket`,
+  `etcd-s3-folder`, `etcd-s3-region`, `etcd-s3-access-key` and
+  `etcd-s3-secret-key`. etcd's metrics port (2381) has no authentication.
+- **Restoring a snapshot** needs the token the cluster had when it was taken,
+  and can't read the Secret (there's no API yet): pass the `--etcd-s3-*` flags,
+  or download the file. k3s documents
+  [the steps](https://docs.k3s.io/cli/etcd-snapshot).
+- **Replacing a server:** `kubectl delete node <name>` first, which removes its
+  etcd member, then `k3s.yml --limit <name>`. Do one at a time. The first
+  server is no different: it joins through `k3s_first_server_url`, so that has
+  to be an address another server answers (an API VIP), or pass another
+  server's.
+- **A new cluster** on embedded etcd: `k3s.yml -e k3s_cluster_init=true`, once.
+  Without it the first server tries to join, so reinstalling it can never
+  start a second, empty cluster by accident.
 
 ## Things learned the hard way
 
