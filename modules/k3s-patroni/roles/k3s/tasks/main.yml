@@ -1,3 +1,8 @@
+- name: k3s_datastore is external or embedded
+  ansible.builtin.assert:
+    that: k3s_datastore in ['external', 'embedded']
+    quiet: true
+
 - name: Is k3s installed?
   ansible.builtin.stat:
     path: /usr/local/bin/k3s
@@ -18,7 +23,8 @@
   no_log: true
   when: >-
     (k3s_token | default(lookup('env', 'K3S_TOKEN'))) | length == 0 or
-    (k3s_datastore_endpoint | default(lookup('env', 'K3S_DATASTORE_ENDPOINT'))) | length == 0
+    (k3s_datastore == 'external' and
+     (k3s_datastore_endpoint | default(lookup('env', 'K3S_DATASTORE_ENDPOINT'))) | length == 0)
 
 - name: Resolve the token and datastore endpoint
   vars:
@@ -136,7 +142,7 @@
       ansible.builtin.assert:
         that:
           - k3s_resolved_token | trim | length > 0
-          - k3s_resolved_endpoint | trim | length > 0
+          - k3s_datastore == 'embedded' or k3s_resolved_endpoint | trim | length > 0
         fail_msg: No k3s token/datastore endpoint (see roles/k3s/defaults/main.yml).
       when: not k3s_bin.stat.exists
       no_log: true
@@ -178,6 +184,15 @@
         mode: "0755"
       when: not k3s_bin.stat.exists
 
+    # On embedded etcd, only -e k3s_cluster_init=true starts a cluster; every
+    # other fresh server joins the running one.
+    - name: How this server joins
+      ansible.builtin.set_fact:
+        k3s_join_flags: >-
+          {{ (['--cluster-init'] if k3s_datastore == 'embedded' and k3s_cluster_init | bool else
+              [] if k3s_datastore == 'external' else ['--server', k3s_first_server_url])
+             if inventory_hostname == k3s_first_server else ['--server', k3s_first_server_url] }}
+
     - name: Install k3s server
       ansible.builtin.command: /usr/local/sbin/k3s-install.sh
       args:
@@ -186,9 +201,9 @@
         INSTALL_K3S_VERSION: "{{ k3s_version }}"
         INSTALL_K3S_EXEC: >-
           server {{ k3s_expected_flags | join(' ') }}
-          {{ '' if inventory_hostname == k3s_first_server else '--server ' + k3s_first_server_url }}
+          {{ k3s_join_flags | join(' ') }}
         K3S_TOKEN: "{{ k3s_resolved_token | trim }}"
-        K3S_DATASTORE_ENDPOINT: "{{ k3s_resolved_endpoint | trim }}"
+        K3S_DATASTORE_ENDPOINT: "{{ k3s_resolved_endpoint | trim if k3s_datastore == 'external' else '' }}"
       no_log: true
 
     # Servers installed by hand may carry secrets as unit arguments; mask them
@@ -205,6 +220,11 @@
             if x in ('--token', '--datastore-endpoint'): skip = True; continue
             out.append(x)
         print(' '.join(out))
+        # Is there an external datastore? Only whether, never which.
+        try: env = open('/etc/systemd/system/k3s.service.env').read()
+        except FileNotFoundError: env = ''
+        ext = '--datastore-endpoint' in a or re.search(r'(?m)^K3S_DATASTORE_ENDPOINT=.*\w', env)
+        print('external' if ext else 'embedded')
         EOF
       args:
         executable: /bin/bash
@@ -214,14 +234,27 @@
 
     # The install script writes the `server` subcommand unquoted, so it isn't
     # among the quoted arguments read above: compare only the flags.
+    # On embedded etcd, k3s_first_server may have --cluster-init or --server or
+    # neither, by how it was installed: k3s ignores both once it has data.
     - name: Server flags match
       vars:
+        live: "{{ live_flags.stdout_lines[0].split() }}"
+        first_embedded: "{{ inventory_hostname == k3s_first_server and k3s_datastore == 'embedded' }}"
+        join: "{{ ['--server', k3s_first_server_url, '--cluster-init'] }}"
         expected: >-
           {{ k3s_expected_flags +
              ([] if inventory_hostname == k3s_first_server else ['--server', k3s_first_server_url]) }}
       ansible.builtin.assert:
-        that: live_flags.stdout.split() | sort == expected | sort
-        fail_msg: "{{ inventory_hostname }} flags differ: {{ live_flags.stdout }}"
+        that: (live | reject('in', join) | list if first_embedded else live) | sort == expected | sort
+        fail_msg: "{{ inventory_hostname }} flags differ: {{ live_flags.stdout_lines[0] }}"
+        quiet: true
+
+    - name: The server is on the datastore k3s_datastore names
+      ansible.builtin.assert:
+        that: live_flags.stdout_lines[1] == k3s_datastore
+        fail_msg: >-
+          {{ inventory_hostname }} is on {{ live_flags.stdout_lines[1] }}, k3s_datastore says {{ k3s_datastore }}.
+          Changing the setting doesn't move the data: see "Moving to embedded etcd" in the README.
         quiet: true
 
     - name: k3s running

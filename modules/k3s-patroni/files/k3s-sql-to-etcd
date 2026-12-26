@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Turn a k3s SQL datastore (kine on PostgreSQL) into an etcd snapshot.
+
+k3s imports SQLite into embedded etcd, but not PostgreSQL, and its import
+restarts revisions near zero, behind what every running client has seen. This
+builds a snapshot that `k3s server --cluster-reset
+--cluster-reset-restore-path=...` restores, with revisions that carry on above
+the old datastore's. migrate-to-etcd.yml runs it; see "Moving to embedded
+etcd" in the README.
+
+  export   on the PostgreSQL primary, as a role that can read the database.
+           One SELECT, so one consistent view. Reads only.
+  build    anywhere with etcd, etcdctl and etcdutl 3.6+ (needs no cluster):
+           loads the export into a private etcd on loopback, raises the
+           revision, and compares every key and value with the export, before
+           and after.
+
+Both files hold every Secret in the cluster and the cluster's CA keys: they're
+created mode 0600, and whoever runs this deletes them.
+
+Left out of the snapshot:
+  - keys with a TTL (events, API server leases). The copy couldn't keep their
+    expiry, so they'd stay forever: a stale API server lease would leave a dead
+    address in the `kubernetes` Service. All of them come back by themselves.
+  - kine's own rows (compact_rev_key, gap-*). Anything else outside /registry/
+    and /bootstrap/ stops the export, rather than being dropped silently.
+"""
+import argparse
+import base64
+import contextlib
+import gzip
+import hashlib
+import http.client
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+FORMAT = "balsa-k3s-export/1"
+# The apiserver's TTL keys. Excluded by name too, in case a lease column is 0.
+TTL_PREFIXES = ("/registry/events/", "/registry/masterleases/")
+KEEP_PREFIXES = ("/registry/", "/bootstrap/")
+
+# The newest row of each name is its current state; deleted ones are gone.
+# hex rather than base64: PostgreSQL wraps base64 lines.
+EXPORT_SQL = """
+copy (
+  with latest as (
+    select distinct on (name) id, name, deleted, coalesce(lease, 0) as lease, value
+    from kine order by name, id desc
+  )
+  select 'rev', (select coalesce(max(id), 0) from kine)::text, '', ''
+  union all
+  (select id::text, encode(convert_to(name, 'UTF8'), 'hex'), lease::text,
+          encode(coalesce(value, ''::bytea), 'hex')
+   from latest where deleted = 0 order by id)
+) to stdout
+"""
+
+
+def die(msg):
+    sys.exit(f"k3s-sql-to-etcd: {msg}")
+
+
+def create_private(path):
+    """A new 0600 file; refuses to reuse one."""
+    try:
+        return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+    except FileExistsError:
+        die(f"{path} exists already")
+
+
+def prefix_of(key):
+    return "/".join(key.split("/")[:3])
+
+
+# ---- export ---------------------------------------------------------------
+def export(args):
+    psql = subprocess.Popen(
+        ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", args.database, "-c", EXPORT_SQL],
+        stdout=subprocess.PIPE, text=True)
+    revision, kept, left_out, unknown = None, [], {}, []
+    for line in psql.stdout:
+        first, name, lease, value = line.rstrip("\n").split("\t")
+        if first == "rev":
+            revision = int(name)
+            continue
+        key = bytes.fromhex(name).decode()
+        if key == "compact_rev_key" or key.startswith("gap-"):
+            continue
+        if key.startswith(TTL_PREFIXES) or lease != "0":
+            left_out[prefix_of(key)] = left_out.get(prefix_of(key), 0) + 1
+            continue
+        if not key.startswith(KEEP_PREFIXES):
+            unknown.append(key)
+            continue
+        kept.append((int(first), key, bytes.fromhex(value)))
+    if psql.wait() != 0:
+        die("psql failed")
+    if unknown:
+        die(f"{len(unknown)} keys I don't recognise, e.g. {unknown[0]!r}")
+    if revision is None or not any(k.startswith("/registry/") for _, k, _ in kept):
+        die("no Kubernetes objects found: is this the k3s database?")
+    if sum(k.startswith("/bootstrap/") for _, k, _ in kept) != 1:
+        die("expected exactly one /bootstrap/ key (the cluster's CAs, encrypted with the token)")
+    # Oldest first, so objects keep their order of last change in etcd.
+    kept.sort()
+    with create_private(args.out) as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=1) as f:
+        f.write((json.dumps({"format": FORMAT, "revision": revision, "keys": len(kept)}) + "\n").encode())
+        for _, key, value in kept:
+            f.write((json.dumps([key, base64.b64encode(value).decode()]) + "\n").encode())
+    print(json.dumps({"revision": revision, "keys": len(kept),
+                      "bytes": sum(len(v) for _, _, v in kept), "left_out_ttl": left_out}))
+
+
+def read_export(path):
+    with gzip.open(path, "rt") as f:
+        head = json.loads(f.readline())
+        if head.get("format") != FORMAT:
+            die(f"{path} isn't an export of this version")
+        data = {}
+        for line in f:
+            key, value = json.loads(line)
+            data[key.encode()] = base64.b64decode(value)
+    if len(data) != head["keys"]:
+        die(f"{path} is cut short: {len(data)} of {head['keys']} keys")
+    return head["revision"], data
+
+
+# ---- build ----------------------------------------------------------------
+class Etcd:
+    """A private etcd on loopback, and just enough of its JSON API."""
+
+    def __init__(self, bindir, data_dir, log):
+        self.bindir, self.data_dir, self.log = bindir, data_dir, log
+
+    @staticmethod
+    def free_port():
+        with contextlib.closing(socket.socket()) as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    def __enter__(self):
+        port, peer = self.free_port(), self.free_port()
+        self.endpoint = f"http://127.0.0.1:{port}"
+        peer_url = f"http://127.0.0.1:{peer}"
+        with open(self.log, "ab") as log:
+            self.proc = subprocess.Popen(
+                [os.path.join(self.bindir, "etcd"), "--name=migrate", f"--data-dir={self.data_dir}",
+                 f"--listen-client-urls={self.endpoint}", f"--advertise-client-urls={self.endpoint}",
+                 f"--listen-peer-urls={peer_url}", f"--initial-advertise-peer-urls={peer_url}",
+                 f"--initial-cluster=migrate={peer_url}",
+                 # k3s's own quota is 2 GiB by default; this one only has to be bigger.
+                 "--quota-backend-bytes=8589934592", "--max-request-bytes=33554432"],
+                stdout=log, stderr=log)
+        self.http = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        for _ in range(120):
+            if self.proc.poll() is not None:
+                die(f"etcd exited, see {self.log}")
+            try:
+                self.call("/v3/kv/range", {"key": b64(b"\0")})
+                return self
+            except (OSError, http.client.HTTPException, RuntimeError):
+                self.http.close()
+                time.sleep(0.5)
+        die(f"etcd didn't start, see {self.log}")
+
+    def __exit__(self, *exc):
+        self.http.close()
+        self.proc.send_signal(signal.SIGTERM)
+        try:
+            self.proc.wait(30)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+    def call(self, path, body):
+        self.http.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        r = self.http.getresponse()
+        data = r.read()
+        if r.status != 200:
+            raise RuntimeError(f"{path}: HTTP {r.status} {data[:200]!r}")
+        return json.loads(data)
+
+    def snapshot(self, path):
+        run(os.path.join(self.bindir, "etcdctl"), f"--endpoints={self.endpoint}", "snapshot", "save", path)
+        os.chmod(path, 0o600)
+
+
+def b64(b):
+    return base64.b64encode(b).decode()
+
+
+def run(*cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"{os.path.basename(cmd[0])} {cmd[1]} failed: {r.stderr.strip()[-500:]}")
+
+
+def verify(etcd, want, what):
+    """Every key and value in etcd equals the export, with nothing extra."""
+    seen, start, revision, digest = 0, b"\0", 0, hashlib.sha256()
+    while True:
+        r = etcd.call("/v3/kv/range", {"key": b64(start), "range_end": b64(b"\0"), "limit": 200})
+        revision = int(r["header"]["revision"])
+        for kv in r.get("kvs", []):
+            key, value = base64.b64decode(kv["key"]), base64.b64decode(kv.get("value", ""))
+            if key not in want:
+                die(f"{what}: unexpected key {key.decode()}")
+            if want[key] != value:
+                die(f"{what}: {key.decode()} differs from the export")
+            digest.update(hashlib.sha256(key + b"\0" + value).digest())
+            seen += 1
+            start = key + b"\0"
+        if not r.get("more"):
+            break
+    if seen != len(want):
+        die(f"{what}: {seen} keys, the export has {len(want)}")
+    return revision, digest.hexdigest()
+
+
+def build(args):
+    for tool in ("etcd", "etcdctl", "etcdutl"):
+        if not os.access(os.path.join(args.bin_dir, tool), os.X_OK):
+            die(f"no {tool} in {args.bin_dir}")
+    out = os.path.abspath(args.out)
+    if os.path.exists(out):
+        die(f"{out} exists already")
+    old_revision, want = read_export(args.export)
+    begin = time.monotonic()
+    work = tempfile.mkdtemp(prefix="k3s-sql-to-etcd-", dir=os.path.dirname(out))   # mode 0700
+    try:
+        log = os.path.join(work, "etcd.log")
+        first = os.path.join(work, "first.db")
+        with Etcd(args.bin_dir, os.path.join(work, "a"), log) as etcd:
+            # One put per key, not transactions: each object gets a revision of its own.
+            for key, value in want.items():
+                etcd.call("/v3/kv/put", {"key": b64(key), "value": b64(value)})
+            _, before = verify(etcd, want, "after loading")
+            etcd.snapshot(first)
+        # Clients hold resourceVersions up to old_revision. Start above them,
+        # and mark everything before as compacted, so a watch that resumes from
+        # an old one gets "410 Gone" and lists again instead of missing changes.
+        bump = old_revision + args.headroom
+        restored = os.path.join(work, "b")
+        run(os.path.join(args.bin_dir, "etcdutl"), "snapshot", "restore", first,
+            f"--data-dir={restored}", f"--bump-revision={bump}", "--mark-compacted")
+        with Etcd(args.bin_dir, restored, log) as etcd:
+            revision, after = verify(etcd, want, "after raising the revision")
+            if revision <= old_revision or before != after:
+                die(f"revision {revision} isn't above the old datastore's {old_revision}")
+            etcd.snapshot(out)
+    finally:
+        if args.keep_work:
+            print(f"kept {work}", file=sys.stderr)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+    print(json.dumps({"keys": len(want), "old_revision": old_revision, "revision": revision,
+                      "sha256": after, "snapshot_bytes": os.path.getsize(out),
+                      "seconds": round(time.monotonic() - begin, 1)}))
+
+
+def fsync(args):
+    """etcd's own yardstick: 99% of small synced appends under 10 ms."""
+    path = os.path.join(args.dir, f".fsync-test-{os.getpid()}")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    sync = getattr(os, "fdatasync", os.fsync)
+    times = []
+    try:
+        end = time.monotonic() + args.seconds
+        while time.monotonic() < end:
+            os.write(fd, b"\0" * 2300)
+            t = time.monotonic()
+            sync(fd)
+            times.append(time.monotonic() - t)
+    finally:
+        os.close(fd)
+        os.unlink(path)
+    times.sort()
+    p99 = times[int(len(times) * 0.99)] * 1000
+    print(json.dumps({"writes": len(times), "p50_ms": round(times[len(times) // 2] * 1000, 2),
+                      "p99_ms": round(p99, 2), "max_ms": round(times[-1] * 1000, 2)}))
+    if p99 > args.max_p99_ms:
+        die(f"p99 {p99:.1f} ms is over {args.max_p99_ms} ms: too slow for etcd")
+
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+sub = p.add_subparsers(required=True)
+e = sub.add_parser("export")
+e.add_argument("--database", required=True)
+e.add_argument("--out", required=True)
+e.set_defaults(fn=export)
+b = sub.add_parser("build")
+b.add_argument("--export", required=True)
+b.add_argument("--bin-dir", required=True)
+b.add_argument("--out", required=True)
+b.add_argument("--headroom", type=int, default=1_000_000,
+               help="how far above the old datastore's revision to start")
+b.add_argument("--keep-work", action="store_true", help="keep the work directory (it holds secrets)")
+b.set_defaults(fn=build)
+f = sub.add_parser("fsync")
+f.add_argument("--dir", required=True)
+f.add_argument("--seconds", type=int, default=20)
+f.add_argument("--max-p99-ms", type=float, default=10)
+f.set_defaults(fn=fsync)
+if __name__ == "__main__":
+    a = p.parse_args()
+    a.fn(a)

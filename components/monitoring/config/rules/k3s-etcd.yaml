@@ -1,0 +1,65 @@
+# k3s's embedded etcd, on the k3s servers. Targets: templates/scrape-targets.yaml.
+# The thresholds are filled in by templates/rules.yaml.
+groups:
+  - name: k3s-etcd
+    rules:
+      - alert: K3sEtcdMemberDown
+        expr: up{job="k3s-etcd"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s etcd: {{ $labels.instance }} is down"
+          description: "etcd on {{ $labels.instance }} hasn't answered for 3 minutes. Three members survive one loss: another one stops the Kubernetes API. Check: ssh {{ $labels.instance }} systemctl status k3s"
+      - alert: K3sEtcdNoLeader
+        expr: etcd_server_has_leader{job="k3s-etcd"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "k3s etcd: {{ $labels.instance }} sees no leader"
+          description: "Without a leader there's no quorum, and the Kubernetes API can't write."
+      - alert: K3sEtcdLeaderChanges
+        expr: max(increase(etcd_server_leader_changes_seen_total{job="k3s-etcd"}[1h])) > 4
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s etcd changed leader {{ $value | humanize }} times in an hour"
+          description: "Usually a disk or CPU too busy for etcd's heartbeats."
+      - alert: K3sEtcdSlowDisk
+        expr: |
+          histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="k3s-etcd"}[5m])) > __SLOW_FSYNC__
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s etcd: fsync on {{ $labels.instance }} is slow ({{ $value | humanizeDuration }} p99)"
+          description: "Every Kubernetes write waits for a majority of these. Look for what else writes to the same disk."
+      - alert: K3sEtcdDatabaseFilling
+        expr: |
+          etcd_mvcc_db_total_size_in_bytes{job="k3s-etcd"} / etcd_server_quota_backend_bytes{job="k3s-etcd"} > 0.75
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s etcd: the database on {{ $labels.instance }} is {{ $value | humanizePercentage }} of its limit"
+          description: "At 100% etcd refuses writes. Find what creates so many objects; k3s defragments when it starts."
+      # k3s's own metrics, from the apiserver job (every server serves them). A
+      # counter that has just appeared has no increase yet, so a series that
+      # wasn't there at the start of the window counts as a fresh snapshot.
+      - alert: K3sEtcdSnapshotMissing
+        expr: |
+          (sum(increase(k3s_etcd_snapshot_save_local_duration_seconds_count{status="success"}[__SNAPSHOT_HOURS__h])) or vector(0)) < 1
+            unless on() count(k3s_etcd_snapshot_save_local_duration_seconds_count{status="success"} unless k3s_etcd_snapshot_save_local_duration_seconds_count{status="success"} offset __SNAPSHOT_HOURS__h) > 0
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s etcd: no snapshot in over __SNAPSHOT_HOURS__ hours"
+          description: "Check: k3s etcd-snapshot ls, and journalctl -u k3s on a server."
+      # Only where uploads are configured (etcd-s3): without them there's no series.
+      - alert: K3sEtcdSnapshotNotUploaded
+        expr: |
+          (sum(increase(k3s_etcd_snapshot_save_s3_duration_seconds_count{status="success"}[__SNAPSHOT_HOURS__h])) or vector(0)) < 1
+            and on() count(k3s_etcd_snapshot_save_s3_duration_seconds_count) > 0
+            unless on() count(k3s_etcd_snapshot_save_s3_duration_seconds_count{status="success"} unless k3s_etcd_snapshot_save_s3_duration_seconds_count{status="success"} offset __SNAPSHOT_HOURS__h) > 0
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "k3s etcd: no snapshot uploaded to S3 in over __SNAPSHOT_HOURS__ hours"
+          description: "Snapshots may exist only on the servers' own disks. Check: k3s etcd-snapshot ls, and journalctl -u k3s on a server."

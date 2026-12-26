@@ -1,0 +1,78 @@
+# Puts the k3s servers back on PostgreSQL after migrate-to-etcd.yml (or a
+# failed run of it). Everything written since the migration is lost: the
+# cluster goes back to the moment k3s was stopped.
+#
+#   ansible-playbook -i inventory.ini rollback-from-etcd.yml -e rollback=yes
+#
+# etcd's data is moved aside, not deleted (server/db.etcd-<time>): k3s starts on
+# etcd whenever it finds etcd data, even with a datastore endpoint set.
+- name: Stop k3s on every server
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Asked for
+      ansible.builtin.assert:
+        that: rollback | default(false) | bool
+        fail_msg: This loses everything written since the migration. Pass -e rollback=yes.
+      run_once: true
+
+    - name: Stop k3s (containers keep running)
+      ansible.builtin.systemd:
+        name: k3s
+        state: stopped
+
+    - name: Which files to put back
+      ansible.builtin.find:
+        paths: /etc/systemd/system
+        patterns: ["k3s.service.pre-etcd", "k3s.service.env.pre-etcd"]
+      register: saved
+
+    - name: Move etcd's data aside
+      ansible.builtin.shell: |
+        cd /var/lib/rancher/k3s/server
+        [ -d db/etcd/member ] || [ -e db/reset-flag ] || exit 0
+        mv db "db.etcd-$(date +%s)" && echo moved
+      register: moved
+      changed_when: "'moved' in moved.stdout"
+
+    - name: Put the units back
+      ansible.builtin.command: mv -f {{ item.path }} {{ item.path | regex_replace('\.pre-etcd$', '') }}
+      loop: "{{ saved.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      changed_when: true
+
+- name: Start them again, one at a time
+  hosts: "{{ k3s_server_group | default('k3s_servers') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  tasks:
+    - name: Start k3s
+      ansible.builtin.systemd:
+        name: k3s
+        state: started
+        daemon_reload: true
+
+    - name: The API answers
+      ansible.builtin.command: k3s kubectl get --raw /readyz
+      register: ready
+      changed_when: false
+      until: ready.rc == 0
+      retries: 60
+      delay: 5
+
+# Revisions go back too. Anything that kept running holds newer ones and would
+# wait for revisions that don't exist yet.
+- name: Restart the agents, one at a time
+  hosts: "{{ k3s_agent_group | default('k3s_agents') }}"
+  become: true
+  serial: 1
+  gather_facts: false
+  tasks:
+    - name: Restart k3s-agent
+      ansible.builtin.systemd:
+        name: k3s-agent
+        state: restarted
