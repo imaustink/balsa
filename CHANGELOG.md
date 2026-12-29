@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.46.2
+
+- **kured: no reboots while k3s's embedded etcd is missing a member.**
+  `K3sEtcdMemberDown` and `K3sEtcdNoLeader` join the alerts it waits on.
+  With three servers, rebooting one while another is down stops the
+  Kubernetes API. Changes nothing where those alerts don't exist
+  (`embeddedEtcd.enabled` in monitoring).
+
 ## v0.46.1
 
 - **k3s-patroni, docs: a converted server gets cordoned.** After
