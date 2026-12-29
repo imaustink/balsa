@@ -129,11 +129,12 @@
   any_errors_fatal: true
   vars: *vars
   tasks:
+    # runuser, not become_user: becoming an unprivileged user needs the acl
+    # package on the host.
     - name: In recovery?
       ansible.builtin.command:
-        cmd: psql -XAtc 'select pg_is_in_recovery()'
+        cmd: runuser -u postgres -- psql -XAtc 'select pg_is_in_recovery()'
         chdir: /
-      become_user: postgres
       register: in_recovery
       changed_when: false
 
@@ -171,9 +172,8 @@
   tasks:
     - name: Nobody else is writing to it
       ansible.builtin.command:
-        cmd: psql -XAtc "select count(*) from pg_stat_activity where datname = '{{ k3s_datastore_db | default('kubernetes') }}' and pid <> pg_backend_pid() and usename = '{{ k3s_datastore_user | default('k3s') }}'"
+        cmd: runuser -u postgres -- psql -XAtc "select count(*) from pg_stat_activity where datname = '{{ k3s_datastore_db | default('kubernetes') }}' and pid <> pg_backend_pid() and usename = '{{ k3s_datastore_user | default('k3s') }}'"
         chdir: /
-      become_user: postgres
       register: writers
       changed_when: false
       until: writers.stdout == '0'
@@ -203,9 +203,8 @@
             state: absent
         - name: Export every key
           ansible.builtin.command:
-            cmd: ./k3s-sql-to-etcd export --database {{ k3s_datastore_db | default('kubernetes') }} --out export.gz
+            cmd: runuser -u postgres -- ./k3s-sql-to-etcd export --database {{ k3s_datastore_db | default('kubernetes') }} --out export.gz
             chdir: "{{ export_dir }}"
-          become_user: postgres
           register: export
           changed_when: false
         - name: What was exported
