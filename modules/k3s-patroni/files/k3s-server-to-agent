@@ -1,0 +1,56 @@
+#!/bin/bash
+# Turns this k3s server into an agent, or back. Run by server-to-agent.yml.
+#
+#   k3s-server-to-agent convert <api-url> <installer> [<agent config drop-in> <its path>]
+#   k3s-server-to-agent undo
+#
+# The node keeps its name, password, containers, images and volumes; to its
+# pods it's a k3s restart. The server's files (its unit, flags, kubeconfig,
+# certificates and keys) move to $saved, and undo puts them back.
+set -euo pipefail
+umask 077
+saved=/var/lib/rancher/k3s-server-before-agent
+units=/etc/systemd/system
+data=/var/lib/rancher/k3s
+
+undo() {
+  set +e
+  systemctl disable --now k3s-agent 2>/dev/null
+  rm -f $units/k3s-agent.service $units/k3s-agent.service.env /usr/local/bin/k3s-agent-uninstall.sh
+  # What convert wrote over a saved file goes; then everything goes back.
+  while IFS= read -r f; do rm -rf "$f"; [ ! -e "$saved$f" ] || mv "$saved$f" "$f"; done < $saved/files
+  systemctl daemon-reload
+  systemctl enable k3s 2>/dev/null
+  systemctl restart k3s && rm -rf $saved && echo "undone: a server again"
+}
+
+case "${1:-}" in
+  undo)
+    [ -f $saved/files ] || { echo "nothing to undo: no $saved" >&2; exit 1; }
+    undo ;;
+  convert)
+    url=$2 installer=$3 config=${4:-} config_path=${5:-}
+    if [ ! -e $units/k3s.service ] && systemctl is-active -q k3s-agent; then echo unchanged; exit 0; fi
+    [ ! -e $saved ] || { echo "$saved exists, from an earlier conversion: undo that, or delete it" >&2; exit 1; }
+    [ ! -e $data/server/db/etcd/member ] || { echo "this server is an etcd member" >&2; exit 1; }
+    # agent-token differs from the servers' own token only with --agent-token.
+    token=$(cat $data/server/agent-token 2>/dev/null || cat $data/server/node-token)
+    [ -n "$token" ]
+    mkdir -m 0700 $saved
+    printf '%s\n' $units/k3s.service $units/k3s.service.env $units/k3s.service.d \
+      /usr/local/bin/k3s-uninstall.sh /usr/local/bin/k3s-wait-datastore /usr/local/bin/k3s-caught-up \
+      /etc/rancher/k3s/k3s.yaml ${config_path:+"$config_path"} $data/server > $saved/files
+    trap 'echo "failed: going back" >&2; undo >&2; exit 1' ERR
+    systemctl disable --now k3s   # containers keep running (KillMode=process)
+    while IFS= read -r f; do
+      [ -e "$f" ] || continue
+      mkdir -p "$saved$(dirname "$f")"
+      mv "$f" "$saved$f"
+    done < $saved/files
+    [ -z "$config" ] || install -m 0600 "$config" "$config_path"
+    K3S_URL=$url K3S_TOKEN=$token INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_EXEC=agent sh "$installer" >/dev/null
+    systemctl is-active -q k3s-agent
+    trap - ERR
+    echo converted ;;
+  *) sed -n '2,6p' "$0" >&2; exit 2 ;;
+esac

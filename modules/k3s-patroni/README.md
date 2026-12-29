@@ -29,6 +29,7 @@ What's here:
 | [`node-base.yml`](node-base.yml) | just the OS prep; safe to run on a schedule to catch drift |
 | [`db-base.yml`](db-base.yml) | the db hosts' settings that are safe to run on a schedule: their OS (`db_base`: SSH hardening, an exact `authorized_keys`, a journal cap, etcd/Patroni/PostgreSQL held back from unattended-upgrades and never restarted by needrestart, leftovers that stay gone), patroni-guard (`patroni_guard`, off by default: fails over away from a primary whose disk returns bad WAL) and per-role connection limits (`pg_role_connection_limits`) |
 | [`migrate-to-etcd.yml`](migrate-to-etcd.yml), [`rollback-from-etcd.yml`](rollback-from-etcd.yml) | move a running cluster from PostgreSQL to k3s's embedded etcd, and back ([Moving to embedded etcd](#moving-to-embedded-etcd)) |
+| [`server-to-agent.yml`](server-to-agent.yml) | turn a k3s server into an agent, in place ([Turning a server into an agent](#turning-a-server-into-an-agent)) |
 | [`site.yml`](site.yml) | all of it, in order |
 | [`host-pull.yml`](host-pull.yml) | lets hosts apply their own config from git on a timer, in check or apply mode (`host_pull`) |
 | [`inventory.example.ini`](inventory.example.ini) | the groups the playbooks expect |
@@ -351,6 +352,37 @@ Start k3s on the servers one at a time. A dump only works with the k3s token
 the cluster had when it was taken (the token encrypts bootstrap data in the
 datastore): keep old tokens when you rotate.
 
+## Turning a server into an agent
+
+`server-to-agent.yml` converts one server at a time, while it's on the
+external datastore:
+
+```sh
+ansible-playbook -i inventory.ini server-to-agent.yml -e server=node-c
+```
+
+The node keeps its name, volumes, images and running containers, so there's no
+need to drain it: its pods see a k3s restart. The playbook takes off the
+server labels first, so that pods for servers only (kube-vip) stop properly,
+and carries on once `k3s_api_url` answers from another server. If the agent
+doesn't come up, it puts the server back. If the node held a kube-vip
+address, the API is unreachable through it for a few seconds (7.5 s on a small
+test cluster).
+
+- **Afterwards**, move the host to `k3s_agents` in your inventory.
+  `k3s.yml` fails on it until you do.
+- **It refuses** `k3s_first_server`, a member of embedded etcd, and the last
+  Ready server.
+- **Node settings:** the agent gets `k3s_agent_config`. Kubelet or node flags
+  in the server's unit don't carry over, so put them there first. Anything of
+  your own in `/etc/rancher/k3s` stays.
+- **system-upgrade-controller** sees a new agent and runs your agent Plan on
+  it, which changes nothing on the same version.
+- **Going back:** `-e undo=yes`. The server's files wait in
+  `/var/lib/rancher/k3s-server-before-agent`. They hold the cluster's
+  private keys, the token and the database password: delete them once you
+  won't go back.
+
 ## Moving to embedded etcd
 
 If your k3s servers have SSDs, their own etcd can hold the cluster's state and
@@ -369,7 +401,7 @@ never expire, and compares every other key and value with the export.
 **Before:**
 
 - Exactly the servers that will run etcd in `k3s_server_group`: 3 (or 5), on
-  SSDs. Turn the others into agents first.
+  SSDs. [Turn the others into agents](#turning-a-server-into-an-agent) first.
 - `k3s_first_server_url` in the servers' certificate (`tls-san`). The servers
   don't use it on an external datastore, so the playbook checks it.
 - Everything else that uses the db hosts' PostgreSQL moved elsewhere, if the

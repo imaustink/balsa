@@ -1,0 +1,200 @@
+# Turns one k3s server into an agent, in place. README, "Turning a server into
+# an agent".
+#
+#   ansible-playbook -i inventory.ini server-to-agent.yml -e server=node-c
+#   ansible-playbook -i inventory.ini server-to-agent.yml -e server=node-c -e undo=yes
+#
+# The node's containers keep running, as in a k3s restart. If the agent
+# doesn't come up, the server is put back. Not for servers on embedded etcd.
+- name: Turn a k3s server into an agent
+  hosts: "{{ server }}"
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    node: "{{ k3s_node_name | default(inventory_hostname) }}"
+    first: "{{ k3s_first_server | default(groups[k3s_server_group | default('k3s_servers')][0]) }}"
+    first_url: "{{ k3s_first_server_url | default('https://' ~ (hostvars[first].ansible_host | default(first)) ~ ':6443') }}"
+    api_url: "{{ k3s_api_url | default(first_url) }}"
+    api_host: "{{ api_url | urlsplit('hostname') }}"
+    kubectl: "{{ ['kubectl'] + (['--context', k3s_kubectl_context] if k3s_kubectl_context | default('') else []) + ['--request-timeout=20s'] }}"
+    role_labels: [node-role.kubernetes.io/control-plane, node-role.kubernetes.io/master]
+    work: /var/lib/rancher/k3s-server-to-agent
+    config_path: "/etc/rancher/k3s/config.yaml.d/{{ k3s_agent_config_file | default('50-balsa.yaml') }}"
+    undoing: "{{ undo | default(false) | bool }}"
+  tasks:
+    - name: One server at a time
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | length == 1
+        quiet: true
+
+    - name: Work directory
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: directory
+        mode: "0700"
+
+    - name: The conversion script
+      ansible.builtin.copy:
+        src: files/k3s-server-to-agent
+        dest: "{{ work }}/k3s-server-to-agent"
+        mode: "0700"
+
+    - name: Convert
+      when: not undoing
+      block:
+        - name: Is it a server?
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: [/etc/systemd/system/k3s.service, /var/lib/rancher/k3s/server/db/etcd/member]
+          register: found
+
+        - name: Servers, and whether they're Ready
+          ansible.builtin.command:
+            argv: >-
+              {{ kubectl + ['get', 'nodes', '-l', 'node-role.kubernetes.io/control-plane=true', '-o',
+                 'jsonpath={range .items[*]}{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'] }}
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          register: servers
+
+        - name: It can become an agent
+          ansible.builtin.assert:
+            that:
+              - inventory_hostname != first
+              - not found.results[1].stat.exists
+              - servers.stdout_lines | reject('match', node ~ ' ') | select('match', '.* True$') | list | length > 0
+            quiet: true
+            fail_msg: >-
+              {{ inventory_hostname }} can't become an agent: it's k3s_first_server, or on embedded etcd,
+              or no other server is Ready ({{ servers.stdout_lines | join(', ') }}).
+
+        - name: Server to agent
+          when: found.results[0].stat.exists
+          block:
+            - name: Download the k3s install script
+              ansible.builtin.get_url:
+                url: https://get.k3s.io
+                dest: "{{ work }}/k3s-install.sh"
+                mode: "0700"
+
+            - name: The agent's config drop-in (k3s_agent_config)
+              ansible.builtin.copy:
+                dest: "{{ work }}/agent-config.yaml"
+                content: |
+                  # Managed by balsa (modules/k3s-patroni, role k3s): k3s_agent_config.
+                  {{ k3s_agent_config | default({}) | to_nice_yaml(indent=2) }}
+                mode: "0600"
+              when: k3s_agent_config | default({}) | length > 0
+
+            # Older clusters also have the "master" label; put back what was there.
+            - name: Its server labels
+              ansible.builtin.command:
+                argv: "{{ kubectl + ['get', 'node', node, '-o', 'json'] }}"
+              delegate_to: localhost
+              become: false
+              changed_when: false
+              register: before
+
+            # While its kubelet still runs, so that pods for servers only
+            # (kube-vip) stop properly and hand over what they hold.
+            - name: No longer labelled a server
+              ansible.builtin.command:
+                argv: "{{ kubectl + ['label', 'node', node] + (role_labels | map('regex_replace', '$', '-') | list) }}"
+              delegate_to: localhost
+              become: false
+
+            # Another server must answer there, with this cluster's CA.
+            - name: The API address (k3s_api_url) is on another server
+              ansible.builtin.shell: |
+                set -eu
+                a=$(getent ahostsv4 "$HOST" | awk 'NR==1 {print $1}')
+                if ip -o addr | grep -qF " $a/"; then echo "$HOST is still on this host" >&2; exit 1; fi
+                python3 -c "import ssl, sys, urllib.request as u; u.urlopen(sys.argv[1] + '/cacerts', timeout=5, context=ssl.create_default_context(cafile='/var/lib/rancher/k3s/server/tls/server-ca.crt'))" "$URL"
+              environment:
+                HOST: "{{ api_host }}"
+                URL: "{{ api_url }}"
+              register: api_moved
+              changed_when: false
+              until: api_moved.rc == 0
+              retries: 30
+              delay: 3
+
+            - name: Stop the server, start the agent
+              ansible.builtin.command: >-
+                {{ work }}/k3s-server-to-agent convert {{ api_url }} {{ work }}/k3s-install.sh
+                {{ (work ~ '/agent-config.yaml ' ~ config_path) if k3s_agent_config | default({}) | length > 0 else '' }}
+              register: converted
+              changed_when: "'converted' in converted.stdout"
+
+            - name: The cluster sees a Ready agent
+              ansible.builtin.command:
+                argv: >-
+                  {{ kubectl + ['get', 'node', node, '-o',
+                     'jsonpath={.metadata.annotations.k3s\.io/node-args} {.status.conditions[?(@.type=="Ready")].status}'] }}
+              delegate_to: localhost
+              become: false
+              changed_when: false
+              register: agent
+              until: agent.rc == 0 and agent.stdout is match('^\["agent".* True$')
+              retries: 40
+              delay: 3
+          rescue:
+            - name: Put the server back
+              ansible.builtin.command: "{{ work }}/k3s-server-to-agent undo"
+              register: undone
+              changed_when: undone.rc == 0
+              failed_when: undone.rc != 0 and 'nothing to undo' not in undone.stderr
+            - name: Label it a server again
+              ansible.builtin.command:
+                argv: >-
+                  {{ kubectl + ['label', 'node', node, '--overwrite'] +
+                     (role_labels | select('in', (before.stdout | from_json).metadata.labels) | map('regex_replace', '$', '=true') | list) }}
+              delegate_to: localhost
+              become: false
+              register: relabel
+              until: relabel.rc == 0
+              retries: 20
+              delay: 3
+            - name: Clean up
+              ansible.builtin.file:
+                path: "{{ work }}"
+                state: absent
+            - name: It failed
+              ansible.builtin.fail:
+                msg: >-
+                  {{ inventory_hostname }} is a server again. "{{ ansible_failed_task.name }}" failed:
+                  {{ ansible_failed_result.stderr | default(ansible_failed_result.msg, true) | default('') }}
+
+        - name: Next steps
+          when: found.results[0].stat.exists
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }} is an agent. Move it to the agents' group in your inventory. Its server
+              files, with the cluster's keys, are in /var/lib/rancher/k3s-server-before-agent: delete that when
+              you won't undo this.
+
+    - name: Undo
+      when: undoing
+      block:
+        - name: Put the server back
+          ansible.builtin.command: "{{ work }}/k3s-server-to-agent undo"
+          changed_when: true
+        - name: The cluster sees a Ready server
+          ansible.builtin.command:
+            argv: >-
+              {{ kubectl + ['get', 'node', node, '-o',
+                 'jsonpath={.metadata.annotations.k3s\.io/node-args} {.metadata.labels.node-role\.kubernetes\.io/control-plane} {.status.conditions[?(@.type=="Ready")].status}'] }}
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          register: server_back
+          until: server_back.rc == 0 and server_back.stdout is match('^\["server".* true True$')
+          retries: 40
+          delay: 3
+
+    - name: Delete the work directory
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: absent
