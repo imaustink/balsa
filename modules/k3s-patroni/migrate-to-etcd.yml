@@ -161,6 +161,35 @@
         state: stopped
       when: migrating
 
+    # kube-vip keeps running without k3s, and reaches the first server's API
+    # through the service address. If it wins the lease, the API address sits
+    # on a server with no API, and nobody can join through it. k3s starts it
+    # again. Nothing to do without kube-vip.
+    - name: No kube-vip where k3s stays down, so the API address goes to the first server
+      ansible.builtin.shell: |
+        pgrep -x kube-vip >/dev/null || { echo none; exit 0; }
+        pkill -TERM -x kube-vip
+        for _ in $(seq 20); do pgrep -x kube-vip >/dev/null || exit 0; sleep 1; done
+        pkill -KILL -x kube-vip; sleep 1
+        ! pgrep -x kube-vip >/dev/null
+      register: kube_vip
+      changed_when: "'none' not in kube_vip.stdout"
+      when: migrating and inventory_hostname != first
+
+    - name: The API address isn't left behind
+      ansible.builtin.shell: |
+        a=$(getent ahostsv4 "$HOST" | awk 'NR==1 {print $1}')
+        case "$a" in ''|127.*) exit 0 ;; esac
+        for _ in $(seq 10); do ip -o addr | grep -qF " $a/" || exit 0; sleep 1; done
+        dev=$(ip -o addr | awk -v a="$a/32" '$4 == a {print $2; exit}')
+        [ -n "$dev" ] || { echo "$HOST is this server's own address"; exit 0; }
+        ip addr del "$a/32" dev "$dev"; echo removed
+      environment:
+        HOST: "{{ join_url | urlsplit('hostname') }}"
+      register: left_behind
+      changed_when: "'removed' in left_behind.stdout"
+      when: migrating and inventory_hostname != first
+
 - name: Export the datastore
   hosts: migrate_primary
   become: true
