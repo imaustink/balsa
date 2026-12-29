@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.46.0
+
+- **k3s-patroni: turn a server into an agent, in place.**
+  `server-to-agent.yml -e server=<host>` converts one k3s server on an
+  external datastore, for example to get down to the three that will run
+  etcd. The node keeps its name, volumes and running containers: to its pods
+  it's a k3s restart. If the agent doesn't come up, the server is put back;
+  `-e undo=yes` does that later. See "Turning a server into an agent" in the
+  module's README.
+- Nothing changes on upgrade unless you run it.
+
 ## v0.45.0
 
 - **k3s-patroni: move a running cluster to k3s's embedded etcd.**
