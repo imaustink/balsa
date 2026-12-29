@@ -362,7 +362,8 @@ ansible-playbook -i inventory.ini server-to-agent.yml -e server=node-c
 ```
 
 The node keeps its name, volumes, images and running containers, so there's no
-need to drain it: its pods see a k3s restart. The playbook takes off the
+need to drain it: its pods see a k3s restart (but see
+system-upgrade-controller, below). The playbook takes off the
 server labels first, so that pods for servers only (kube-vip) stop properly,
 and carries on once `k3s_api_url` answers from another server. If the agent
 doesn't come up, it puts the server back. If the node held a kube-vip
@@ -376,8 +377,14 @@ test cluster).
 - **Node settings:** the agent gets `k3s_agent_config`. Kubelet or node flags
   in the server's unit don't carry over, so put them there first. Anything of
   your own in `/etc/rancher/k3s` stays.
-- **system-upgrade-controller** sees a new agent and runs your agent Plan on
-  it, which changes nothing on the same version.
+- **system-upgrade-controller cordons it.** A new agent matches your agent
+  Plan, so its Job runs there about a minute later. On the same version it
+  replaces nothing, but a Plan with `cordon: true` still cordons the node for
+  a moment, and others react to that: CloudNativePG switches primaries on the
+  node over to a standby (10-30 s without that database), and Longhorn may
+  copy a volume's last replica elsewhere, which can saturate an SD card. If
+  the node runs either, move the primaries off first, at a time you choose,
+  and convert it when the extra disk load doesn't matter.
 - **Going back:** `-e undo=yes`. The server's files wait in
   `/var/lib/rancher/k3s-server-before-agent`. They hold the cluster's
   private keys, the token and the database password: delete them once you

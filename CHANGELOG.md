@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.46.1
+
+- **k3s-patroni, docs only: a converted server gets cordoned.** After
+  `server-to-agent.yml`, system-upgrade-controller runs your agent Plan on the
+  node. It replaces nothing on the same version, but with `cordon: true` it
+  cordons the node for a moment, which makes CloudNativePG switch over
+  primaries there and Longhorn move last replicas. The README says what to do
+  first.
+
 ## v0.46.0
 
 - **k3s-patroni: turn a server into an agent, in place.**

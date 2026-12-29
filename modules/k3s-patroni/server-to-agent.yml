@@ -6,6 +6,8 @@
 #
 # The node's containers keep running, as in a k3s restart. If the agent
 # doesn't come up, the server is put back. Not for servers on embedded etcd.
+# system-upgrade-controller's agent Plan may cordon the node soon after: move
+# database primaries off it first (README).
 - name: Turn a k3s server into an agent
   hosts: "{{ server }}"
   become: true
