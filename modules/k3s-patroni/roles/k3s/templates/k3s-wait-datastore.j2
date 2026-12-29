@@ -7,7 +7,9 @@
 # "Shutdown request received" and hangs without exiting. Bounded: after
 # {{ k3s_datastore_wait_seconds }}s it starts k3s anyway, so a stale host list
 # can't keep k3s down; the start timeout in the drop-in covers the rest.
-{% if k3s_datastore_wait_targets is not none %}
+{% if k3s_datastore == 'embedded' %}
+{%   set targets = [] %}
+{% elif k3s_datastore_wait_targets is not none %}
 {%   set targets = k3s_datastore_wait_targets %}
 {% else %}
 {%   set targets = [] %}

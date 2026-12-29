@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.45.0
+
+- **k3s-patroni: move a running cluster to k3s's embedded etcd.**
+  `migrate-to-etcd.yml` turns the PostgreSQL datastore into an etcd snapshot,
+  compares every key, and restores it into the k3s servers one at a time. The
+  Kubernetes API is down until the first server is back; containers keep
+  running. Without `-e migrate=yes` it's a rehearsal on the live data that
+  changes nothing. `rollback-from-etcd.yml` goes back to PostgreSQL. See
+  "Moving to embedded etcd" in the module's README.
+- **k3s role: `k3s_datastore: embedded`** for servers on embedded etcd.
+  `external` stays the default. The role now also checks that a server is on
+  the datastore the setting names, and fails if not. A first server that's
+  reinstalled joins the cluster; only `-e k3s_cluster_init=true` starts one.
+- **monitoring: `embeddedEtcd`** (off by default) scrapes k3s's etcd and alerts
+  on a member down, no leader, a slow disk, a filling database, and snapshots
+  missing or not uploaded to S3.
+- Nothing changes on upgrade unless you use these.
+
 ## v0.44.1
 
 - **console: the cluster's CPU and memory leave out dedicated nodes.** A

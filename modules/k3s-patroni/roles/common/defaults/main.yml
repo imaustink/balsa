@@ -16,6 +16,12 @@ k3s_datastore_db: kubernetes
 k3s_datastore_user: k3s
 
 # ---- k3s ---------------------------------------------------------------
+# Where the k3s servers keep cluster state:
+#   external: PostgreSQL on the db hosts (this module's datastore.yml).
+#   embedded: k3s's own etcd, on the servers (3 of them, on SSDs).
+# Changing it on a running cluster changes nothing by itself: the data has to
+# move first, with migrate-to-etcd.yml.
+k3s_datastore: external
 k3s_server_group: k3s_servers
 k3s_agent_group: k3s_agents
 k3s_cluster_group: k3s_cluster

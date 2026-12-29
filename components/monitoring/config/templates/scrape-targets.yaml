@@ -136,3 +136,23 @@ spec:
     - { targetLabel: job, replacement: {{ $job.job }} }
 {{- end }}
 {{- end }}
+{{- if .Values.embeddedEtcd.enabled }}
+{{- $e := .Values.embeddedEtcd }}
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: k3s-etcd
+  namespace: {{ .Release.Namespace }}
+spec:
+  metricsPath: /metrics
+  scrapeInterval: {{ $e.scrapeInterval }}
+  staticConfigs:
+    {{- range $e.hosts }}
+    - targets: ["{{ .address }}:{{ $e.port }}"]
+      labels: { host: {{ .name }} }
+    {{- end }}
+  relabelings:
+    - { sourceLabels: [host], targetLabel: instance }
+    - { targetLabel: job, replacement: k3s-etcd }
+{{- end }}

@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Take the external datastore out of this k3s server's unit and env file.
+
+Prints only whether it changed anything: both files hold secrets. The originals
+stay next to them as *.pre-etcd (0600), for rollback-from-etcd.yml.
+"""
+import os
+import re
+import shutil
+
+UNIT = "/etc/systemd/system/k3s.service"
+ENV = UNIT + ".env"
+
+
+def rewrite(path, new):
+    backup = path + ".pre-etcd"
+    if not os.path.exists(backup):
+        shutil.copy2(path, backup)
+        os.chmod(backup, 0o600)
+    tmp = path + ".new"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(new)
+    shutil.copystat(path, tmp)
+    os.replace(tmp, path)
+
+
+changed = False
+unit = open(UNIT).read()
+# The install script writes one quoted argument per line, ending in " \".
+new = re.sub(r"(?m)^[ \t]*'--datastore-endpoint'[ \t]*\\\n[ \t]*'[^'\n]*'[ \t]*\\?\n", "", unit)
+new = re.sub(r"(?m)^[ \t]*'--datastore-endpoint=[^'\n]*'[ \t]*\\?\n", "", new)
+if "datastore-endpoint" in new:
+    raise SystemExit(f"{UNIT}: --datastore-endpoint is written in a way I don't know; nothing changed")
+if new != unit:
+    rewrite(UNIT, new)
+    changed = True
+if os.path.exists(ENV):
+    env = open(ENV).read()
+    new = re.sub(r"(?m)^K3S_DATASTORE_ENDPOINT=.*\n?", "", env)
+    if new != env:
+        rewrite(ENV, new)
+        changed = True
+print("changed" if changed else "nothing to change")

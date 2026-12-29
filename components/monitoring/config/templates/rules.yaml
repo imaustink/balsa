@@ -60,3 +60,14 @@ metadata:
 spec:
 {{ .Files.Get "rules/k3s-datastore.yaml" | replace "__SCOPE__" $ds.scope | replace "__HOSTS__" (join "|" $names) | replace "__MIN_REPLICAS__" (toString $minReplicas) | replace "__BACKUP_HOURS__" (toString $ds.backupMaxAgeHours) | replace "__MAX_FAILOVER_LAG__" (toString (int64 $ds.failoverCandidateMaxLagBytes)) | indent 2 }}
 {{- end }}
+{{- if and .Values.embeddedEtcd.enabled .Values.embeddedEtcd.rules }}
+{{- $e := .Values.embeddedEtcd }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: k3s-etcd
+  namespace: {{ .Release.Namespace }}
+spec:
+{{ .Files.Get "rules/k3s-etcd.yaml" | replace "__SNAPSHOT_HOURS__" (toString $e.snapshotMaxAgeHours) | replace "__SLOW_FSYNC__" (toString $e.slowFsyncSeconds) | indent 2 }}
+{{- end }}
