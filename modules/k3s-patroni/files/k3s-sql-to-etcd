@@ -22,8 +22,10 @@ Left out of the snapshot:
   - keys with a TTL (events, API server leases). The copy couldn't keep their
     expiry, so they'd stay forever: a stale API server lease would leave a dead
     address in the `kubernetes` Service. All of them come back by themselves.
-  - kine's own rows (compact_rev_key, gap-*). Anything else outside /registry/
-    and /bootstrap/ stops the export, rather than being dropped silently.
+  - kine's own rows: gap-*, compact_rev_key, and compact_rev_key_apiserver,
+    where kine keeps the API server's compact_rev_key (in its own format; the
+    API server makes a new one). Anything else outside /registry/ and
+    /bootstrap/ stops the export, rather than being dropped silently.
 """
 import argparse
 import base64
@@ -45,6 +47,7 @@ FORMAT = "balsa-k3s-export/1"
 # The apiserver's TTL keys. Excluded by name too, in case a lease column is 0.
 TTL_PREFIXES = ("/registry/events/", "/registry/masterleases/")
 KEEP_PREFIXES = ("/registry/", "/bootstrap/")
+KINE_KEYS = ("compact_rev_key", "compact_rev_key_apiserver")
 
 # The newest row of each name is its current state; deleted ones are gone.
 # hex rather than base64: PostgreSQL wraps base64 lines.
@@ -91,7 +94,7 @@ def export(args):
             revision = int(name)
             continue
         key = bytes.fromhex(name).decode()
-        if key == "compact_rev_key" or key.startswith("gap-"):
+        if key in KINE_KEYS or key.startswith("gap-"):
             continue
         if key.startswith(TTL_PREFIXES) or lease != "0":
             left_out[prefix_of(key)] = left_out.get(prefix_of(key), 0) + 1

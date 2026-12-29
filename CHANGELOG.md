@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.46.1
+
+- **k3s-patroni, docs: a converted server gets cordoned.** After
+  `server-to-agent.yml`, system-upgrade-controller runs your agent Plan on the
+  node. It replaces nothing on the same version, but with `cordon: true` it
+  cordons the node for a moment, which makes CloudNativePG switch over
+  primaries there and Longhorn move last replicas. The README says what to do
+  first.
+- **k3s-patroni: `migrate-to-etcd.yml` works on db hosts without the `acl`
+  package.** It stopped at "In recovery?", before stopping k3s or exporting
+  anything.
+- **k3s-patroni: the export leaves out `compact_rev_key_apiserver`,** where
+  kine keeps the API server's compaction marker. It refused it as an unknown
+  key, so a cluster that had been up for a while couldn't migrate. The API
+  server makes a new one on etcd.
+
 ## v0.46.0
 
 - **k3s-patroni: turn a server into an agent, in place.**
