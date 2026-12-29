@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.46.2
+
+- **kured: no reboots while k3s's embedded etcd is missing a member.**
+  `K3sEtcdMemberDown` and `K3sEtcdNoLeader` join the alerts it waits on.
+  With three servers, rebooting one while another is down stops the
+  Kubernetes API. Changes nothing where those alerts don't exist
+  (`embeddedEtcd.enabled` in monitoring).
+- **k3s-patroni: `migrate-to-etcd.yml` works with an API address held by
+  kube-vip.** kube-vip outlives a stopped k3s, so a server with no API could
+  claim the address and the others couldn't join through it. The playbook now
+  stops it on every server but the first; k3s starts it again.
+- **k3s-patroni, docs:** restoring a snapshot needs `--etcd-s3=false` when
+  `etcd-s3-config-secret` is in the servers' config.
+
 ## v0.46.1
 
 - **k3s-patroni, docs: a converted server gets cordoned.** After

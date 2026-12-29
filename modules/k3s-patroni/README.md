@@ -426,6 +426,8 @@ ansible-playbook -i inventory.ini migrate-to-etcd.yml
 **Migrate.** The Kubernetes API is down from stopping k3s until the first
 server is back (30 s on a small test cluster; the restore and k3s's start take
 longer on slow hosts). Containers keep running, but nothing is rescheduled.
+An API address held by kube-vip follows about 40 s later: the playbook stops
+kube-vip where k3s is down, so that only the first server can claim it.
 
 ```sh
 ansible-playbook -i inventory.ini migrate-to-etcd.yml -e migrate=yes
@@ -472,7 +474,9 @@ Once you won't go back, delete `/etc/systemd/system/k3s.service*.pre-etcd`
   `etcd-s3-secret-key`. etcd's metrics port (2381) has no authentication.
 - **Restoring a snapshot** needs the token the cluster had when it was taken,
   and can't read the Secret (there's no API yet): pass the `--etcd-s3-*` flags,
-  or download the file. k3s documents
+  or download the file and pass `--etcd-s3=false`. Without either it stops at
+  "cannot use S3 config secret when restoring snapshot", even for a local
+  file. k3s documents
   [the steps](https://docs.k3s.io/cli/etcd-snapshot).
 - **Replacing a server:** `kubectl delete node <name>` first, which removes its
   etcd member, then `k3s.yml --limit <name>`. Do one at a time. The first

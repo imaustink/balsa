@@ -19,8 +19,9 @@ after a kernel or libc update). kured then:
    `KubeNodeReadinessFlapping`, `KubeStatefulSetReplicasMismatch`, and with
    the k3s + Patroni datastore its `K3sDatastore...` alerts (`MemberDown`,
    `NoPrimary`, `PostgresDown`, `ReplicaNotStreaming`, `ReplicationLag`,
-   `TooFewReplicas`, `FailsafeActive`, `Paused`). Only these: an unrelated
-   alert shouldn't hold back patching;
+   `TooFewReplicas`, `FailsafeActive`, `Paused`), or with k3s's embedded etcd
+   `K3sEtcdMemberDown` and `K3sEtcdNoLeader`. Only these: an unrelated alert
+   shouldn't hold back patching;
 4. cordons and drains the node, respecting PodDisruptionBudgets. The two
    that allow no disruptions clear up by themselves: CloudNativePG switches a
    primary over to a replica once its node is cordoned, and Longhorn (with
