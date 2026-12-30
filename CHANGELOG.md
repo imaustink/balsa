@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.46.3
+
+- **gitops-drift: k3s's etcd snapshot records aren't drift.** With embedded
+  etcd, k3s keeps an `ETCDSnapshotFile` per snapshot, and the daily scan
+  reported every one as an object outside git.
+
 ## v0.46.2
 
 - **kured: no reboots while k3s's embedded etcd is missing a member.**

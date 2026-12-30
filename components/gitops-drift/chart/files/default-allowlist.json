@@ -34,6 +34,7 @@
     {"namespace": "kube-system", "annotation": "meta\\.helm\\.sh/release-name", "reason": "k3s' bundled Helm charts (traefik, its CRDs, gateway-api-crd), installed by its helm-controller"},
     {"namespace": "kube-system", "resource": "secrets", "name": "sh\\.helm\\.release\\.v1\\..*", "reason": "Helm release records of k3s' bundled charts"},
     {"namespace": "kube-system", "resource": "(helmcharts\\.helm\\.cattle\\.io|addons\\.k3s\\.cattle\\.io)", "reason": "k3s' bundled charts and server-manifest addons"},
+    {"resource": "etcdsnapshotfiles\\.k3s\\.cattle\\.io", "reason": "k3s' record of each embedded etcd snapshot, on disk and in S3"},
     {"resource": "(clusterroles|clusterrolebindings)\\.rbac\\.authorization\\.k8s\\.io", "name": "helm-kube-system-.*|clustercidrs-node|kube-apiserver-kubelet-admin|traefik-kube-system|metrics-server:system:auth-delegator", "reason": "k3s' built-in RBAC and its bundled Traefik/metrics-server"},
     {"namespace": "kube-system", "resource": "serviceaccounts", "reason": "Kubernetes' and k3s' controllers (the API server and k3s create these)"},
     {"namespace": "kube-system", "resource": "roles\\.rbac\\.authorization\\.k8s\\.io", "name": "extension-apiserver-authentication-reader", "reason": "Kubernetes' bootstrap RBAC"},
